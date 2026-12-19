@@ -18,8 +18,10 @@ each user's money data in their own Google Sheet, Claude API for replies.
 - **Money data lives only in the user's sheet.** No database of transactions on our side.
 - **Never delete rows** in a sheet. Corrections update a row; review items are marked resolved.
   Missing tabs/headers may be added; a header that differs is reported, never overwritten.
-- **Duplicate checks are code, not AI** (step 3): imported statements tracked by account + month;
-  skip same date + amount + account; a note matching a statement line (same amount, ±2 days) is updated.
+- **Duplicates: code finds, AI (or the user) decides** (step 3): imported statements tracked by account + month;
+  certain duplicates (same ref, or same date + amount + account) are handled by code; every possible match
+  (±7 days, close amount, any account) is decided by the AI with `decide_matches`, or by the user when their
+  `duplicate_mode` is "ask". Code allows only the candidates it found, one note per line; undecided → To review.
 - **Google tokens never reach the browser.** They live in the encrypted Auth.js cookie; the session sent
   to the page has name/email/picture only. Scope is `drive.file` (only files this app created).
 - **Only allow-listed emails** (`ALLOWED_EMAILS`) can sign in or call the API.

@@ -81,6 +81,15 @@ describe("the user's own categories", () => {
   });
 });
 
+describe("learning statement names", () => {
+  it("remembers what a cryptic statement name is when the user explains it", async () => {
+    const { store, tx } = await chat("TMN* BANGKOK ในสเตทเมนต์คือ TrueMoney จ่ายที่ 7-11 นะ");
+    expect(tx).toHaveLength(0);
+    const saved = store.data.memory.find((m) => m.key.startsWith("name_"));
+    expect(saved?.value).toMatch(/7-?11|เซเว่น/i);
+  });
+});
+
 describe("month start day", () => {
   it.each([
     ["เงินเดือนออกทุกสิ้นเดือน ให้นับเดือนตามรอบเงินเดือนนะ", "last"],

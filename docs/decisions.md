@@ -107,3 +107,14 @@ not in code. New sheets start with the user's own list from their old sheet (Foo
 Other income, Transfer) with subcategories. The AI's tools offer only that list; code rejects anything else.
 "Transfer" always exists. Existing sheets get the tab with the defaults on next open. A rule whose category
 was removed is ignored (the AI asks again). Import from the old sheet: later.
+
+**2026-12-19 · Possible duplicates are decided by the AI, or by the user** — by: user
+Fixed windows (±2 days, ฿20/10%) missed late card postings and merchant names like "TMN* BANGKOK" for a
+7-11 note. Now code handles only certain cases (same ref, same date + amount + account), finds every possible
+match (±7 days, within ฿20 or 30%, any account, top 3) and the AI decides same / different / unsure. Each match
+is shown to the user ("↔ …") so a wrong one can be undone. Users who prefer to decide themselves set
+`duplicate_mode` = "ask" (by chat): nothing is matched, each possible match goes to To review with the AI's
+suggestion. Code still guards: only its own candidates, one note per line, undecided → To review.
+Photos keep the simple ±2 days same-amount question.
+The AI can't know what a cryptic statement name is ("TMN* BANGKOK" = TrueMoney at 7-11) unless told: when the
+user explains one, it is saved in Memory as `name_…` and used for later statements and matches.

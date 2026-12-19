@@ -285,6 +285,7 @@ const STATUS_TEXT: Record<string, string> = {
   save_memory: "Remembering…",
   import_statement: "Checking for duplicates and saving…",
   resolve_review: "Saving your answer…",
+  decide_matches: "Comparing with your notes…",
 };
 
 function Message({
@@ -350,7 +351,11 @@ function Message({
         </div>
       )}
       {message.notes && message.notes.length > 0 && (
-        <div className="text-xs text-subtle">{message.notes.map((n) => `✓ ${n}`).join(" · ")}</div>
+        <div className="flex flex-col gap-0.5 text-xs text-subtle">
+          {message.notes.map((n, i) => (
+            <div key={i}>{n.startsWith("Matched:") ? `↔ ${n.slice(9)}` : `✓ ${n}`}</div>
+          ))}
+        </div>
       )}
       {message.route === "rule" && <div className="text-xs text-subtle">⚡ saved rule, no AI used</div>}
       {message.saveError && <div className="text-sm text-danger">{message.saveError}</div>}

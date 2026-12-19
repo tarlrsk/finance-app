@@ -20,7 +20,39 @@ import {
 } from "@/lib/finance/model";
 import { Categories } from "@/lib/finance/categories";
 import { normalizeLabel } from "@/lib/finance/notes";
-import { MATCH_DAYS, monthsOf, planImport, unmatchedNotes, type StatementLine } from "@/lib/finance/statements";
+import {
+  monthsOf,
+  planImport,
+  unmatchedNotes,
+  type Categorized,
+  type StatementLine,
+} from "@/lib/finance/statements";
+
+/** Photos: a saved payment with the same amount within this many days may be the same one. */
+const PHOTO_MATCH_DAYS = 2;
+
+/** Who decides uncertain statement matches: the AI ("auto", default) or the user ("ask"). */
+export const DUPLICATE_MODE_KEY = "duplicate_mode";
+export type DuplicateMode = "auto" | "ask";
+
+type Candidate = { id: string; date: string; amount: number; label: string; account: string };
+
+export type MatchDecision = {
+  match_id: string;
+  decision: "same" | "different" | "unsure";
+  same_as_id: string; // for "same" (and the suggestion for "unsure"): one of the match's candidates
+  reason: string; // short, shown to the user in "ask" mode
+};
+
+type PendingMatch = {
+  id: string; // m1, m2, … within this reply
+  account: string;
+  ref: string;
+  line: StatementLine;
+  candidates: Transaction[];
+  otherwise: Categorized;
+  summary: ImportSummary;
+};
 
 export type StatementFile = { fileName: string; fileHash: string };
 
@@ -31,6 +63,10 @@ export type ImportSummary = {
   linked: number;
   skipped: number;
   review: { id: string; date: string; amount: number; description: string; question: string }[];
+  /** Statement lines matched to a note (shown to the user, so a wrong match can be undone). */
+  matched: { line: string; amount: number; noteId: string; note: string; noteAmount: number }[];
+  /** Possible matches for the AI to decide with decide_matches. */
+  toDecide: { match_id: string; date: string; amount: number; description: string; candidates: Candidate[] }[];
   /** Notes for this account in the statement's dates that no line matched (wrong account? cancelled?). */
   notOnStatement: { id: string; date: string; amount: number; label: string }[];
   /** Months of this account imported before from another file (line checks still prevent doubles). */
@@ -63,6 +99,11 @@ export class Session {
   source: TxSource = "note";
   /** The statement file sent with this message, if any. */
   statement?: StatementFile;
+  private pending: PendingMatch[] = [];
+
+  get duplicateMode(): DuplicateMode {
+    return memoryValue(this.data, DUPLICATE_MODE_KEY)?.trim().toLowerCase() === "ask" ? "ask" : "auto";
+  }
 
   constructor(
     readonly data: Snapshot,
@@ -126,7 +167,7 @@ export class Session {
         t.status === "active" &&
         t.type === input.type &&
         Math.abs(t.amount - input.amount) < 0.005 &&
-        Math.abs(daysBetween(t.date, input.date)) <= MATCH_DAYS,
+        Math.abs(daysBetween(t.date, input.date)) <= PHOTO_MATCH_DAYS,
     );
   }
 
@@ -142,7 +183,7 @@ export class Session {
       id: t.id,
       date: t.date,
       amount: t.amount,
-      label: t.merchant || t.note || t.category,
+      label: labelOf(t),
     }));
     const months = monthsOf(lines);
     const monthsSeenBefore = months.filter((m) =>
@@ -155,6 +196,8 @@ export class Session {
       linked: 0,
       skipped: 0,
       review: [],
+      matched: [],
+      toDecide: [],
       notOnStatement,
       monthsSeenBefore,
     };
@@ -166,51 +209,31 @@ export class Session {
         case "skip":
           summary.skipped++;
           break;
-        case "link": {
-          // The note is confirmed by the statement: keep the user's category and note, record the ref.
-          this.updateTransaction(p.existing.id, {
-            statementRef: refOf(l),
-            merchant: p.existing.merchant || l.merchant || l.description.slice(0, 100),
-          });
-          if (!p.existing.description) {
-            const i = this.data.transactions.findIndex((t) => t.id === p.existing.id);
-            this.data.transactions[i].description = l.description.slice(0, 300);
-          }
-          const r = this.receipts.findIndex((x) => x.id === p.existing.id);
-          if (r !== -1) this.receipts[r] = { ...this.receipts[r], action: "linked" };
-          summary.linked++;
+        case "link":
+          this.linkNote(p.existing, l, account, refOf(l), summary);
           break;
-        }
-        case "add":
-          this.addTransaction({
-            date: l.date,
-            amount: l.amount,
-            type: p.type,
-            category: p.category,
-            subcategory: p.subcategory,
-            merchant: p.merchant || l.description.slice(0, 100),
-            description: l.description.slice(0, 300),
-            note: "",
+        case "match": {
+          const m: PendingMatch = {
+            id: `m${this.pending.length + 1}`,
             account,
-            source: "statement",
-            statementRef: refOf(l),
-          });
-          summary.added++;
-          break;
-        case "review": {
-          const item = this.addReview({
-            date: l.date,
-            amount: l.amount,
-            type: l.type,
-            description: l.description,
-            account,
-            question: p.question,
             ref: refOf(l),
-            source: "statement",
+            line: l,
+            candidates: p.candidates,
+            otherwise: p.otherwise,
+            summary,
+          };
+          this.pending.push(m);
+          summary.toDecide.push({
+            match_id: m.id,
+            date: l.date,
+            amount: l.amount,
+            description: l.description,
+            candidates: p.candidates.map(candidateOf),
           });
-          summary.review.push({ id: item.id, date: l.date, amount: l.amount, description: l.description, question: p.question });
           break;
         }
+        default:
+          this.applyCategorized(p, account, refOf(l), summary);
       }
     }
 
@@ -222,7 +245,7 @@ export class Session {
         month,
         fileName: file.fileName,
         fileHash: file.fileHash,
-        rowsAdded: inMonth.filter((p) => p.action === "add" || p.action === "review").length,
+        rowsAdded: inMonth.filter((p) => p.action !== "skip" && p.action !== "link").length,
         rowsSkipped: inMonth.filter((p) => p.action === "skip" || p.action === "link").length,
         importedAt: at,
       };
@@ -231,6 +254,113 @@ export class Session {
     }
     this.imports.push(summary);
     return summary;
+  }
+
+  /**
+   * Applies the AI's decisions on possible matches. In "ask" mode nothing is matched: every one goes to
+   * To review with the AI's suggestion. Code checks that a decision names one of the match's own
+   * candidates and that no note is matched twice; anything else becomes a question for the user.
+   */
+  decideMatches(decisions: MatchDecision[]): { decided: number; errors: string[] } {
+    const errors: string[] = [];
+    const taken = new Set<string>();
+    let decided = 0;
+    for (const d of decisions) {
+      const m = this.pending.find((x) => x.id === d.match_id);
+      if (!m) {
+        errors.push(`${d.match_id}: unknown or already decided`);
+        continue;
+      }
+      this.pending = this.pending.filter((x) => x !== m);
+      decided++;
+      const candidate = m.candidates.find((c) => c.id === d.same_as_id);
+      const usable = candidate && !taken.has(candidate.id) && this.isUnconfirmed(candidate.id);
+      if (d.decision === "same" && !usable) {
+        errors.push(`${d.match_id}: ${d.same_as_id} is not one of its candidates or is already matched; asked the user`);
+      }
+      if (this.duplicateMode === "ask" || d.decision === "unsure" || (d.decision === "same" && !usable)) {
+        this.askAboutMatch(m, usable ? candidate : undefined, d.reason);
+      } else if (d.decision === "same") {
+        taken.add(candidate!.id);
+        this.linkNote(candidate!, m.line, m.account, m.ref, m.summary);
+      } else {
+        this.applyCategorized(m.otherwise, m.account, m.ref, m.summary);
+      }
+    }
+    return { decided, errors };
+  }
+
+  /** Matches nobody decided by the end of the reply become questions for the user (never guessed). */
+  settleUndecided(): void {
+    for (const m of this.pending) this.askAboutMatch(m, undefined, "");
+    this.pending = [];
+  }
+
+  private isUnconfirmed(id: string): boolean {
+    const t = this.data.transactions.find((x) => x.id === id);
+    return Boolean(t && t.status === "active" && !t.statementRef && t.source !== "statement");
+  }
+
+  /** The statement confirms a note: keep the user's category and note; take the statement's amount, account and ref. */
+  private linkNote(note: Transaction, l: StatementLine, account: string, ref: string, summary: ImportSummary) {
+    const before = { amount: note.amount, label: labelOf(note) };
+    this.updateTransaction(note.id, {
+      statementRef: ref,
+      amount: l.amount,
+      account,
+      merchant: note.merchant || l.merchant || l.description.slice(0, 100),
+    });
+    const i = this.data.transactions.findIndex((t) => t.id === note.id);
+    if (!this.data.transactions[i].description) this.data.transactions[i].description = l.description.slice(0, 300);
+    const r = this.receipts.findIndex((x) => x.id === note.id);
+    if (r !== -1) this.receipts[r] = { ...this.receipts[r], action: "linked" };
+    summary.linked++;
+    summary.matched.push({ line: l.description, amount: l.amount, noteId: note.id, note: before.label, noteAmount: before.amount });
+  }
+
+  private applyCategorized(p: Categorized, account: string, ref: string, summary: ImportSummary) {
+    const l = p.line;
+    if (p.action === "add") {
+      this.addTransaction({
+        date: l.date,
+        amount: l.amount,
+        type: p.type,
+        category: p.category,
+        subcategory: p.subcategory,
+        merchant: p.merchant || l.description.slice(0, 100),
+        description: l.description.slice(0, 300),
+        note: "",
+        account,
+        source: "statement",
+        statementRef: ref,
+      });
+      summary.added++;
+    } else {
+      this.reviewLine(l, account, ref, p.question, summary);
+    }
+  }
+
+  private askAboutMatch(m: PendingMatch, suggestion: Transaction | undefined, reason: string) {
+    const shown = suggestion ? [suggestion] : m.candidates;
+    const notes = shown.map((t) => `${t.id} "${labelOf(t)}" ฿${t.amount} on ${t.date} (${t.account})`).join(" or ");
+    const question =
+      (suggestion ? `Probably the same as your note ${notes}` : `Same as your note ${notes}`) +
+      `? Or a separate payment?${reason ? ` (${reason.slice(0, 120)})` : ""}`;
+    this.reviewLine(m.line, m.account, m.ref, question, m.summary);
+  }
+
+  private reviewLine(l: StatementLine, account: string, ref: string, question: string, summary: ImportSummary) {
+    const item = this.addReview({
+      date: l.date,
+      amount: l.amount,
+      type: l.type,
+      description: l.description,
+      account,
+      question,
+      ref,
+      source: "statement",
+    });
+    summary.review.push({ id: item.id, date: l.date, amount: l.amount, description: l.description, question });
   }
 
   addReview(input: Omit<ReviewItem, "id" | "status" | "createdAt" | "resolvedAt">): ReviewItem {
@@ -311,3 +441,13 @@ export class Session {
     else this.ops[i] = op.kind === "update-rule" ? { kind: "add-rule", rule: op.rule } : { kind: "add-memory", entry: op.entry };
   }
 }
+
+const labelOf = (t: Transaction) => t.merchant || t.note || t.category;
+
+const candidateOf = (t: Transaction): Candidate => ({
+  id: t.id,
+  date: t.date,
+  amount: t.amount,
+  label: [t.merchant, t.note, t.description].filter(Boolean).join(" / ") || t.category,
+  account: t.account,
+});

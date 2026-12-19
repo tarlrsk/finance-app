@@ -6,7 +6,7 @@ import { Categories } from "@/lib/finance/categories";
 import { DEFAULT_ACCOUNT_KEY } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
-import type { Session } from "@/lib/finance/session";
+import { DUPLICATE_MODE_KEY, type Session } from "@/lib/finance/session";
 
 type Tool = Anthropic.Beta.BetaTool;
 
@@ -113,6 +113,26 @@ export function buildTools(categories: Categories): Tool[] {
     },
   ),
   tool(
+    "decide_matches",
+    "After import_statement: decide every possible match in its 'toDecide' list, in one call. For each, is the statement line the same payment as one of its candidate notes? Judge by merchant names and descriptions (use the statement names the user taught you, saved in Memory as name_…), dates (cards often post 1-5 days later) and amounts (tips, fees, typos, exchange rates). 'unsure' when in doubt: the user is asked.",
+    {
+      decisions: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            match_id: { ...str, description: "m1, m2, … from toDecide" },
+            decision: { type: "string", enum: ["same", "different", "unsure"] },
+            same_as_id: { ...str, description: "For 'same' (or your best guess when 'unsure'): the candidate's id. Else ''." },
+            reason: { ...str, description: "A few words, in the user's language, e.g. 'TrueMoney ที่ 7-11 วันเดียวกัน'." },
+          },
+          required: ["match_id", "decision", "same_as_id", "reason"],
+          additionalProperties: false,
+        },
+      },
+    },
+  ),
+  tool(
     "resolve_review",
     "Settle an item from 'To review' (ids r_…) after the user answers. 'add' records it with the category; 'same_as' means it is the same payment as an existing transaction (same_as_id), which gets linked and corrected to the statement's amount and account instead of adding a double; 'skip' records nothing (not a real expense, or already counted). Pass null for unused fields.",
     {
@@ -158,7 +178,7 @@ export function buildTools(categories: Categories): Tool[] {
   ),
   tool(
     "save_memory",
-    `Remember a fact about the user's finances in their Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), goals, debts, budgets. Overwrites the same key.`,
+    `Remember a fact about the user's finances in their Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), goals, debts, budgets, what a statement name means ('name_…'). Overwrites the same key.`,
     {
       key: { ...str, description: `Short snake_case key, e.g. '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}', 'goal_trip_japan'.` },
       value: str,
@@ -215,6 +235,18 @@ const schemas = {
         }),
       )
       .min(1)
+      .max(600),
+  }),
+  decide_matches: z.object({
+    decisions: z
+      .array(
+        z.object({
+          match_id: z.string().min(1).max(10),
+          decision: z.enum(["same", "different", "unsure"]),
+          same_as_id: z.string().max(40),
+          reason: z.string().max(300),
+        }),
+      )
       .max(600),
   }),
   resolve_review: z.object({
@@ -361,7 +393,21 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       return ok({
         imported: true,
         ...summary,
-        note: "Receipts are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly). If notOnStatement has items, list them briefly and ask: wrong account (update_transaction account), cancelled (void), or paid another way (leave as is)?",
+        note:
+          (summary.toDecide.length ? "First call decide_matches for every item in toDecide. " : "") +
+          "Then: receipts and matches are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly). If notOnStatement has items, list them briefly and ask: wrong account (update_transaction account), cancelled (void), or paid another way (leave as is)?",
+      });
+    }
+    case "decide_matches": {
+      const i = input as z.infer<typeof schemas.decide_matches>;
+      const r = session.decideMatches(i.decisions);
+      return ok({
+        ...r,
+        mode: session.duplicateMode,
+        note:
+          session.duplicateMode === "ask"
+            ? "The user decides matches themselves: every possible match is now in To review with your suggestion. Ask them in the list."
+            : "Matches marked 'same' were linked (the app shows each one); 'unsure' ones are in To review.",
       });
     }
     case "resolve_review": {
@@ -477,6 +523,9 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "save_memory": {
       const i = input as z.infer<typeof schemas.save_memory>;
+      if (i.key.trim().toLowerCase() === DUPLICATE_MODE_KEY && !["auto", "ask"].includes(i.value.trim().toLowerCase())) {
+        return fail(`${DUPLICATE_MODE_KEY} must be "auto" (the AI decides possible duplicates) or "ask" (the user decides each one).`);
+      }
       if (i.key.trim().toLowerCase() === MONTH_START_KEY && !/^(last|[1-9]|[12]\d|3[01])$/.test(i.value.trim())) {
         return fail(`${MONTH_START_KEY} must be a day 1-31 or "last" (paid on the last day of the month).`);
       }

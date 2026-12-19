@@ -53,41 +53,35 @@ describe("statement duplicate checks (planImport)", () => {
     expect(planImport(d, "KBank", [line({})], CATS)[0]).toMatchObject({ action: "link", existing: { id: "t_1" } });
   });
 
-  it("links a note up to 2 days apart, the closest one first", () => {
+  it("finds possible matches up to 7 days apart and a close amount, in any account, best first", () => {
     const d = data({
-      transactions: [tx({ id: "far", date: "2026-11-01" }), tx({ id: "near", date: "2026-11-04" })],
+      transactions: [
+        tx({ id: "cash", account: "Cash", date: "2026-11-04" }),
+        tx({ id: "later", date: "2026-11-09", amount: 90 }), // 6 days, ฿5 off
+        tx({ id: "near", date: "2026-11-04" }),
+        tx({ id: "too-far", date: "2026-11-11" }), // 8 days
+        tx({ id: "too-big", date: "2026-11-03", amount: 120 }), // ฿35 off (> ฿25.50)
+        tx({ id: "confirmed", date: "2026-11-04", statementRef: "R1" }),
+        tx({ id: "voided", date: "2026-11-04", status: "void" }),
+      ],
     });
-    const plan = planImport(d, "KBank", [line({})], CATS);
-    expect(plan[0]).toMatchObject({ action: "link", existing: { id: "near" } });
+    const p = planImport(d, "KBank", [line({ category: "Food" })], CATS)[0];
+    expect(p.action).toBe("match");
+    if (p.action !== "match") return;
+    // Same account first, then closest amount, then closest date.
+    expect(p.candidates.map((c) => c.id)).toEqual(["near", "later", "cash"]);
+    // What happens if the AI says "different": categorized like any line.
+    expect(p.otherwise).toMatchObject({ action: "add", category: "Food" });
   });
 
-  it("does not link a note 3 days apart, a very different amount, or a voided row", () => {
-    const d = data({
-      transactions: [tx({ date: "2026-11-06" }), tx({ id: "t_2", amount: 300 }), tx({ id: "t_3", status: "void" })],
-      rules: [{ pattern: "7-ELEVEN", match: "contains", category: "Food", merchant: "7-Eleven", type: "expense", createdAt: "", note: "", subcategory: "" }],
-    });
-    expect(planImport(d, "KBank", [line({})], CATS)[0]).toMatchObject({ action: "add", by: "rule", category: "Food" });
+  it("skips a line with the same reference as one already imported", () => {
+    const d = data({ transactions: [tx({ date: "2026-11-01", source: "statement", statementRef: "REF123" })] });
+    expect(planImport(d, "KBank", [line({ ref: "REF123" })], CATS)[0].action).toBe("skip");
   });
 
-  it("asks when a matching note was logged under another account", () => {
-    const d = data({ transactions: [tx({ account: "Cash" })] });
-    const p = planImport(d, "KBank", [line({})], CATS)[0];
-    expect(p).toMatchObject({ action: "review", possibleMatch: { id: "t_1" } });
-  });
-
-  it("asks when a note's amount is close (typo, service charge) instead of counting it twice", () => {
-    const d = data({ transactions: [tx({ id: "t_60", amount: 60 }), tx({ id: "t_far", amount: 64, account: "Cash" })] });
-    const p = planImport(d, "KBank", [line({ amount: 65, category: "Food" })], CATS)[0];
-    // Same account first, even though the cash note is closer in amount.
-    expect(p).toMatchObject({ action: "review", possibleMatch: { id: "t_60" } });
-    expect(p.action === "review" && p.question).toContain("฿65");
-  });
-
-  it("close means within ฿20, or 10% for bigger amounts", () => {
+  it("close means within ฿20, or 30% for bigger amounts", () => {
     expect(closeAmount(60)).toBe(20);
-    expect(closeAmount(5000)).toBe(500);
-    const d = data({ transactions: [tx({ amount: 60 })] });
-    expect(planImport(d, "KBank", [line({ amount: 81, category: "Food" })], CATS)[0].action).toBe("add");
+    expect(closeAmount(5000)).toBe(1500);
   });
 
   it("lists notes for the account in the statement's dates that no line matched", () => {
@@ -108,7 +102,7 @@ describe("statement duplicate checks (planImport)", () => {
   it("matches each existing row only once (two identical coffees, one note)", () => {
     const d = data({ transactions: [tx({})] });
     const plan = planImport(d, "KBank", [line({ category: "Food" }), line({ category: "Food" })], CATS);
-    expect(plan.map((p) => p.action)).toEqual(["link", "add"]);
+    expect(plan.map((p) => p.action)).toEqual(["link", "add"]); // the note is taken by the certain match
   });
 
   it("uses saved rules before the AI's guess, and asks when nobody knows", () => {
@@ -187,6 +181,96 @@ describe("importing through the tool", () => {
     // Added and resolved in the same reply: still one row each, written once.
     expect(s.ops.filter((o) => o.kind === "add-review")).toHaveLength(3);
     expect(s.ops.filter((o) => o.kind === "update-review")).toHaveLength(0);
+  });
+});
+
+describe("deciding possible matches", () => {
+  const file = { fileName: "nov.pdf", fileHash: "a".repeat(64) };
+  const setup = (mode?: "ask") => {
+    const s = new Session(
+      data({
+        transactions: [
+          tx({ id: "t_711", date: "2026-11-02", amount: 80, note: "7-11", account: "Cash" }),
+          tx({ id: "t_gift", date: "2026-11-10", amount: 480, note: "ของขวัญ", category: "Shopping" }),
+        ],
+        memory: mode ? [{ key: "duplicate_mode", value: mode, updatedAt: "" }] : [],
+      }),
+    );
+    s.statement = file;
+    const summary = s.importStatement(
+      "KBank",
+      [
+        line({ amount: 85, description: "TMN* BANGKOK", category: "Food" }),
+        line({ date: "2026-11-11", amount: 500, description: "SHOP ABC", category: "Shopping" }),
+      ],
+      file,
+    );
+    return { s, summary };
+  };
+
+  it("lists the possible matches for the AI instead of guessing", () => {
+    const { s, summary } = setup();
+    expect(summary.toDecide.map((m) => [m.match_id, m.candidates.map((c) => c.id)])).toEqual([
+      ["m1", ["t_711"]],
+      ["m2", ["t_gift"]],
+    ]);
+    expect(s.data.transactions).toHaveLength(2); // nothing added yet
+  });
+
+  it("auto: 'same' links the note (amount and account from the statement), 'different' adds the line", () => {
+    const { s, summary } = setup();
+    const r = s.decideMatches([
+      { match_id: "m1", decision: "same", same_as_id: "t_711", reason: "" },
+      { match_id: "m2", decision: "different", same_as_id: "", reason: "" },
+    ]);
+    expect(r.errors).toEqual([]);
+    expect(s.data.transactions.find((t) => t.id === "t_711")).toMatchObject({ amount: 85, account: "KBank", statementRef: "nov.pdf", category: "Food" });
+    expect(s.data.transactions.filter((t) => t.amount === 500)).toHaveLength(1);
+    expect(summary.matched).toEqual([{ line: "TMN* BANGKOK", amount: 85, noteId: "t_711", note: "7-11", noteAmount: 80 }]);
+  });
+
+  it("auto: 'unsure' asks the user, naming the candidate so the answer can link it", () => {
+    const { s } = setup();
+    s.decideMatches([{ match_id: "m1", decision: "unsure", same_as_id: "t_711", reason: "ต่างกัน 5 บาท" }]);
+    expect(s.data.reviews[0].question).toContain("t_711");
+    expect(s.data.reviews[0].question).toContain("ต่างกัน 5 บาท");
+    expect(s.data.transactions.find((t) => t.id === "t_711")?.statementRef).toBe("");
+  });
+
+  it("ask mode: nothing is matched; every possible match waits for the user with the AI's suggestion", () => {
+    const { s } = setup("ask");
+    s.decideMatches([
+      { match_id: "m1", decision: "same", same_as_id: "t_711", reason: "TrueMoney ที่ 7-11" },
+      { match_id: "m2", decision: "different", same_as_id: "", reason: "" },
+    ]);
+    expect(s.data.reviews).toHaveLength(2);
+    expect(s.data.reviews[0].question).toMatch(/^Probably the same as your note t_711/);
+    expect(s.data.transactions.every((t) => !t.statementRef)).toBe(true);
+  });
+
+  it("code guards the AI: only its own candidates, never one note for two lines", () => {
+    const { s } = setup();
+    const r = s.decideMatches([
+      { match_id: "m1", decision: "same", same_as_id: "t_gift", reason: "" }, // not m1's candidate
+      { match_id: "m9", decision: "same", same_as_id: "t_711", reason: "" }, // no such match
+    ]);
+    expect(r.errors).toHaveLength(2);
+    expect(s.data.reviews).toHaveLength(1);
+    expect(s.data.transactions.find((t) => t.id === "t_gift")?.statementRef).toBe("");
+  });
+
+  it("matches nobody decided become questions at the end of the reply", () => {
+    const { s } = setup();
+    s.settleUndecided();
+    expect(s.data.reviews).toHaveLength(2);
+    expect(s.data.transactions).toHaveLength(2);
+  });
+
+  it("the setting only takes auto or ask", () => {
+    const s = new Session(data());
+    expect(runTool(s, "save_memory", { key: "duplicate_mode", value: "sometimes" }, "2026-12-19").isError).toBe(true);
+    expect(runTool(s, "save_memory", { key: "duplicate_mode", value: "ask" }, "2026-12-19").isError).toBe(false);
+    expect(s.duplicateMode).toBe("ask");
   });
 });
 

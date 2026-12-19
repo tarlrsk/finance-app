@@ -70,6 +70,7 @@ export async function runChat(input: ChatInput) {
     }
   } finally {
     // 3. Write everything from this message to the sheet, even if the reply was cut short.
+    session.settleUndecided(); // possible matches nobody decided become questions, never guesses
     await commit(session, store, send);
   }
 }
@@ -186,13 +187,20 @@ async function commit(session: Session, store: FinanceStore, send: (e: ChatEvent
 }
 
 function describeImports(session: Session): string[] {
-  return session.imports.map((s) => {
+  return session.imports.flatMap((s) => {
     const parts = [`${s.added} added`];
     if (s.linked) parts.push(`${s.linked} matched your notes`);
     if (s.skipped) parts.push(`${s.skipped} already in sheet`);
     if (s.review.length) parts.push(`${s.review.length} to review`);
     if (s.notOnStatement.length) parts.push(`${s.notOnStatement.length} of your notes not on it`);
-    return `Statement ${s.account} ${s.months.join(", ")}: ${parts.join(", ")}`;
+    return [
+      `Statement ${s.account} ${s.months.join(", ")}: ${parts.join(", ")}`,
+      ...s.matched.map(
+        (m) =>
+          `Matched: ${m.line} ฿${m.amount.toLocaleString("en-US")} = your note ${m.note} ฿${m.noteAmount.toLocaleString("en-US")}` +
+          (Math.abs(m.amount - m.noteAmount) >= 0.005 ? " (amount updated)" : ""),
+      ),
+    ];
   });
 }
 

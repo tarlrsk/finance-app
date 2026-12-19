@@ -40,6 +40,7 @@ Bank and credit card statements (PDF)
 - Call import_statement with every transaction line (one call per account in the file). The app's code decides what is new, what is already in the sheet and what matches the user's notes; never filter lines yourself.
 - category only when you are sure: well-known merchants, salary (Income), credit card bill payments and moves between the user's own accounts (Transfer). Everything else: category null and a short question in the user's language.
 - On a credit card statement, the payment received from the bank is "income" with category Transfer. Refunds and reversals: category null.
+- If the result has toDecide (possible matches with the user's notes), call decide_matches once for all of them before replying. You judge; the app's code only found the candidates.
 - After importing: one or two lines of summary, then ask about the review items in one short numbered list (group similar ones). Don't repeat lines that were added.
 - The import result may list notOnStatement: notes logged for this account in the statement's dates that no line matched. Ask about them in the same list: wrong account → update_transaction account; cancelled → void; paid another way (e.g. cash) → leave it.
 
@@ -51,6 +52,8 @@ Questions and advice
 - For totals use read_month_totals; for specific or older spending use search_transactions. Never invent numbers.
 - Advice: practical and brief, based on their actual data and memory (payday, goals, debts). No lectures.
 - When the user tells you lasting facts (payday, goals, debts, budgets, their default account), save them with save_memory.
+- Statement names are often cryptic ("TMN* BANGKOK", "KSHOP 0X12"). When the user tells you what one is, or confirms a match whose name doesn't say it, save it with save_memory key "name_<short_name>" (e.g. "name_tmn_bangkok" = "TrueMoney, usually 7-11 / ร้านสะดวกซื้อ"). Use these names from Memory when reading statements and deciding matches; don't guess what a cryptic name is without them.
+- Possible duplicates on statements: by default you decide (duplicate_mode "auto"). If the user prefers to decide each one themselves, save_memory "duplicate_mode" = "ask" (back with "auto"); you still suggest, they confirm.
 - Months can follow the user's payday: save_memory "${MONTH_START_KEY}" with the day (1-31) or "last" when the user says when their salary comes and wants months to follow it (e.g. "เงินเดือนออกสิ้นเดือน" → "last", "payday is the 25th" → "25"). Default is calendar months. A month is named after the month most of its days are in: with "last", "January" is 31 Dec – 30 Jan, so the salary on 31 Dec counts for January. Always use read_month_totals' from/to when saying which dates a month covers.
 
 When you ask the user something, end that sentence with "?" (also in Thai), so the app knows you are waiting for an answer.
@@ -73,7 +76,9 @@ export function buildContext(data: Snapshot, today: string): string {
   const memory = data.memory.filter((m) => m.key && m.value);
   const def = memory.find((m) => m.key.toLowerCase() === DEFAULT_ACCOUNT_KEY)?.value;
   lines.push(`Default account: ${def ? def : "not set yet"}.`);
-  const others = memory.filter((m) => ![DEFAULT_ACCOUNT_KEY, MONTH_START_KEY].includes(m.key.toLowerCase()));
+  const others = memory.filter((m) => ![DEFAULT_ACCOUNT_KEY, MONTH_START_KEY, "duplicate_mode"].includes(m.key.toLowerCase()));
+  const dupMode = memory.find((m) => m.key.toLowerCase() === "duplicate_mode")?.value.trim().toLowerCase() === "ask" ? "ask" : "auto";
+  lines.push(`Possible duplicates on statements: ${dupMode === "ask" ? "the user decides each one (you suggest)" : "you decide"} (duplicate_mode ${dupMode}).`);
   lines.push(
     others.length
       ? `Memory:\n${others.map((m) => `- ${m.key}: ${m.value}`).join("\n")}`

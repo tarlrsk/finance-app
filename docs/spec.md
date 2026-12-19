@@ -30,7 +30,8 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 ## Duplicates (in code, not AI)
 - Track imported statements (account + month).
 - Skip rows with same date + amount + account.
-- A note matching a statement line (same amount, ±2 days) is updated, not duplicated.
+- A note matching a statement line is updated, not duplicated: code finds possible matches, the AI decides
+  (or the user, if they set duplicate_mode "ask"), and each match is shown.
 
 ## Reminders & cost
 - Daily evening push notification with what's left of the budget.
@@ -94,6 +95,9 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Categories tab per user (category, subcategory, kind), starts with the default list, editable;
       the AI and checks use only that list; Transactions has Subcategory + Description (raw text)
 - [x] `npm run ai-check` passes with categories (26 checks)
+- [x] Possible duplicates: code finds candidates (±7 days, close amount, any account), the AI judges them,
+      each match is shown; per-user `duplicate_mode` "ask" makes the user decide with the AI's suggestion
+- [x] `npm run ai-check` passes with AI-decided matches (29 checks)
 - [ ] Accounts tab (type, last 4, statement cycle, covered up to), exact account names
 - [ ] Shared money: paybacks, who owes what (decision pending)
 - [ ] Import from my old sheet (later)

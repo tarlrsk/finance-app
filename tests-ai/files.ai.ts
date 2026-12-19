@@ -68,6 +68,51 @@ describe("statements", () => {
     expect(asksSomething(reply), reply).toBe(true);
   });
 
+  const CARD = `--- page 1 ---
+TEST CARD  Credit card statement  Card no. xxxx-xxxx-xxxx-1111   Statement date 21/11/2026
+Trans date   Posting date   Description                         Amount (THB)
+14/11/26     16/11/26       TMN* BANGKOK                         142.25
+15/11/26     15/11/26       GRAB* A-8XYZ BANGKOK                 189.00`;
+  const cardFile = { statement: { fileName: "card-nov.pdf", fileHash: "d".repeat(64), pageCount: 1, text: CARD } };
+  const notes = [
+    saved({ id: "t_711", date: "2026-11-14", amount: 142, note: "7-11", account: "Cash" }),
+    saved({ id: "t_lunch", date: "2026-11-12", amount: 150, note: "ข้าวเที่ยง", account: "Cash" }),
+  ];
+
+  // What the user taught earlier (the app saves it when they explain a statement name).
+  const taught = { key: "name_tmn_bangkok", value: "TrueMoney wallet, usually paying at 7-11", updatedAt: "" };
+
+  it("judges a possible match with what the user taught: 'TMN* BANGKOK' 142.25 is the 7-11 note of 142", async () => {
+    const { store, events } = await chat(
+      "Import this statement",
+      { ...withDefault(), transactions: notes, memory: [...(withDefault().memory ?? []), taught] },
+      cardFile,
+    );
+    const t711 = store.data.transactions.find((t) => t.id === "t_711");
+    expect(t711).toMatchObject({ amount: 142.25, category: "Food" });
+    expect(t711?.account).not.toBe("Cash"); // moved to the card the statement is for
+    expect(t711?.statementRef).not.toBe("");
+    expect(store.data.transactions.filter((t) => Math.round(t.amount) === 142)).toHaveLength(1);
+    // The lunch note is not the Grab ride.
+    expect(store.data.transactions.find((t) => t.id === "t_lunch")?.statementRef).toBe("");
+    const saved_ = events.find((e) => e.type === "saved");
+    expect(JSON.stringify(saved_)).toContain("Matched:");
+  });
+
+  it("ask mode: suggests, but matches nothing without the user", async () => {
+    const { store } = await chat(
+      "Import this statement",
+      {
+        ...withDefault(),
+        transactions: notes,
+        memory: [...(withDefault().memory ?? []), taught, { key: "duplicate_mode", value: "ask", updatedAt: "" }],
+      },
+      cardFile,
+    );
+    expect(store.data.transactions.find((t) => t.id === "t_711")?.statementRef).toBe("");
+    expect(store.data.reviews.some((r) => r.amount === 142.25 && r.question.includes("t_711"))).toBe(true);
+  });
+
   it("settles a review item from the user's answer", async () => {
     const review = {
       id: "r_abc123",
