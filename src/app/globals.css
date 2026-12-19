@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f8f7f3;
+  --surface: #ffffff;
+  --muted: #efede6;
+  --border: #e3e0d7;
+  --foreground: #23221f;
+  --subtle: #6f6b62;
+  --accent: #2f6f4f;
+  --accent-foreground: #ffffff;
+  --danger: #b3412e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1d1c1a;
+    --surface: #262522;
+    --muted: #302e2a;
+    --border: #3a3833;
+    --foreground: #ecebe6;
+    --subtle: #a29e94;
+    --accent: #5fae86;
+    --accent-foreground: #10241a;
+    --danger: #e0806e;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-app), system-ui, sans-serif;
+}
+
+html,
+body {
+  height: 100%;
+  background: var(--background);
+  color: var(--foreground);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* Markdown inside assistant replies */
+.reply {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.reply > * + * {
+  margin-top: 0.6em;
+}
+.reply ul {
+  list-style: disc;
+  padding-left: 1.3em;
+}
+.reply ol {
+  list-style: decimal;
+  padding-left: 1.3em;
+}
+.reply strong {
+  font-weight: 600;
+}
+.reply a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.reply code {
+  background: var(--muted);
+  border-radius: 4px;
+  padding: 0 0.3em;
+  font-size: 0.9em;
+}
+.reply table {
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.reply th,
+.reply td {
+  border: 1px solid var(--border);
+  padding: 0.25em 0.6em;
+  text-align: left;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+.typing-dot {
+  animation: blink 1.2s infinite;
+}

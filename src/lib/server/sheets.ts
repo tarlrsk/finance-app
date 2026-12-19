@@ -1,0 +1,177 @@
+import "server-only";
+import {
+  SHEET_LOCALE,
+  SHEET_TIME_ZONE,
+  SHEET_TITLE,
+  SHEET_VERSION,
+  TABS,
+  TAB_NAMES,
+  checkTabs,
+  columnLetter,
+  type TabCheck,
+  type TabName,
+} from "@/lib/sheet-schema";
+
+const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
+const DRIVE = "https://www.googleapis.com/drive/v3/files";
+// Marks the sheet this app created, so it can be found again on any device.
+const APP_PROPERTY = { key: "financeChat", value: SHEET_VERSION };
+
+export class GoogleApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function google<T>(accessToken: string, url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      ...init?.headers,
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new GoogleApiError(res.status, `Google API ${res.status}: ${body.slice(0, 300)}`);
+  }
+  return (await res.json()) as T;
+}
+
+export type SheetInfo = {
+  spreadsheetId: string;
+  url: string;
+  created: boolean;
+  tabs: TabCheck[];
+};
+
+/** Finds the user's finance sheet (created by this app), or creates it. Then checks its tabs. */
+export async function ensureSheet(accessToken: string, knownId?: string): Promise<SheetInfo> {
+  if (knownId) {
+    try {
+      return await ensureSheetById(accessToken, knownId);
+    } catch (err) {
+      // The remembered sheet is gone (trashed or access removed): look it up again.
+      if (!(err instanceof GoogleApiError) || (err.status !== 404 && err.status !== 403)) throw err;
+    }
+  }
+  return ensureSheetById(accessToken, undefined);
+}
+
+async function ensureSheetById(accessToken: string, knownId?: string): Promise<SheetInfo> {
+  let spreadsheetId = knownId ?? (await findSheet(accessToken));
+  let created = false;
+  if (!spreadsheetId) {
+    spreadsheetId = await createSheet(accessToken);
+    created = true;
+  }
+  const tabs = await repairTabs(accessToken, spreadsheetId);
+  return {
+    spreadsheetId,
+    url: `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`,
+    created,
+    tabs,
+  };
+}
+
+async function findSheet(accessToken: string): Promise<string | undefined> {
+  const q = [
+    `appProperties has { key='${APP_PROPERTY.key}' and value='${APP_PROPERTY.value}' }`,
+    "mimeType='application/vnd.google-apps.spreadsheet'",
+    "trashed=false",
+  ].join(" and ");
+  const params = new URLSearchParams({
+    q,
+    spaces: "drive",
+    fields: "files(id,createdTime)",
+    orderBy: "createdTime",
+    pageSize: "10",
+  });
+  const data = await google<{ files?: { id: string }[] }>(accessToken, `${DRIVE}?${params}`);
+  return data.files?.[0]?.id; // oldest first, if somehow there are two
+}
+
+function headerRow(tab: TabName) {
+  return {
+    values: TABS[tab].map((h) => ({
+      userEnteredValue: { stringValue: h },
+      userEnteredFormat: { textFormat: { bold: true } },
+    })),
+  };
+}
+
+async function createSheet(accessToken: string): Promise<string> {
+  const sheet = await google<{ spreadsheetId: string }>(accessToken, SHEETS, {
+    method: "POST",
+    body: JSON.stringify({
+      properties: { title: SHEET_TITLE, locale: SHEET_LOCALE, timeZone: SHEET_TIME_ZONE },
+      sheets: TAB_NAMES.map((tab) => ({
+        properties: { title: tab, gridProperties: { frozenRowCount: 1 } },
+        data: [{ startRow: 0, startColumn: 0, rowData: [headerRow(tab)] }],
+      })),
+    }),
+  });
+  await google(accessToken, `${DRIVE}/${sheet.spreadsheetId}?fields=id`, {
+    method: "PATCH",
+    body: JSON.stringify({ appProperties: { [APP_PROPERTY.key]: APP_PROPERTY.value } }),
+  });
+  return sheet.spreadsheetId;
+}
+
+/**
+ * Checks every tab and header row. Adds missing tabs and fills empty header rows.
+ * Never deletes or overwrites anything: a header that differs is reported, not changed.
+ */
+async function repairTabs(accessToken: string, spreadsheetId: string): Promise<TabCheck[]> {
+  const meta = await google<{ sheets: { properties: { title: string } }[] }>(
+    accessToken,
+    `${SHEETS}/${spreadsheetId}?fields=sheets.properties.title`,
+  );
+  const existing = new Set(meta.sheets.map((s) => s.properties.title));
+  const present = TAB_NAMES.filter((t) => existing.has(t));
+
+  const found = new Map<string, string[] | undefined>();
+  if (present.length > 0) {
+    const ranges = present.map((t) => `ranges=${encodeURIComponent(`'${t}'!1:1`)}`).join("&");
+    const values = await google<{ valueRanges: { values?: string[][] }[] }>(
+      accessToken,
+      `${SHEETS}/${spreadsheetId}/values:batchGet?${ranges}`,
+    );
+    present.forEach((t, i) => found.set(t, values.valueRanges[i]?.values?.[0] ?? []));
+  }
+
+  const checks = checkTabs(found);
+  const missing = checks.filter((c) => c.state === "missing").map((c) => c.tab);
+  const emptyHeader = checks.filter((c) => c.state === "empty-header").map((c) => c.tab);
+
+  if (missing.length > 0) {
+    await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({
+        requests: missing.map((tab) => ({
+          addSheet: { properties: { title: tab, gridProperties: { frozenRowCount: 1 } } },
+        })),
+      }),
+    });
+  }
+  const toWrite = [...missing, ...emptyHeader];
+  if (toWrite.length > 0) {
+    await google(accessToken, `${SHEETS}/${spreadsheetId}/values:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({
+        valueInputOption: "RAW",
+        data: toWrite.map((tab) => ({
+          range: `'${tab}'!A1:${columnLetter(TABS[tab].length)}1`,
+          values: [TABS[tab]],
+        })),
+      }),
+    });
+  }
+  // Report what is there now: repaired tabs count as ok.
+  return checks.map((c) => (toWrite.includes(c.tab) ? { tab: c.tab, state: "ok" } : c));
+}

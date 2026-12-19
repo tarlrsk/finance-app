@@ -1,0 +1,81 @@
+// The layout of each user's Google Sheet. The sheet is the only place money data lives.
+// Rows are never deleted: corrections update a row, finished review items are marked resolved.
+// Changing a header here only affects new sheets; existing sheets are checked, never rewritten.
+
+export const SHEET_VERSION = "v1";
+export const SHEET_TITLE = "Finance Chat";
+export const SHEET_LOCALE = "en_GB"; // dd/mm/yyyy, plain Gregorian years (th_TH would show Buddhist years)
+export const SHEET_TIME_ZONE = "Asia/Bangkok";
+
+export const TABS = {
+  Transactions: [
+    "ID",
+    "Date",
+    "Amount",
+    "Type", // expense | income
+    "Category",
+    "Merchant",
+    "Note",
+    "Account",
+    "Source", // note | slip | statement
+    "Statement ref",
+    "Created at",
+    "Updated at",
+  ],
+  Rules: ["Pattern", "Match", "Category", "Merchant", "Type", "Created at", "Note"],
+  "To review": [
+    "ID",
+    "Date",
+    "Amount",
+    "Description",
+    "Account",
+    "Question",
+    "Status", // open | resolved
+    "Created at",
+    "Resolved at",
+  ],
+  Summary: ["Month", "Category", "Budget", "Spent", "Left"],
+  Memory: ["Key", "Value", "Updated at"],
+  Imported: [
+    "Account",
+    "Month",
+    "File name",
+    "File hash",
+    "Rows added",
+    "Rows skipped",
+    "Imported at",
+  ],
+} as const satisfies Record<string, readonly string[]>;
+
+export type TabName = keyof typeof TABS;
+export const TAB_NAMES = Object.keys(TABS) as TabName[];
+
+export type TabCheck =
+  | { tab: TabName; state: "ok" }
+  | { tab: TabName; state: "missing" }
+  | { tab: TabName; state: "empty-header" }
+  | { tab: TabName; state: "header-mismatch"; expected: readonly string[]; found: string[] };
+
+/** Compares the tabs and header rows found in a sheet with the expected layout. */
+export function checkTabs(found: Map<string, string[] | undefined>): TabCheck[] {
+  return TAB_NAMES.map((tab): TabCheck => {
+    if (!found.has(tab)) return { tab, state: "missing" };
+    const header = (found.get(tab) ?? []).map((h) => h.trim());
+    if (header.every((h) => h === "")) return { tab, state: "empty-header" };
+    const expected = TABS[tab];
+    const same =
+      header.length >= expected.length && expected.every((h, i) => header[i] === h);
+    return same ? { tab, state: "ok" } : { tab, state: "header-mismatch", expected, found: header };
+  });
+}
+
+/** Column letter for a 1-based column number (1 → A, 27 → AA). */
+export function columnLetter(n: number): string {
+  let s = "";
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    s = String.fromCharCode(65 + r) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
