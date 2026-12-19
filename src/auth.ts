@@ -28,8 +28,8 @@ export async function refreshGoogleToken(token: JWT): Promise<JWT> {
     const res = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       body: new URLSearchParams({
-        client_id: process.env.AUTH_GOOGLE_ID ?? "",
-        client_secret: process.env.AUTH_GOOGLE_SECRET ?? "",
+        client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+        client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
         grant_type: "refresh_token",
         refresh_token: token.refreshToken,
       }),
@@ -56,6 +56,9 @@ export async function refreshGoogleToken(token: JWT): Promise<JWT> {
 export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   providers: [
     Google({
+      // Named after the labels Google shows when you create the OAuth client.
+      clientId: process.env.GOOGLE_CLIENT_ID,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
       authorization: {
         params: { scope: SCOPES, access_type: "offline", prompt: "consent" },
       },

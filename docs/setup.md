@@ -11,20 +11,20 @@ Environment Variables (deployed). Never commit or paste them into chat.
 
 ## 2. Google Cloud (sign-in + Sheets)
 In https://console.cloud.google.com :
-- [ ] Create a project, e.g. `finance-chat`
-- [ ] **APIs & Services → Library**: enable **Google Sheets API** and **Google Drive API**
+- [x] Create a project ("Finance Chat"; created with gcloud)
+- [x] **APIs & Services → Library**: enable **Google Sheets API** and **Google Drive API**
 - [ ] **Google Auth Platform → Branding**: app name "Finance Chat", your email as support + developer contact
-- [ ] **Audience**: User type **External**. While it says *Testing*, add every person's Gmail under
-      **Test users** (sign-in only works for them)
+- [ ] **Audience**: User type **External**, status stays *Testing* for now. Add each person's Gmail under
+      **Test users** (only they can sign in; max 100). Testing ends sign-ins after 7 days → sign in again weekly.
+- [ ] Later, after deploying: add a homepage + `/privacy` page, fill Google's app details, then **Publish app**
+      (no more test-user list or weekly sign-in). `ALLOWED_EMAILS` still decides who can use the app.
 - [ ] **Data Access → Add scopes**: `.../auth/drive.file` (plus the default openid/email/profile)
 - [ ] **Clients → Create client → Web application**
   - Authorized JavaScript origins: `http://localhost:3000`
   - Authorized redirect URIs: `http://localhost:3000/api/auth/callback/google`
-- [ ] Copy Client ID → `AUTH_GOOGLE_ID`, Client secret → `AUTH_GOOGLE_SECRET` in `.env.local`
+- [ ] Copy Client ID → `GOOGLE_CLIENT_ID`, Client secret → `GOOGLE_CLIENT_SECRET` in `.env.local`
 
-> In *Testing* mode Google expires sign-ins after 7 days (you'd sign in again weekly).
-> Once it all works, **Audience → Publish app**. With only `drive.file` + basic profile scopes Google
-> normally doesn't require a security review; friends may still see an "unverified app" notice to click through.
+> On sign-in, Google may show "Google hasn't verified this app" → **Continue**. It's your own app.
 
 ## 3. Anthropic API key with a spending cap
 In https://platform.claude.com (Claude Console; separate from a claude.ai subscription):
