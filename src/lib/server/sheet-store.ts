@@ -1,5 +1,6 @@
 import "server-only";
 import { fromSheetDateTime, fromSheetSerial, isIsoDate } from "@/lib/finance/dates";
+import type { CategoryKind, CategoryRow } from "@/lib/finance/categories";
 import type { ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
 import type { FinanceStore } from "@/lib/finance/store";
 import { columnLetter, TABS } from "@/lib/sheet-schema";
@@ -13,6 +14,7 @@ const LAST = {
   Memory: columnLetter(TABS.Memory.length),
   "To review": columnLetter(TABS["To review"].length),
   Imported: columnLetter(TABS.Imported.length),
+  Categories: columnLetter(TABS.Categories.length),
 };
 
 type WritableTab = keyof typeof LAST;
@@ -31,6 +33,7 @@ export class SheetStore implements FinanceStore {
       `'Memory'!A2:${LAST.Memory}`,
       `'To review'!A2:${LAST["To review"]}`,
       `'Imported'!A2:${LAST.Imported}`,
+      `'Categories'!A2:${LAST.Categories}`,
     ];
     const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
     for (const r of ranges) params.append("ranges", r);
@@ -38,19 +41,27 @@ export class SheetStore implements FinanceStore {
       this.accessToken,
       `${SHEETS}/${this.spreadsheetId}/values:batchGet?${params}`,
     );
-    const [tx, rules, memory, reviews, imports] = res.valueRanges.map((v) => v.values ?? []);
+    const [tx, rules, memory, reviews, imports, categories] = res.valueRanges.map((v) => v.values ?? []);
     return {
       transactions: rowsOf(tx).map(([cells, row]) => toTransaction(cells, row)).filter((t) => t.id),
       rules: rowsOf(rules).map(([cells, row]) => toRule(cells, row)).filter((r) => r.pattern),
       memory: rowsOf(memory).map(([cells, row]) => toMemory(cells, row)).filter((m) => m.key),
       reviews: rowsOf(reviews).map(([cells, row]) => toReview(cells, row)).filter((r) => r.id),
       imports: rowsOf(imports).map(([cells]) => toImport(cells)).filter((r) => r.account || r.fileHash),
+      categories: rowsOf(categories).map(([cells, row]) => toCategory(cells, row)).filter((c) => c.category),
     };
   }
 
   async commit(ops: WriteOp[]): Promise<void> {
     const updates: { range: string; values: Cell[][] }[] = [];
-    const adds: Record<WritableTab, Cell[][]> = { Transactions: [], Rules: [], Memory: [], "To review": [], Imported: [] };
+    const adds: Record<WritableTab, Cell[][]> = {
+      Transactions: [],
+      Rules: [],
+      Memory: [],
+      "To review": [],
+      Imported: [],
+      Categories: [],
+    };
 
     for (const op of ops) {
       switch (op.kind) {
@@ -162,6 +173,8 @@ function toTransaction(c: Cell[], row: number): Transaction {
     createdAt: dateTimeOf(c[10]),
     updatedAt: dateTimeOf(c[11]),
     status: text(c[12]).toLowerCase() === "void" ? "void" : "active",
+    subcategory: text(c[13]),
+    description: text(c[14]),
     row,
   };
 }
@@ -175,6 +188,18 @@ function toRule(c: Cell[], row: number): Rule {
     type: text(c[4]).toLowerCase() === "income" ? "income" : "expense",
     createdAt: dateTimeOf(c[5]),
     note: text(c[6]),
+    subcategory: text(c[7]),
+    row,
+  };
+}
+
+function toCategory(c: Cell[], row: number): CategoryRow {
+  const kind = text(c[2]).toLowerCase();
+  return {
+    category: text(c[0]),
+    subcategory: text(c[1]),
+    kind: (["income", "transfer"].includes(kind) ? kind : "expense") as CategoryKind,
+    note: text(c[3]),
     row,
   };
 }
@@ -238,11 +263,22 @@ function transactionCells(t: Transaction): Cell[] {
     t.createdAt,
     t.updatedAt,
     t.status,
+    asText(t.subcategory),
+    asText(t.description),
   ];
 }
 
 function ruleCells(r: Rule): Cell[] {
-  return [asText(r.pattern), r.match, asText(r.category), asText(r.merchant), r.type, r.createdAt, asText(r.note)];
+  return [
+    asText(r.pattern),
+    r.match,
+    asText(r.category),
+    asText(r.merchant),
+    r.type,
+    r.createdAt,
+    asText(r.note),
+    asText(r.subcategory),
+  ];
 }
 
 function memoryCells(m: MemoryEntry): Cell[] {

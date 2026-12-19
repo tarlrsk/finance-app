@@ -1,4 +1,5 @@
 import "server-only";
+import { DEFAULT_CATEGORIES } from "@/lib/finance/categories";
 import {
   SHEET_LOCALE,
   SHEET_TIME_ZONE,
@@ -96,6 +97,11 @@ async function findSheet(accessToken: string): Promise<string | undefined> {
   return data.files?.[0]?.id; // oldest first, if somehow there are two
 }
 
+/** The default categories written into a new Categories tab (text cells, so nothing becomes a formula). */
+function defaultCategoryValues(): string[][] {
+  return DEFAULT_CATEGORIES.map((c) => [c.category, c.subcategory, c.kind, c.note]);
+}
+
 function headerRow(tab: TabName) {
   return {
     values: TABS[tab].map((h) => ({
@@ -112,7 +118,18 @@ async function createSheet(accessToken: string): Promise<string> {
       properties: { title: SHEET_TITLE, locale: SHEET_LOCALE, timeZone: SHEET_TIME_ZONE },
       sheets: TAB_NAMES.map((tab) => ({
         properties: { title: tab, gridProperties: { frozenRowCount: 1 } },
-        data: [{ startRow: 0, startColumn: 0, rowData: [headerRow(tab)] }],
+        data: [
+          {
+            startRow: 0,
+            startColumn: 0,
+            rowData: [
+              headerRow(tab),
+              ...(tab === "Categories"
+                ? defaultCategoryValues().map((r) => ({ values: r.map((v) => ({ userEnteredValue: { stringValue: v } })) }))
+                : []),
+            ],
+          },
+        ],
       })),
     }),
   });
@@ -162,6 +179,10 @@ async function repairTabs(accessToken: string, spreadsheetId: string): Promise<T
   }
   const toWrite = [...missing, ...emptyHeader];
   const data = [
+    // A Categories tab added to an existing sheet starts with the default list.
+    ...(missing.includes("Categories")
+      ? [{ range: `'Categories'!A2:D${DEFAULT_CATEGORIES.length + 1}`, values: defaultCategoryValues() }]
+      : []),
     ...toWrite.map((tab) => ({
       range: `'${tab}'!A1:${columnLetter(TABS[tab].length)}1`,
       values: [[...TABS[tab]]],

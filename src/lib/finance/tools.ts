@@ -2,7 +2,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { addDays, isIsoDate } from "@/lib/finance/dates";
-import { CATEGORIES, DEFAULT_ACCOUNT_KEY } from "@/lib/finance/model";
+import { Categories } from "@/lib/finance/categories";
+import { DEFAULT_ACCOUNT_KEY } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import type { Session } from "@/lib/finance/session";
@@ -12,7 +13,6 @@ type Tool = Anthropic.Beta.BetaTool;
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
 const str = { type: "string" };
 const num = { type: "number" };
-const categoryEnum = { type: "string", enum: [...CATEGORIES] };
 const typeEnum = { type: "string", enum: ["expense", "income"] };
 
 function tool(name: string, description: string, properties: Record<string, object>): Tool {
@@ -43,7 +43,11 @@ function looseTool(name: string, description: string, properties: Record<string,
   };
 }
 
-export const TOOLS: Tool[] = [
+/** The tools for one user: categories come from their Categories tab. */
+export function buildTools(categories: Categories): Tool[] {
+  const categoryEnum = { type: "string", enum: categories.names };
+  const sub = { ...str, description: "A subcategory of that category from the list in the context, or ''." };
+  return [
   tool(
     "add_transaction",
     "Record one expense or income in the user's sheet. Use for quick notes like 'ข้าว 60'. One call per item.",
@@ -52,6 +56,7 @@ export const TOOLS: Tool[] = [
       amount: { ...num, description: "Positive amount in THB." },
       type: typeEnum,
       category: categoryEnum,
+      subcategory: sub,
       merchant: { ...str, description: "Shop or payee as the user wrote it, or '' if none." },
       note: { ...str, description: "What it was, short (e.g. 'ข้าวมันไก่'), or ''." },
       account: { ...str, description: "Account or payment method. The default account unless the user named another." },
@@ -70,6 +75,7 @@ export const TOOLS: Tool[] = [
       amount: nullable(num),
       type: nullable(typeEnum),
       category: nullable(categoryEnum),
+      subcategory: nullable(str),
       merchant: nullable(str),
       note: nullable(str),
       account: nullable(str),
@@ -96,10 +102,11 @@ export const TOOLS: Tool[] = [
             description: { ...str, description: "The line's text as printed (merchant, channel, details)." },
             ref: { ...str, description: "Reference number on the line, or ''." },
             category: nullable({ ...categoryEnum, description: "Only when you are sure (well-known merchant, salary, own-account or card payment = Transfer). null = ask the user." }),
+            subcategory: sub,
             merchant: { ...str, description: "Clean merchant name if recognisable, else ''." },
             question: { ...str, description: "When category is null: a short question for the user, e.g. 'โอนให้ นาย ก. 500 คืออะไร?'. Else ''." },
           },
-          required: ["date", "amount", "type", "description", "ref", "category", "merchant", "question"],
+          required: ["date", "amount", "type", "description", "ref", "category", "subcategory", "merchant", "question"],
           additionalProperties: false,
         },
       },
@@ -112,6 +119,7 @@ export const TOOLS: Tool[] = [
       id: str,
       action: { type: "string", enum: ["add", "same_as", "skip"] },
       category: nullable(categoryEnum),
+      subcategory: nullable(str),
       merchant: nullable(str),
       note: nullable(str),
       same_as_id: nullable(str),
@@ -143,6 +151,7 @@ export const TOOLS: Tool[] = [
       pattern: { ...str, description: "The label as the user writes it, without amount, date or account." },
       match: { type: "string", enum: ["exact", "contains"] },
       category: categoryEnum,
+      subcategory: sub,
       merchant: { ...str, description: "Clean merchant name, or ''." },
       type: typeEnum,
     },
@@ -156,6 +165,10 @@ export const TOOLS: Tool[] = [
     },
   ),
 ];
+}
+
+/** The tools with the default categories (tests). */
+export const TOOLS = buildTools(new Categories([]));
 
 export const WEB_SEARCH_TOOL: Anthropic.Beta.BetaWebSearchTool20260318 = {
   type: "web_search_20260318",
@@ -169,7 +182,8 @@ export const WEB_SEARCH_TOOL: Anthropic.Beta.BetaWebSearchTool20260318 = {
 
 const isoDate = z.string().refine(isIsoDate, "must be a real date as YYYY-MM-DD");
 const amount = z.number().positive().max(10_000_000);
-const category = z.enum(CATEGORIES);
+const category = z.string().trim().min(1).max(40); // checked against the user's list in runTool
+const subcategory = z.string().trim().max(40);
 const txType = z.enum(["expense", "income"]);
 
 const schemas = {
@@ -178,6 +192,7 @@ const schemas = {
     amount,
     type: txType,
     category,
+    subcategory: subcategory.nullish(),
     merchant: z.string().max(100),
     note: z.string().max(200),
     account: z.string().max(60),
@@ -194,6 +209,7 @@ const schemas = {
           description: z.string().max(300),
           ref: z.string().max(100),
           category: category.nullable(),
+          subcategory: subcategory.nullish(),
           merchant: z.string().max(100),
           question: z.string().max(300),
         }),
@@ -205,6 +221,7 @@ const schemas = {
     id: z.string().min(1),
     action: z.enum(["add", "same_as", "skip"]),
     category: category.nullable(),
+    subcategory: subcategory.nullish(),
     merchant: z.string().max(100).nullable(),
     note: z.string().max(200).nullable(),
     same_as_id: z.string().nullable(),
@@ -215,6 +232,7 @@ const schemas = {
     amount: amount.nullable(),
     type: txType.nullable(),
     category: category.nullable(),
+    subcategory: subcategory.nullish(),
     merchant: z.string().max(100).nullable(),
     note: z.string().max(200).nullable(),
     account: z.string().max(60).nullable(),
@@ -235,6 +253,7 @@ const schemas = {
     pattern: z.string().trim().min(1).max(60),
     match: z.enum(["exact", "contains"]),
     category,
+    subcategory: subcategory.nullish(),
     merchant: z.string().max(100),
     type: txType,
   }),
@@ -250,6 +269,33 @@ export type ToolResult = { content: string; isError: boolean };
 
 const ok = (v: unknown): ToolResult => ({ content: JSON.stringify(v), isError: false });
 const fail = (message: string): ToolResult => ({ content: message, isError: true });
+
+/** Checks a category (and subcategory) against the user's list; returns the names as written there. */
+function checkCategory(
+  session: Session,
+  type: "expense" | "income",
+  category: string,
+  sub: string | null | undefined,
+): { category: string; subcategory: string } | ToolResult {
+  const cats = session.categories;
+  const name = cats.find(category);
+  if (!name) return fail(`Unknown category '${category}'. Use one from the list in the context.`);
+  if (!cats.fits(type, name)) {
+    return fail(
+      type === "income"
+        ? `'${name}' is a spending category. Money coming in uses an income category or Transfer.`
+        : `'${name}' is not a spending category.`,
+    );
+  }
+  const subcategory = cats.findSub(name, sub ?? "");
+  if (subcategory === undefined) {
+    const options = cats.subcategories(name);
+    return fail(`'${sub}' is not a subcategory of ${name}. Use one of: ${options.join(", ") || "(none)"}, or ''.`);
+  }
+  return { category: name, subcategory };
+}
+
+const isFail = (x: object): x is ToolResult => "isError" in x;
 
 /** Runs one tool call against this message's session. */
 export function runTool(session: Session, name: string, rawInput: unknown, today: string): ToolResult {
@@ -269,9 +315,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
           `No account given and no default set. Ask the user which account they usually pay with, save it with save_memory key '${DEFAULT_ACCOUNT_KEY}', then add the transaction.`,
         );
       }
-      if (i.type === "income" && i.category !== "Income" && i.category !== "Transfer") {
-        return fail("Income must use category 'Income' (or 'Transfer' for money moved between own accounts).");
-      }
+      const cat = checkCategory(session, i.type, i.category, i.subcategory);
+      if (isFail(cat)) return cat;
       // A photo of a payment that is already in the sheet (as a note or an earlier photo): ask first.
       if (session.source === "slip" && !i.allow_duplicate) {
         const dupes = session.possibleDuplicates(i);
@@ -288,7 +333,7 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         date: i.date,
         amount: i.amount,
         type: i.type,
-        category: i.category,
+        ...cat,
         merchant: i.merchant,
         note: i.note,
         account,
@@ -305,7 +350,14 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       }
       const future = i.lines.filter((l) => l.date > latest);
       if (future.length) return fail(`Some dates are in the future (${future[0].date}); today is ${today}. Check the year (Buddhist years: subtract 543).`);
-      const summary = session.importStatement(i.account, i.lines, file);
+      // A category that isn't in the user's list is treated as unsure: the line goes to To review.
+      const lines = i.lines.map((l) => ({
+        ...l,
+        category: l.category && session.categories.find(l.category) ? l.category : null,
+        subcategory: l.subcategory ?? "",
+        question: l.category && !session.categories.find(l.category) && !l.question ? "What was this?" : l.question,
+      }));
+      const summary = session.importStatement(i.account, lines, file);
       return ok({
         imported: true,
         ...summary,
@@ -319,17 +371,21 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (item.status === "resolved") return fail(`${i.id} is already resolved.`);
       if (i.action === "add") {
         if (!i.category) return fail("category is required for 'add'.");
-        if (item.type === "income" && i.category !== "Income" && i.category !== "Transfer") {
-          return fail(
-            "This is money coming in. Use 'Income' or 'Transfer'. For a refund, find the original purchase and void or lower it with update_transaction, then resolve this with 'skip'.",
-          );
+        const cat = checkCategory(session, item.type, i.category, i.subcategory);
+        if (isFail(cat)) {
+          return item.type === "income"
+            ? fail(
+                `${cat.content} For a refund, find the original purchase and void or lower it with update_transaction, then resolve this with 'skip'.`,
+              )
+            : cat;
         }
         const tx = session.addTransaction({
           date: item.date,
           amount: item.amount,
           type: item.type,
-          category: i.category,
+          ...cat,
           merchant: i.merchant ?? item.description.slice(0, 100),
+          description: item.description,
           note: i.note ?? "",
           account: item.account,
           source: item.source,
@@ -352,12 +408,24 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     case "update_transaction": {
       const i = input as z.infer<typeof schemas.update_transaction>;
       if (i.date && i.date > latest) return fail(`Date ${i.date} is in the future; today is ${today}.`);
+      const current = session.data.transactions.find((t) => t.id === i.id);
+      if (!current) return fail(`No transaction with id ${i.id}. Use search_transactions to find it.`);
+      let cat: { category?: string; subcategory?: string } = {};
+      if (i.category !== null || i.subcategory != null || i.type !== null) {
+        const category = i.category ?? current.category;
+        // A new category without a subcategory clears the old one.
+        const sub = i.subcategory ?? (i.category !== null ? "" : current.subcategory);
+        const checked = checkCategory(session, i.type ?? current.type, category, sub);
+        if (isFail(checked)) return checked;
+        cat = checked;
+      }
       const patch = Object.fromEntries(
         Object.entries({
           date: i.date,
           amount: i.amount,
           type: i.type,
-          category: i.category,
+          category: cat.category ?? null,
+          subcategory: cat.subcategory ?? null,
           merchant: i.merchant,
           note: i.note,
           account: i.account,
@@ -370,7 +438,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "read_month_totals": {
       const i = input as z.infer<typeof schemas.read_month_totals>;
-      return ok(monthTotals(session.data.transactions, i.month, startDayOf(session.data)));
+      const cats = session.categories;
+      return ok(monthTotals(session.data.transactions, i.month, startDayOf(session.data), (c) => cats.kindOf(c)));
     }
     case "search_transactions": {
       const i = input as z.infer<typeof schemas.search_transactions>;
@@ -401,7 +470,9 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "save_rule": {
       const i = input as z.infer<typeof schemas.save_rule>;
-      const { created } = session.saveRule({ ...i, note: "" });
+      const cat = checkCategory(session, i.type, i.category, i.subcategory);
+      if (isFail(cat)) return cat;
+      const { created } = session.saveRule({ ...i, ...cat, note: "" });
       return ok({ saved: true, created });
     }
     case "save_memory": {

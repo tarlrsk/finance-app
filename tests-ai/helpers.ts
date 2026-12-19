@@ -30,6 +30,8 @@ export const saved = (over: Partial<Transaction>): Transaction => ({
   createdAt: `${TODAY} 12:00:00`,
   updatedAt: `${TODAY} 12:00:00`,
   status: "active",
+  subcategory: "",
+  description: "",
   row: 2,
   ...over,
 });

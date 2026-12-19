@@ -17,6 +17,7 @@ const rule = (pattern: string, category: string, match: Rule["match"] = "exact")
   pattern,
   match,
   category,
+  subcategory: "",
   merchant: "",
   type: "expense",
   createdAt: "",
@@ -37,6 +38,8 @@ const tx = (over: Partial<Transaction>): Transaction => ({
   createdAt: `${TODAY} 10:00:00`,
   updatedAt: `${TODAY} 10:00:00`,
   status: "active",
+  subcategory: "",
+  description: "",
   ...over,
 });
 

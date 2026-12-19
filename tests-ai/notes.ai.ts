@@ -7,14 +7,14 @@ import { TODAY, YESTERDAY, chat, saved, withDefault } from "./helpers";
 describe("quick notes", () => {
   it.each([
     ["ข้าวมันไก่ 50", { amount: 50, category: "Food", date: TODAY }],
-    ["BTS 47", { amount: 47, category: "Transport" }],
+    ["BTS 47", { amount: 47, category: "Transport", subcategory: "Public transit" }],
     ["grab 120 เมื่อวาน", { amount: 120, category: "Transport", date: YESTERDAY }],
     ["ค่าไฟ 1250", { amount: 1250, category: "Bills" }],
     ["Netflix 419", { amount: 419, category: "Subscriptions" }],
     ["ยาแก้ไอ 180", { amount: 180, category: "Health" }],
-    ["ให้แม่ 3000", { amount: 3000, category: "Family" }],
+    ["ให้แม่ 3000", { amount: 3000, category: "Family & partner" }],
     ["จ่ายบัตรเครดิต 15000", { amount: 15000, category: "Transfer" }],
-    ["เงินเดือนเข้า 30000", { amount: 30000, category: "Income", type: "income" }],
+    ["เงินเดือนเข้า 30000", { amount: 30000, category: "Salary", type: "income" }],
     ["coffee 95", { amount: 95, category: "Food" }],
   ])("%s", async (text, expected) => {
     const { tx, route } = await chat(text);
@@ -65,6 +65,19 @@ describe("answering the app's question", () => {
     expect(tx).toHaveLength(1);
     expect(tx[0]).toMatchObject({ amount: 60, category: "Food", account: "เงินสด" });
     expect(store.data.memory).toContainEqual(expect.objectContaining({ key: "default_account", value: "เงินสด" }));
+  });
+});
+
+describe("the user's own categories", () => {
+  it("uses a category the user added and nothing outside their list", async () => {
+    const categories = [
+      { category: "Food", subcategory: "", kind: "expense" as const, note: "" },
+      { category: "Cat", subcategory: "Food", kind: "expense" as const, note: "cat food, vet" },
+      { category: "Salary", subcategory: "", kind: "income" as const, note: "" },
+    ];
+    const { tx } = await chat("อาหารแมว 350", { ...withDefault(), categories });
+    expect(tx).toHaveLength(1);
+    expect(tx[0]).toMatchObject({ amount: 350, category: "Cat", subcategory: "Food" });
   });
 });
 

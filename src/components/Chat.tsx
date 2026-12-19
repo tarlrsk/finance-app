@@ -385,7 +385,7 @@ function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
       <div className="min-w-0 flex-1">
         <div className={`truncate font-medium ${voided ? "line-through" : ""}`}>{r.label || r.category}</div>
         <div className="truncate text-xs text-subtle">
-          {[r.category, r.account, when, r.action === "updated" ? "updated" : r.action === "linked" ? "matched statement" : voided ? "cancelled" : ""]
+          {[r.subcategory ? `${r.category} · ${r.subcategory}` : r.category, r.account, when, r.action === "updated" ? "updated" : r.action === "linked" ? "matched statement" : voided ? "cancelled" : ""]
             .filter(Boolean)
             .join(" · ")}
         </div>

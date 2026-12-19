@@ -54,6 +54,8 @@ describe("month start day", () => {
     createdAt: "",
     updatedAt: "",
     status: "active",
+    subcategory: "",
+    description: "",
     ...over,
   });
 

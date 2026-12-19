@@ -17,7 +17,12 @@ export type MonthTotals = {
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /** Totals for one month, following the user's month start day (default: calendar month). */
-export function monthTotals(transactions: Transaction[], month: string, startDay: StartDay = 1): MonthTotals {
+export function monthTotals(
+  transactions: Transaction[],
+  month: string,
+  startDay: StartDay = 1,
+  kindOf: (category: string) => string | undefined = () => undefined,
+): MonthTotals {
   const { from, to } = periodOf(month, startDay);
   const rows = transactions.filter((t) => t.status !== "void" && t.date >= from && t.date <= to);
   const cats = new Map<string, { amount: number; count: number }>();
@@ -25,7 +30,7 @@ export function monthTotals(transactions: Transaction[], month: string, startDay
   let income = 0;
   let transfers = 0;
   for (const t of rows) {
-    if (t.category === "Transfer") {
+    if (t.category === "Transfer" || kindOf(t.category) === "transfer") {
       // Moves between own accounts and card payments: neither spending nor income.
       transfers += t.amount;
       continue;

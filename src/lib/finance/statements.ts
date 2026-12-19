@@ -13,7 +13,8 @@
 // After the lines: notes for this account in the statement's dates that no line matched are reported
 // (wrong account, cancelled, or paid another way), so the user can fix them.
 import { daysBetween } from "@/lib/finance/dates";
-import { CATEGORIES, type Category, type Rule, type Snapshot, type Transaction, type TxType } from "@/lib/finance/model";
+import type { Categories } from "@/lib/finance/categories";
+import type { Rule, Snapshot, Transaction, TxType } from "@/lib/finance/model";
 import { findMatchingRule } from "@/lib/finance/notes";
 
 export const MATCH_DAYS = 2;
@@ -24,7 +25,8 @@ export type StatementLine = {
   type: TxType;
   description: string; // as printed on the statement
   ref: string; // reference number on the statement, or ''
-  category: Category | null; // the AI's category when it is sure, else null
+  category: string | null; // the AI's category when it is sure, else null
+  subcategory: string; // '' when none
   merchant: string; // clean merchant name, or ''
   question: string; // what to ask the user when category is null
 };
@@ -32,7 +34,15 @@ export type StatementLine = {
 export type PlannedLine =
   | { action: "skip"; line: StatementLine; existing: Transaction }
   | { action: "link"; line: StatementLine; existing: Transaction }
-  | { action: "add"; line: StatementLine; category: string; merchant: string; type: TxType; by: "rule" | "ai" }
+  | {
+      action: "add";
+      line: StatementLine;
+      category: string;
+      subcategory: string;
+      merchant: string;
+      type: TxType;
+      by: "rule" | "ai";
+    }
   | { action: "review"; line: StatementLine; question: string; possibleMatch?: Transaction };
 
 const sameAmount = (a: number, b: number) => Math.abs(a - b) < 0.005;
@@ -40,7 +50,7 @@ export const sameAccount = (a: string, b: string) => normAccount(a) === normAcco
 const normAccount = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
 /** Decides what to do with each line of one statement for one account. Pure: changes nothing. */
-export function planImport(data: Snapshot, account: string, lines: StatementLine[]): PlannedLine[] {
+export function planImport(data: Snapshot, account: string, lines: StatementLine[], categories: Categories): PlannedLine[] {
   const candidates = data.transactions.filter((t) => t.status === "active");
   const used = new Set<string>(); // each existing row matches at most one line
   const free = (t: Transaction) => !used.has(t.id);
@@ -109,13 +119,31 @@ export function planImport(data: Snapshot, account: string, lines: StatementLine
     // 4. Saved rules come first: the user confirmed them.
     const rule: Rule | undefined = findMatchingRule(line.description, data.rules) ??
       (line.merchant ? findMatchingRule(line.merchant, data.rules) : undefined);
-    if (rule && rule.type === line.type && isCategory(rule.category)) {
-      return { action: "add", line, category: rule.category, merchant: rule.merchant || line.merchant, type: line.type, by: "rule" };
+    if (rule && rule.type === line.type && categories.fits(line.type, rule.category)) {
+      const category = categories.find(rule.category)!;
+      return {
+        action: "add",
+        line,
+        category,
+        subcategory: categories.findSub(category, rule.subcategory) ?? "",
+        merchant: rule.merchant || line.merchant,
+        type: line.type,
+        by: "rule",
+      };
     }
 
-    // 5. The AI was sure. Money coming in must be Income or Transfer (a refund gets asked about).
-    if (line.category && (line.type === "expense" || line.category === "Income" || line.category === "Transfer")) {
-      return { action: "add", line, category: line.category, merchant: line.merchant, type: line.type, by: "ai" };
+    // 5. The AI was sure. Money coming in must use an income or transfer category (refunds are asked about).
+    const sure = line.category ? categories.find(line.category) : undefined;
+    if (sure && categories.fits(line.type, sure)) {
+      return {
+        action: "add",
+        line,
+        category: sure,
+        subcategory: categories.findSub(sure, line.subcategory) ?? "",
+        merchant: line.merchant,
+        type: line.type,
+        by: "ai",
+      };
     }
 
     // 6. Ask the user.
@@ -155,8 +183,4 @@ export function unmatchedNotes(data: Snapshot, account: string, plan: PlannedLin
 /** The months (YYYY-MM) a statement's lines fall in, oldest first. */
 export function monthsOf(lines: StatementLine[]): string[] {
   return [...new Set(lines.map((l) => l.date.slice(0, 7)))].sort();
-}
-
-function isCategory(c: string): c is Category {
-  return (CATEGORIES as readonly string[]).includes(c);
 }

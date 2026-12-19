@@ -100,3 +100,10 @@ Months can follow each user's payday: Memory `month_start_day` = 1-31 or `last`,
 it needs no marking per salary. A period is named after the month most of its days are in, so with `last`
 the salary on 31 Dec counts for January. Statement imports still record calendar months (Imported tab).
 Also fixed: money in marked Transfer (card payment received) no longer counts as income.
+
+**2026-12-19 · Categories are per user** — by: user
+Categories live in each sheet's Categories tab (Category, Subcategory, Kind = expense | income | transfer),
+not in code. New sheets start with the user's own list from their old sheet (Food … Installments, Salary,
+Other income, Transfer) with subcategories. The AI's tools offer only that list; code rejects anything else.
+"Transfer" always exists. Existing sheets get the tab with the defaults on next open. A rule whose category
+was removed is ignored (the AI asks again). Import from the old sheet: later.

@@ -8,7 +8,7 @@ import { findExactRule, parseQuickNote, routeMessage, type Route } from "@/lib/f
 import { SYSTEM_PROMPT, buildContext } from "@/lib/finance/prompt";
 import { Session } from "@/lib/finance/session";
 import type { FinanceStore } from "@/lib/finance/store";
-import { TOOLS, WEB_SEARCH_TOOL, runTool } from "@/lib/finance/tools";
+import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
 
 export const MODELS: Record<Route, string> = {
   haiku: "claude-haiku-5-5",
@@ -42,12 +42,14 @@ export async function runChat(input: ChatInput) {
     // 1. Quick note matching a saved rule: no AI call.
     const note = hasFiles ? null : parseQuickNote(last, today);
     const rule = note && findExactRule(note.label, session.data.rules);
-    if (note && rule && session.defaultAccount) {
+    // (Skipped when the rule's category was removed from the Categories tab: then the AI asks.)
+    if (note && rule && session.defaultAccount && session.categories.fits(rule.type, rule.category)) {
       session.addTransaction({
         date: note.date,
         amount: note.amount,
         type: rule.type,
         category: rule.category,
+        subcategory: rule.subcategory,
         merchant: rule.merchant,
         note: note.label,
         account: session.defaultAccount,
@@ -83,6 +85,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
   // conversation (system prompt included), so it must not change mid-reply. Tool results carry the updates.
   const context = buildContext(session.data, today);
+  const tools = [...buildTools(session.categories), WEB_SEARCH_TOOL]; // also fixed for the whole reply
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const stream = client.beta.messages.stream(
@@ -94,7 +97,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
           { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
           { type: "text", text: context },
         ],
-        tools: [...TOOLS, WEB_SEARCH_TOOL],
+        tools,
         messages: conversation,
         // Sonnet 5.5: if a safety check declines by mistake, the API retries on a fallback model.
         ...(route === "sonnet" ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),

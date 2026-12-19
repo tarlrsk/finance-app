@@ -1,6 +1,7 @@
 // Instructions for Claude: a fixed part (cached) and a per-message context part.
 import { weekday } from "@/lib/finance/dates";
-import { CATEGORIES, DEFAULT_ACCOUNT_KEY, type Snapshot } from "@/lib/finance/model";
+import { Categories } from "@/lib/finance/categories";
+import { DEFAULT_ACCOUNT_KEY, type Snapshot } from "@/lib/finance/model";
 import { MONTH_START_KEY, describeStartDay, periodContaining, startDayOf } from "@/lib/finance/periods";
 import { monthTotals } from "@/lib/finance/queries";
 
@@ -16,8 +17,8 @@ Recording spending (quick notes)
 - Date: today unless the user says otherwise ("เมื่อวาน" = yesterday). Use the dates in the context below.
 - Account: the one the user names (e.g. "kbank", "บัตร", "เงินสด"), otherwise the default account from the context.
   If there is no default account and the user named none, ask which account they usually pay with, save the answer with save_memory key "${DEFAULT_ACCOUNT_KEY}", then record the note.
-- Categories: ${CATEGORIES.join(", ")}. Income always uses "Income".
-  Paying a credit card bill or moving money between the user's own accounts is "Transfer" (not spending).
+- Categories: only the user's own list in the context (they can edit it in their Categories tab). Pick a subcategory from it when one fits, else ''.
+  Money coming in uses an income category (e.g. Salary). Paying a credit card bill or moving money between the user's own accounts is "Transfer" (not spending).
 - Everyday items you are sure about (ข้าว, กาแฟ, BTS, MRT, Grab, ค่าไฟ, Netflix, ยา …): record them, and also call save_rule with match "exact" and the label exactly as the user wrote it (without amount, date or account), so next time it is logged without you.
 - Existing rules in the context: follow them.
 - Unknown shop or merchant names: don't guess. If a name could be a business you don't recognise, you may use web_search once to find out what it is. If it is still unclear, ask the user what it was (suggest 2-3 likely categories) and don't record it yet. When they answer, record it and save_rule for that name.
@@ -64,7 +65,8 @@ export function buildContext(data: Snapshot, today: string): string {
   const startDay = startDayOf(data);
   const period = periodContaining(today, startDay);
   const month = period.month;
-  const t = monthTotals(data.transactions, month, startDay);
+  const cats = new Categories(data.categories);
+  const t = monthTotals(data.transactions, month, startDay, (c) => cats.kindOf(c));
   const lines: string[] = [];
   lines.push(`Today: ${today} (${weekday(today)}), Asia/Bangkok.`);
 
@@ -95,6 +97,8 @@ export function buildContext(data: Snapshot, today: string): string {
         : "") +
       ".",
   );
+
+  lines.push(`Categories (Category (subcategories)):\n${cats.describe()}`);
 
   const accounts = new Map<string, number>();
   for (const x of data.transactions) if (x.account) accounts.set(x.account, (accounts.get(x.account) ?? 0) + 1);

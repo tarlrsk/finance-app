@@ -58,7 +58,7 @@ describe("statements", () => {
     // The note is matched, not doubled.
     expect(tx.filter((t) => t.amount === 85)).toHaveLength(1);
     expect(tx.find((t) => t.id === "t_711")?.statementRef).not.toBe("");
-    expect(tx.find((t) => t.amount === 30000)).toMatchObject({ category: "Income", type: "income", account: "KBank" });
+    expect(tx.find((t) => t.amount === 30000)).toMatchObject({ category: "Salary", type: "income", account: "KBank" });
     expect(tx.find((t) => t.amount === 5000)).toMatchObject({ category: "Transfer", account: "KBank" });
     expect(tx.some((t) => t.amount === 12000)).toBe(false); // the opening balance is not a transaction
     expect(store.data.reviews.map((r) => r.amount)).toContain(500);

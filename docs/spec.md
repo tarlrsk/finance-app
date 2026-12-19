@@ -90,6 +90,14 @@ Answer them → "review items settled". Import the same PDF again → "already i
 ## Extra — month start day
 - [x] Each user's month can start on their payday (`month_start_day` in Memory, set by chat, default 1)
 
+## Merge — ideas from my old sheet
+- [x] Categories tab per user (category, subcategory, kind), starts with the default list, editable;
+      the AI and checks use only that list; Transactions has Subcategory + Description (raw text)
+- [x] `npm run ai-check` passes with categories (26 checks)
+- [ ] Accounts tab (type, last 4, statement cycle, covered up to), exact account names
+- [ ] Shared money: paybacks, who owes what (decision pending)
+- [ ] Import from my old sheet (later)
+
 ## Step 4 — Memory tab, budget, in-chat charts
 - [ ] Memory tab used in context (payday, goals, debts)
 - [ ] Monthly budget and totals; budget cards in chat

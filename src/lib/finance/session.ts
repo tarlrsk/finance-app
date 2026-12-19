@@ -18,6 +18,7 @@ import {
   type TxType,
   type WriteOp,
 } from "@/lib/finance/model";
+import { Categories } from "@/lib/finance/categories";
 import { normalizeLabel } from "@/lib/finance/notes";
 import { MATCH_DAYS, monthsOf, planImport, unmatchedNotes, type StatementLine } from "@/lib/finance/statements";
 
@@ -44,12 +45,14 @@ export type NewTransaction = {
   merchant: string;
   note: string;
   account: string;
+  subcategory?: string;
+  description?: string;
   source?: TxSource;
   statementRef?: string;
 };
 
 export type TransactionPatch = Partial<
-  Pick<Transaction, "date" | "amount" | "type" | "category" | "merchant" | "note" | "account" | "status" | "statementRef">
+  Pick<Transaction, "date" | "amount" | "type" | "category" | "subcategory" | "merchant" | "note" | "account" | "status" | "statementRef">
 >;
 
 export class Session {
@@ -64,7 +67,11 @@ export class Session {
   constructor(
     readonly data: Snapshot,
     private now: () => string = () => nowBangkok(),
-  ) {}
+  ) {
+    this.categories = new Categories(data.categories);
+  }
+
+  readonly categories: Categories;
 
   get defaultAccount(): string | undefined {
     return memoryValue(this.data, DEFAULT_ACCOUNT_KEY);
@@ -78,9 +85,11 @@ export class Session {
       amount: Math.round(input.amount * 100) / 100,
       type: input.type,
       category: input.category,
+      subcategory: input.subcategory ?? "",
       merchant: input.merchant.trim(),
       note: input.note.trim(),
       account: input.account.trim(),
+      description: (input.description ?? "").trim(),
       source: input.source ?? this.source,
       statementRef: input.statementRef ?? "",
       createdAt: at,
@@ -128,7 +137,7 @@ export class Session {
 
   /** Imports one statement's lines for one account: adds, links, skips and review items, decided in code. */
   importStatement(account: string, lines: StatementLine[], file: StatementFile): ImportSummary {
-    const plan = planImport(this.data, account, lines);
+    const plan = planImport(this.data, account, lines, this.categories);
     const notOnStatement = unmatchedNotes(this.data, account, plan).map((t) => ({
       id: t.id,
       date: t.date,
@@ -163,6 +172,10 @@ export class Session {
             statementRef: refOf(l),
             merchant: p.existing.merchant || l.merchant || l.description.slice(0, 100),
           });
+          if (!p.existing.description) {
+            const i = this.data.transactions.findIndex((t) => t.id === p.existing.id);
+            this.data.transactions[i].description = l.description.slice(0, 300);
+          }
           const r = this.receipts.findIndex((x) => x.id === p.existing.id);
           if (r !== -1) this.receipts[r] = { ...this.receipts[r], action: "linked" };
           summary.linked++;
@@ -174,7 +187,9 @@ export class Session {
             amount: l.amount,
             type: p.type,
             category: p.category,
+            subcategory: p.subcategory,
             merchant: p.merchant || l.description.slice(0, 100),
+            description: l.description.slice(0, 300),
             note: "",
             account,
             source: "statement",
@@ -238,7 +253,15 @@ export class Session {
   }
 
   /** Adds a rule, or updates the rule with the same pattern. Returns whether it was new. */
-  saveRule(input: { pattern: string; match: RuleMatch; category: string; merchant: string; type: TxType; note: string }): {
+  saveRule(input: {
+    pattern: string;
+    match: RuleMatch;
+    category: string;
+    subcategory?: string;
+    merchant: string;
+    type: TxType;
+    note: string;
+  }): {
     rule: Rule;
     created: boolean;
   } {
@@ -248,6 +271,7 @@ export class Session {
       pattern: input.pattern.trim(),
       match: input.match,
       category: input.category,
+      subcategory: input.subcategory ?? "",
       merchant: input.merchant.trim(),
       type: input.type,
       createdAt: existing?.createdAt ?? this.now(),

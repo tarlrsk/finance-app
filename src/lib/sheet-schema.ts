@@ -24,8 +24,11 @@ export const TABS = {
     "Created at",
     "Updated at",
     "Status", // active | void (rows are never deleted; void rows don't count)
+    "Subcategory",
+    "Description", // raw statement/slip text
   ],
-  Rules: ["Pattern", "Match", "Category", "Merchant", "Type", "Created at", "Note"],
+  Rules: ["Pattern", "Match", "Category", "Merchant", "Type", "Created at", "Note", "Subcategory"],
+  Categories: ["Category", "Subcategory", "Kind", "Note"], // kind: expense | income | transfer
   "To review": [
     "ID",
     "Date",
