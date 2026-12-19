@@ -5,6 +5,7 @@ import { browser } from "react-dom";
 import { signInWithGoogle } from "@/app/actions";
 import { Chat } from "@/components/Chat";
 import type { TabCheck } from "@/lib/sheet-schema";
+import { APP_NAME } from "@/lib/app-name";
 
 export type Boot = {
   user: { email: string; name: string };
@@ -142,7 +143,7 @@ function SignIn({ message }: { message?: string }) {
   return (
     <Centered>
       <Logo />
-      <h1 className="mt-6 text-2xl font-semibold">Finance Chat</h1>
+      <h1 className="mt-6 text-2xl font-semibold">{APP_NAME}</h1>
       <p className="mt-2 max-w-xs text-subtle">
         จดรายจ่ายแค่พิมพ์คุยกัน · Track spending by chatting.
         <br />

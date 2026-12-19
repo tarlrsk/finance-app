@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { signOutOfApp } from "@/app/actions";
 import { forgetCachedBoot, type Boot } from "@/components/App";
+import { APP_NAME } from "@/lib/app-name";
 import { historyToSend, type ChatEvent } from "@/lib/chat-protocol";
 import {
   clearMessages,
@@ -121,7 +122,7 @@ export function Chat({
           <span className="flex size-8 items-center justify-center rounded-lg bg-accent font-semibold text-accent-foreground">
             ฿
           </span>
-          <span className="font-semibold">Finance Chat</span>
+          <span className="font-semibold">{APP_NAME}</span>
           {offline && <span className="text-xs text-subtle">· offline</span>}
         </div>
         <a
@@ -181,7 +182,7 @@ export function Chat({
         <div className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-6">
           {boot.sheet.created && (
             <Notice>
-              Created your sheet <b>Finance Chat</b> in Google Drive. All money data lives there.
+              Created your sheet <b>{APP_NAME}</b> in Google Drive. All money data lives there.
             </Notice>
           )}
           {sheetProblems.length > 0 && (

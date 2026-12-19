@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
+import { APP_NAME, APP_SHORT_NAME } from "@/lib/app-name";
 
 const appFont = Noto_Sans_Thai({
   variable: "--font-app",
@@ -8,9 +9,9 @@ const appFont = Noto_Sans_Thai({
 });
 
 export const metadata: Metadata = {
-  title: "Finance Chat",
+  title: APP_NAME,
   description: "Track spending by chatting, in Thai or English.",
-  appleWebApp: { capable: true, title: "Finance Chat", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: APP_SHORT_NAME, statusBarStyle: "default" },
   icons: { apple: "/apple-touch-icon.png" },
 };
 

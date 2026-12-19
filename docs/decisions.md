@@ -42,3 +42,7 @@ Effort `low`, just to test streaming end to end. Routing to Sonnet 5.5 and tools
 
 **2026-12-19 · Chat history on the phone** — by: claude
 localStorage, one list per signed-in account, last 300 messages kept; only the last 10 are sent to the server.
+
+**2026-12-19 · Temporary name "Finance Chat"** — by: user
+Kept until a final name is chosen. The name lives only in `src/lib/app-name.ts`; renaming later is safe because
+existing sheets are found by their hidden Drive tag, not their title. Also rename: Google consent screen app name.

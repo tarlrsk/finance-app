@@ -1,9 +1,11 @@
+import { APP_NAME } from "@/lib/app-name";
+
 // The layout of each user's Google Sheet. The sheet is the only place money data lives.
 // Rows are never deleted: corrections update a row, finished review items are marked resolved.
 // Changing a header here only affects new sheets; existing sheets are checked, never rewritten.
 
 export const SHEET_VERSION = "v1";
-export const SHEET_TITLE = "Finance Chat";
+export const SHEET_TITLE = APP_NAME;
 export const SHEET_LOCALE = "en_GB"; // dd/mm/yyyy, plain Gregorian years (th_TH would show Buddhist years)
 export const SHEET_TIME_ZONE = "Asia/Bangkok";
 
