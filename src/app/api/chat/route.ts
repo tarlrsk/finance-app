@@ -35,7 +35,15 @@ export async function POST(req: Request) {
   try {
     snapshotStore = await preload(store);
   } catch (err) {
-    return sheetError(err);
+    // 400 = a range Google can't read, usually a tab added by an app update while the app was open
+    // (tabs are checked when the app opens). Add the missing tabs, then read once more.
+    if (!(err instanceof GoogleApiError && err.status === 400)) return sheetError(err);
+    try {
+      await ensureSheet(user.accessToken, spreadsheetId);
+      snapshotStore = await preload(store);
+    } catch (again) {
+      return sheetError(again);
+    }
   }
 
   const client = new Anthropic();
