@@ -23,6 +23,7 @@ export const TABS = {
     "Statement ref",
     "Created at",
     "Updated at",
+    "Status", // active | void (rows are never deleted; void rows don't count)
   ],
   Rules: ["Pattern", "Match", "Category", "Merchant", "Type", "Created at", "Note"],
   "To review": [
@@ -56,6 +57,7 @@ export type TabCheck =
   | { tab: TabName; state: "ok" }
   | { tab: TabName; state: "missing" }
   | { tab: TabName; state: "empty-header" }
+  | { tab: TabName; state: "missing-columns"; from: number } // header is right but ends early
   | { tab: TabName; state: "header-mismatch"; expected: readonly string[]; found: string[] };
 
 /** Compares the tabs and header rows found in a sheet with the expected layout. */
@@ -65,6 +67,11 @@ export function checkTabs(found: Map<string, string[] | undefined>): TabCheck[] 
     const header = (found.get(tab) ?? []).map((h) => h.trim());
     if (header.every((h) => h === "")) return { tab, state: "empty-header" };
     const expected = TABS[tab];
+    let used = header.length;
+    while (used > 0 && header[used - 1] === "") used--;
+    if (used < expected.length && header.slice(0, used).every((h, i) => h === expected[i])) {
+      return { tab, state: "missing-columns", from: used };
+    }
     const same =
       header.length >= expected.length && expected.every((h, i) => header[i] === h);
     return same ? { tab, state: "ok" } : { tab, state: "header-mismatch", expected, found: header };

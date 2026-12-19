@@ -1,0 +1,79 @@
+// Totals and search over transactions. Voided rows never count; Transfer is not spending.
+import { normalizeLabel } from "@/lib/finance/notes";
+import type { Transaction } from "@/lib/finance/model";
+
+export type MonthTotals = {
+  month: string; // YYYY-MM
+  spent: number; // expenses, excluding Transfer
+  income: number;
+  transfers: number;
+  count: number;
+  byCategory: { category: string; amount: number; count: number }[];
+};
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+export function monthTotals(transactions: Transaction[], month: string): MonthTotals {
+  const rows = transactions.filter((t) => t.status !== "void" && t.date.startsWith(month));
+  const cats = new Map<string, { amount: number; count: number }>();
+  let spent = 0;
+  let income = 0;
+  let transfers = 0;
+  for (const t of rows) {
+    if (t.type === "income") {
+      income += t.amount;
+      continue;
+    }
+    if (t.category === "Transfer") {
+      transfers += t.amount;
+      continue;
+    }
+    spent += t.amount;
+    const c = cats.get(t.category) ?? { amount: 0, count: 0 };
+    c.amount += t.amount;
+    c.count += 1;
+    cats.set(t.category, c);
+  }
+  return {
+    month,
+    spent: round(spent),
+    income: round(income),
+    transfers: round(transfers),
+    count: rows.length,
+    byCategory: [...cats]
+      .map(([category, c]) => ({ category, amount: round(c.amount), count: c.count }))
+      .sort((a, b) => b.amount - a.amount),
+  };
+}
+
+export type SearchQuery = {
+  text?: string | null;
+  from?: string | null; // YYYY-MM-DD inclusive
+  to?: string | null;
+  category?: string | null;
+  minAmount?: number | null;
+  maxAmount?: number | null;
+  includeVoid?: boolean | null;
+  limit?: number | null;
+};
+
+/** Newest first. Text matches merchant, note, category or account. */
+export function searchTransactions(transactions: Transaction[], q: SearchQuery): Transaction[] {
+  const text = q.text ? normalizeLabel(q.text) : "";
+  const matches = transactions.filter((t) => {
+    if (!q.includeVoid && t.status === "void") return false;
+    if (q.from && t.date < q.from) return false;
+    if (q.to && t.date > q.to) return false;
+    if (q.category && t.category.toLowerCase() !== q.category.toLowerCase()) return false;
+    if (q.minAmount != null && t.amount < q.minAmount) return false;
+    if (q.maxAmount != null && t.amount > q.maxAmount) return false;
+    if (text) {
+      const hay = normalizeLabel(`${t.merchant} ${t.note} ${t.category} ${t.account}`);
+      if (!hay.includes(text)) return false;
+    }
+    return true;
+  });
+  return matches
+    .sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)))
+    .slice(0, Math.min(Math.max(q.limit ?? 20, 1), 50));
+}

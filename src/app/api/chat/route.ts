@@ -1,38 +1,14 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { chatRequestSchema, type ChatEvent } from "@/lib/chat-protocol";
+import { runChat } from "@/lib/finance/agent";
+import { SheetStore } from "@/lib/server/sheet-store";
+import { GoogleApiError, ensureSheet } from "@/lib/server/sheets";
 import { AuthError, authErrorResponse, requireUser } from "@/lib/server/user";
 
-// Step 1: a plain streaming reply, no tools yet. Step 2 adds model routing
-// (Haiku for quick notes, Sonnet for questions), tools, rules and sheet context.
-const MODEL = "claude-haiku-5-5";
-
-const SYSTEM = `You are a friendly personal finance assistant inside a chat app used by a small group of friends in Thailand.
-Reply in the language the user writes in (Thai or English). Amounts are in Thai baht (THB, ฿).
-Keep replies short and warm, like a chat message, not an essay.
-Logging expenses is not connected yet in this version of the app: if the user tries to record a transaction, say that recording will arrive soon and that nothing was saved.
-Never claim to have saved, changed or read any data.`;
-
-function bangkokToday(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "long",
-  }).format(new Date());
-}
-
-function friendlyError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return "The AI key is not set up correctly.";
-  if (err instanceof Anthropic.RateLimitError) return "Too many requests right now. Try again in a minute.";
-  if (err instanceof Anthropic.APIError && err.status === 529) return "The AI is busy. Try again in a moment.";
-  if (err instanceof Anthropic.APIError) return `The AI request failed (${err.status ?? "network"}).`;
-  return "Something went wrong.";
-}
-
 export async function POST(req: Request) {
+  let user;
   try {
-    await requireUser(req);
+    user = await requireUser(req);
   } catch (err) {
     if (err instanceof AuthError) return authErrorResponse(err);
     throw err;
@@ -46,44 +22,45 @@ export async function POST(req: Request) {
     return Response.json({ error: "ANTHROPIC_API_KEY is not set on the server" }, { status: 500 });
   }
 
+  // The sheet id is normally in the sign-in cookie (set when the app opened); look it up if not.
+  let spreadsheetId = user.spreadsheetId;
+  try {
+    spreadsheetId ??= (await ensureSheet(user.accessToken)).spreadsheetId;
+  } catch (err) {
+    return sheetError(err);
+  }
+  const store = new SheetStore(user.accessToken, spreadsheetId);
+  // Read the sheet before streaming, so a Google problem becomes a clear error response.
+  let snapshotStore;
+  try {
+    snapshotStore = await preload(store);
+  } catch (err) {
+    return sheetError(err);
+  }
+
   const client = new Anthropic();
   const encoder = new TextEncoder();
-  const send = (c: ReadableStreamDefaultController<Uint8Array>, e: ChatEvent) =>
-    c.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
-
-  const stream = client.messages.stream(
-    {
-      model: MODEL,
-      max_tokens: 8000,
-      output_config: { effort: "low" },
-      system: `${SYSTEM}\n\nToday is ${bangkokToday()} (Asia/Bangkok).`,
-      messages: parsed.data.messages,
-    },
-    { signal: req.signal },
-  );
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let open = true;
+      const send = (e: ChatEvent) => {
+        if (!open) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
+        } catch {
+          open = false; // the phone went away; keep going so the sheet still gets written
+        }
+      };
       try {
-        stream.on("text", (text) => send(controller, { type: "text", text }));
-        const final = await stream.finalMessage();
-        if (final.stop_reason === "refusal") {
-          send(controller, { type: "error", message: "The AI declined to answer this one." });
-        } else if (final.stop_reason === "max_tokens") {
-          send(controller, { type: "error", message: "The reply was cut off." });
-        }
-        send(controller, { type: "done" });
+        await runChat({ messages: parsed.data.messages, store: snapshotStore, client, send, signal: req.signal });
       } catch (err) {
-        if (!req.signal.aborted) {
-          console.error("chat stream failed", err);
-          send(controller, { type: "error", message: friendlyError(err) });
-        }
+        console.error("chat failed", err);
+        send({ type: "error", message: "Something went wrong." });
+        send({ type: "done" });
       } finally {
-        controller.close();
+        if (open) controller.close();
       }
-    },
-    cancel() {
-      stream.abort();
     },
   });
 
@@ -93,4 +70,21 @@ export async function POST(req: Request) {
       "Cache-Control": "private, no-store",
     },
   });
+}
+
+/** Loads the sheet once and hands runChat a store that reuses that read. */
+async function preload(store: SheetStore) {
+  const snapshot = await store.load();
+  return { load: async () => snapshot, commit: store.commit.bind(store) };
+}
+
+function sheetError(err: unknown): Response {
+  if (err instanceof GoogleApiError) {
+    console.error(err.message);
+    return Response.json(
+      { error: "Couldn't read your Google Sheet. Try again.", signIn: err.status === 401 },
+      { status: err.status === 401 ? 401 : 502 },
+    );
+  }
+  throw err;
 }

@@ -45,8 +45,8 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 - [x] Sheet found or created on app open, with all 6 tabs and header rows; missing tabs repaired; wrong headers reported
 - [x] Plain AI reply (Haiku 5.5, no tools yet) so the chat can be tested end to end
 - [x] Tested locally by the user: Google sign-in works, sheet created in Drive with all 6 tabs
-- [ ] Tested locally by the user: chat reply streams (needs `ANTHROPIC_API_KEY`)
-- [ ] GitHub repo + Vercel deploy; installed on a phone and tested
+- [x] Tested locally by the user: chat reply streams
+- [x] GitHub repo + Vercel deploy; installed on a phone and tested
 
 **How to test:** `npm run dev` → open http://localhost:3000 → Sign in with Google → a sheet named
 "Finance Chat" appears in your Drive with the 6 tabs → type "สวัสดี" and watch the reply stream →
@@ -54,12 +54,21 @@ reload: the chat is still there. Sign in with an email not in `ALLOWED_EMAILS` �
 Delete the "Memory" tab in the sheet, reopen the app → it comes back (nothing else touched).
 
 ## Step 2 — quick notes with tools and rules
-- [ ] Route messages: quick note → Haiku 5.5, question/advice → Sonnet 5.5
-- [ ] Tools: add_transaction, update_transaction, read_month_totals, search_transactions, save_rule, save_memory
-- [ ] Notes matching a saved rule logged without an AI call
-- [ ] Unknown merchant → ask, answer saved as a rule; web search only for unknown merchants
-- [ ] Sheet writes happen in the background after the reply
-- [ ] Small fixed set of sample notes to check parsing (`npm run ai-check`)
+- [x] Route messages: quick note → Haiku 5.5, question/advice → Sonnet 5.5 (in code, `routeMessage`)
+- [x] Tools: add_transaction, update_transaction, read_month_totals, search_transactions, save_rule, save_memory
+- [x] Notes matching a saved rule logged without an AI call
+- [x] Unknown merchant → ask, answer saved as a rule; web search only for unknown merchants
+- [x] Everyday items the AI is sure about are saved as rules automatically
+- [x] Default account per user (Memory tab), asked once, changeable by chat
+- [x] Cancel = Status "void" (row kept, left out of totals); Status column added to existing sheets
+- [x] Sheet writes happen after the reply, shown as receipt cards; failures shown, never silent
+- [x] Sample notes to check the AI (`npm run ai-check`, costs a few cents)
+- [x] `npm run ai-check` passes (19 checks)
+- [ ] Tested by the user on the phone
+
+**How to test:** "ข้าว 60" → first time it asks for your usual account → receipt card ✓ and a row in
+Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "เปลี่ยนเป็น 80" → same row updated.
+"ลบอันเมื่อกี้" → row stays, Status = void. "Zvorbleck 85" → it asks what that is. "เดือนนี้ใช้ไปเท่าไหร่" → total.
 
 ## Step 3 — slip photos and PDF statements with duplicate checks
 - [ ] Photo upload of slips/receipts
@@ -74,3 +83,5 @@ Delete the "Memory" tab in the sheet, reopen the app → it comes back (nothing 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left
 - [ ] Per-user monthly AI limit; Anthropic workspace spend cap documented
+- [ ] Sheet recovery: if a known sheet can't be found, ask instead of creating a new one;
+      "pick my existing sheet" with Google's file picker

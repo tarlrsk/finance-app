@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "bash scripts/check.sh",
+    "ai-check": "node --env-file=.env.local node_modules/vitest/vitest.mjs run --config vitest.ai.config.ts",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {

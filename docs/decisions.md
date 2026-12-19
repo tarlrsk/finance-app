@@ -46,3 +46,25 @@ localStorage, one list per signed-in account, last 300 messages kept; only the l
 **2026-12-19 · Temporary name "Finance Chat"** — by: user
 Kept until a final name is chosen. The name lives only in `src/lib/app-name.ts`; renaming later is safe because
 existing sheets are found by their hidden Drive tag, not their title. Also rename: Google consent screen app name.
+
+**2026-12-19 · The Google Client ID is permanent** — by: user
+Sheets are found by a tag and opened through `drive.file`, both tied to this app's OAuth client. Switching to a new
+Client ID would make every user get a new empty sheet (old data safe but unreachable). If the secret leaks, add a new
+secret to the same client and retire the old one; never replace the client.
+
+**2026-12-19 · Google app stays in Testing for now** — by: user
+Test users only (max 100), sign-ins expire after 7 days. Publish after adding a homepage and privacy page.
+
+**2026-12-19 · Step 2 choices** — by: user
+Default account is per user, kept in their Memory tab (`default_account`), asked once and changeable by chat.
+Everyday items the AI is sure about are saved as rules automatically. Cancelling never deletes: Transactions got a
+`Status` column (active | void); void rows stay but don't count.
+
+**2026-12-19 · Step 2 design** — by: claude
+- Routing is plain code: a note with an amount → Haiku 5.5 (effort low); questions/advice → Sonnet 5.5 (effort medium)
+  with server-side refusal fallback on. A note whose label exactly equals a saved rule is logged with no AI call.
+- Categories: the spec's list plus `Other` and `Income`. Transfer is never counted as spending.
+- The sheet is read once per message (Transactions, Rules, Memory in one call) instead of caching it on the phone:
+  always fresh across devices, about 0.3 s. *Differs from the spec's "cache totals when the app opens".*
+- Writes are queued during the reply and written in one go after it (append/update only), then shown as receipts.
+- Text is written with a leading apostrophe so chat input can never become a formula.

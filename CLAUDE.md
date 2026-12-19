@@ -28,6 +28,9 @@ each user's money data in their own Google Sheet, Claude API for replies.
 - **AI:** called only from route handlers. Models: Haiku 5.5 for quick notes, Sonnet 5.5 for questions,
   advice and statements. Notes matching a saved rule are logged without an AI call.
 - Chat history stays on the phone (localStorage); the server gets only the last ~10 messages.
+- **Within one reply, never change the system prompt, context or earlier messages** between tool-loop turns:
+  Haiku/Sonnet 5.5 bind thinking blocks to the exact conversation and reject edited history (400). Append only.
+- After changing prompts, tools or routing, run `npm run ai-check` (real API, a few cents: ask the user first).
 
 ## Next.js 16 notes
 - Read `node_modules/next/dist/docs/` before using an API you're unsure of (see AGENTS.md).
@@ -40,10 +43,13 @@ each user's money data in their own Google Sheet, Claude API for replies.
 src/auth.ts                 Auth.js (Google, JWT cookie, token refresh, allow list)
 src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON)
 src/lib/sheet-schema.ts     tab names + headers (single source for the sheet layout)
-src/lib/server/             server-only: user/session helper, Google Sheets/Drive REST calls
+src/lib/finance/            pure logic, no Google: model, notes (parse/route/rules), queries (totals/search),
+                            session (changes + write queue), tools (schemas + validation), prompt, agent (chat loop)
+src/lib/server/             server-only: user/session helper, Google Sheets/Drive REST, SheetStore
 src/lib/chat-protocol.ts    request schema + stream events shared by browser and server
 src/components/             App (sign-in, boot), Chat (messages, composer)
-tests/                      vitest unit tests (pure logic)
+tests/                      vitest unit tests (pure logic, no network)
+tests-ai/                   `npm run ai-check`: real Claude calls on an in-memory sheet (costs cents; ask first)
 ```
 
 ## Done means

@@ -12,7 +12,7 @@ import {
   type TabName,
 } from "@/lib/sheet-schema";
 
-const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
+export const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 // Marks the sheet this app created, so it can be found again on any device.
 const APP_PROPERTY = { key: "financeChat", value: SHEET_VERSION };
@@ -26,7 +26,7 @@ export class GoogleApiError extends Error {
   }
 }
 
-async function google<T>(accessToken: string, url: string, init?: RequestInit): Promise<T> {
+export async function google<T>(accessToken: string, url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: {
@@ -148,6 +148,7 @@ async function repairTabs(accessToken: string, spreadsheetId: string): Promise<T
   const checks = checkTabs(found);
   const missing = checks.filter((c) => c.state === "missing").map((c) => c.tab);
   const emptyHeader = checks.filter((c) => c.state === "empty-header").map((c) => c.tab);
+  const shortHeader = checks.filter((c) => c.state === "missing-columns");
 
   if (missing.length > 0) {
     await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
@@ -160,18 +161,24 @@ async function repairTabs(accessToken: string, spreadsheetId: string): Promise<T
     });
   }
   const toWrite = [...missing, ...emptyHeader];
-  if (toWrite.length > 0) {
+  const data = [
+    ...toWrite.map((tab) => ({
+      range: `'${tab}'!A1:${columnLetter(TABS[tab].length)}1`,
+      values: [[...TABS[tab]]],
+    })),
+    // New columns added to the layout later: write only the missing header cells at the end.
+    ...shortHeader.map((c) => ({
+      range: `'${c.tab}'!${columnLetter(c.from + 1)}1:${columnLetter(TABS[c.tab].length)}1`,
+      values: [TABS[c.tab].slice(c.from)],
+    })),
+  ];
+  if (data.length > 0) {
     await google(accessToken, `${SHEETS}/${spreadsheetId}/values:batchUpdate`, {
       method: "POST",
-      body: JSON.stringify({
-        valueInputOption: "RAW",
-        data: toWrite.map((tab) => ({
-          range: `'${tab}'!A1:${columnLetter(TABS[tab].length)}1`,
-          values: [TABS[tab]],
-        })),
-      }),
+      body: JSON.stringify({ valueInputOption: "RAW", data }),
     });
   }
   // Report what is there now: repaired tabs count as ok.
-  return checks.map((c) => (toWrite.includes(c.tab) ? { tab: c.tab, state: "ok" } : c));
+  const repaired = new Set<string>([...toWrite, ...shortHeader.map((c) => c.tab)]);
+  return checks.map((c) => (repaired.has(c.tab) ? { tab: c.tab, state: "ok" } : c));
 }

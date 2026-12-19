@@ -1,12 +1,30 @@
 // Chat history is kept only on this phone (localStorage), one list per signed-in account.
 
+import type { Receipt } from "@/lib/finance/model";
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
   createdAt: number;
   error?: string;
+  receipts?: Receipt[]; // transactions saved or changed by this reply
+  notes?: string[]; // other things saved (rules, memory)
+  saveError?: string;
+  route?: "rule" | "haiku" | "sonnet";
+  status?: string; // a tool running right now (not kept after the reply)
 };
+
+/**
+ * The text sent back to the AI as history: the reply plus a line per saved transaction,
+ * so the AI knows the ids when the user says "change that to 80".
+ */
+export function contentForHistory(m: ChatMessage): string {
+  const lines = (m.receipts ?? []).map(
+    (r) => `[${r.action === "voided" ? "voided" : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})]`,
+  );
+  return [m.content, ...lines].filter(Boolean).join("\n");
+}
 
 const KEEP = 300; // older messages are dropped from the phone; the sheet keeps the money data
 
@@ -26,7 +44,8 @@ export function loadMessages(email: string): ChatMessage[] {
 
 export function saveMessages(email: string, messages: ChatMessage[]) {
   try {
-    localStorage.setItem(key(email), JSON.stringify(messages.slice(-KEEP)));
+    const kept = messages.slice(-KEEP).map((m) => ({ ...m, status: undefined }));
+    localStorage.setItem(key(email), JSON.stringify(kept));
   } catch {
     // Storage full or blocked (private mode): the chat still works, it just won't be remembered.
   }

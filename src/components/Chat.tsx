@@ -9,11 +9,13 @@ import { APP_NAME } from "@/lib/app-name";
 import { historyToSend, type ChatEvent } from "@/lib/chat-protocol";
 import {
   clearMessages,
+  contentForHistory,
   loadMessages,
   newId,
   saveMessages,
   type ChatMessage,
 } from "@/lib/client/chat-store";
+import type { Receipt } from "@/lib/finance/model";
 
 const SUGGESTIONS = ["ข้าวมันไก่ 60", "เดือนนี้ใช้ไปเท่าไหร่แล้ว?", "How much can I spend today?"];
 
@@ -55,7 +57,12 @@ export function Chat({
     if (!content || streaming) return;
     const userMsg: ChatMessage = { id: newId(), role: "user", content, createdAt: Date.now() };
     const reply: ChatMessage = { id: newId(), role: "assistant", content: "", createdAt: Date.now() };
-    const history = historyToSend([...messages.filter((m) => !m.error), userMsg]);
+    const history = historyToSend(
+      [...messages.filter((m) => !m.error || m.receipts?.length), userMsg].map((m) => ({
+        role: m.role,
+        content: contentForHistory(m),
+      })),
+    );
     update((m) => [...m, userMsg, reply], true);
     stickToBottom.current = true;
 
@@ -91,17 +98,24 @@ export function Chat({
         for (const line of lines) {
           if (!line.trim()) continue;
           const event = JSON.parse(line) as ChatEvent;
-          if (event.type === "text") setReply((r) => ({ ...r, content: r.content + event.text }));
-          else if (event.type === "error") setReply((r) => ({ ...r, error: event.message }));
+          if (event.type === "text") setReply((r) => ({ ...r, content: r.content + event.text, status: undefined }));
+          else if (event.type === "route") setReply((r) => ({ ...r, route: event.route }));
+          else if (event.type === "status") setReply((r) => ({ ...r, status: event.text }));
+          else if (event.type === "saved")
+            setReply((r) => ({ ...r, receipts: event.receipts, notes: event.notes, status: undefined }), true);
+          else if (event.type === "save_failed") setReply((r) => ({ ...r, saveError: event.message, status: undefined }));
+          else if (event.type === "error") setReply((r) => ({ ...r, error: event.message, status: undefined }));
         }
       }
     } catch (err) {
-      if (!controller.signal.aborted) {
+      if (controller.signal.aborted) {
+        setReply((r) => ({ ...r, error: "Stopped. Anything already recorded is in your sheet." }));
+      } else {
         const message = navigator.onLine ? (err as Error).message : "No connection. Try again when you're online.";
         setReply((r) => ({ ...r, error: message }));
       }
     } finally {
-      setReply((r) => r, true);
+      setReply((r) => ({ ...r, status: undefined }), true);
       setStreaming(false);
       abortRef.current = null;
     }
@@ -194,8 +208,14 @@ export function Chat({
           {messages.length === 0 ? (
             <EmptyState name={boot.user.name} onPick={send} />
           ) : (
-            messages.map((m) => (
-              <Message key={m.id} message={m} streaming={streaming} onRetry={() => retry(m.id)} />
+            messages.map((m, i) => (
+              <Message
+                key={m.id}
+                message={m}
+                live={streaming && i === messages.length - 1}
+                streaming={streaming}
+                onRetry={() => retry(m.id)}
+              />
             ))
           )}
         </div>
@@ -244,12 +264,24 @@ function EmptyState({ name, onPick }: { name: string; onPick: (text: string) => 
   );
 }
 
+const STATUS_TEXT: Record<string, string> = {
+  web: "Looking it up…",
+  add_transaction: "Recording…",
+  update_transaction: "Updating…",
+  read_month_totals: "Checking your sheet…",
+  search_transactions: "Checking your sheet…",
+  save_rule: "Learning that…",
+  save_memory: "Remembering…",
+};
+
 function Message({
   message,
+  live,
   streaming,
   onRetry,
 }: {
   message: ChatMessage;
+  live: boolean; // this reply is still streaming
   streaming: boolean;
   onRetry: () => void;
 }) {
@@ -262,32 +294,74 @@ function Message({
       </div>
     );
   }
-  const waiting = !message.content && !message.error;
+  const saved = (message.receipts?.length ?? 0) > 0;
   return (
     <div className="flex flex-col gap-2">
-      {waiting ? (
-        <div className="flex gap-1 py-2 text-subtle" aria-label="Thinking">
-          <span className="typing-dot">●</span>
-          <span className="typing-dot [animation-delay:0.2s]">●</span>
-          <span className="typing-dot [animation-delay:0.4s]">●</span>
+      {message.content && (
+        <div className="reply">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
         </div>
-      ) : (
-        message.content && (
-          <div className="reply">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
-          </div>
-        )
       )}
+      {live && (message.status || !message.content) && (
+        <div className="flex items-center gap-2 py-1 text-sm text-subtle" aria-live="polite">
+          <span className="flex gap-1">
+            <span className="typing-dot">●</span>
+            <span className="typing-dot [animation-delay:0.2s]">●</span>
+            <span className="typing-dot [animation-delay:0.4s]">●</span>
+          </span>
+          {message.status && <span>{STATUS_TEXT[message.status] ?? "Working…"}</span>}
+        </div>
+      )}
+      {saved && (
+        <div className="flex flex-col gap-1.5">
+          {message.receipts!.map((r) => (
+            <ReceiptCard key={r.id} receipt={r} />
+          ))}
+        </div>
+      )}
+      {message.notes && message.notes.length > 0 && (
+        <div className="text-xs text-subtle">{message.notes.map((n) => `✓ ${n}`).join(" · ")}</div>
+      )}
+      {message.route === "rule" && <div className="text-xs text-subtle">⚡ saved rule, no AI used</div>}
+      {message.saveError && <div className="text-sm text-danger">{message.saveError}</div>}
       {message.error && (
         <div className="flex items-center gap-3 text-sm text-danger">
           <span>{message.error}</span>
-          {!streaming && (
+          {/* No retry once something was saved: it would record it twice. */}
+          {!streaming && !saved && (
             <button className="underline" onClick={onRetry}>
               Retry
             </button>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
+  const voided = r.action === "voided";
+  const sign = r.type === "income" ? "+" : "−";
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+  const when = r.date === today ? "Today" : new Date(`${r.date}T00:00:00`).toLocaleDateString("th-TH", { day: "numeric", month: "short" });
+  return (
+    <div
+      className={`flex items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2 text-sm ${voided ? "opacity-60" : ""}`}
+    >
+      <span className={`flex size-7 shrink-0 items-center justify-center rounded-full ${voided ? "bg-muted text-subtle" : "bg-accent text-accent-foreground"}`}>
+        {voided ? "×" : "✓"}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className={`truncate font-medium ${voided ? "line-through" : ""}`}>{r.label || r.category}</div>
+        <div className="truncate text-xs text-subtle">
+          {[r.category, r.account, when, r.action === "updated" ? "updated" : voided ? "cancelled" : ""]
+            .filter(Boolean)
+            .join(" · ")}
+        </div>
+      </div>
+      <div className={`shrink-0 font-semibold tabular-nums ${voided ? "line-through" : ""} ${r.type === "income" ? "text-accent" : ""}`}>
+        {sign}฿{r.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+      </div>
     </div>
   );
 }
