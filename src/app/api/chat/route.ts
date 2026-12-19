@@ -53,7 +53,14 @@ export async function POST(req: Request) {
         }
       };
       try {
-        await runChat({ messages: parsed.data.messages, store: snapshotStore, client, send, signal: req.signal });
+        await runChat({
+          messages: parsed.data.messages,
+          attachments: parsed.data.attachments,
+          store: snapshotStore,
+          client,
+          send,
+          signal: req.signal,
+        });
       } catch (err) {
         console.error("chat failed", err);
         send({ type: "error", message: "Something went wrong." });

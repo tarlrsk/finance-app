@@ -68,3 +68,22 @@ Everyday items the AI is sure about are saved as rules automatically. Cancelling
   always fresh across devices, about 0.3 s. *Differs from the spec's "cache totals when the app opens".*
 - Writes are queued during the reply and written in one go after it (append/update only), then shown as receipts.
 - Text is written with a leading apostrophe so chat input can never become a formula.
+
+**2026-12-19 · Step 3 choices** — by: user
+Statements from any bank or card the group uses (not one bank's format). PDFs have passwords. Lines the app
+can't categorize go to the "To review" tab and are asked about together in one list.
+
+**2026-12-19 · Step 3 design** — by: claude
+- The PDF is opened on the phone with pdf.js; the password never leaves the phone. Only the text (laid out in
+  columns) is sent, or pictures of the first pages when the text is unreadable (fonts without a text map).
+  Any bank works because Sonnet reads the layout; no per-bank parser.
+- The AI only lists the statement's lines. Code (`finance/statements.ts`) decides per line: already imported →
+  skip; a note/slip with the same amount and account within ±2 days → link it (keeps the user's date and
+  category, records the statement ref); same amount but another account → To review ("same one?");
+  saved rule → add; AI sure → add; else To review. Money in must be Income/Transfer; refunds are asked about.
+- Same file (SHA-256) twice → refused. Same account + month from another file → allowed; line checks catch doubles.
+- Photos go to Sonnet 5.5 (amounts must be exact). A photo of a payment already in the sheet (same amount and
+  type, ±2 days, any account) is not saved until the user confirms it's a separate payment.
+- "To review" got three columns (Type, Ref, Source), added to existing sheets automatically.
+- Strict tools allow at most 16 nullable fields in total (API limit), so `search_transactions` (all optional
+  filters, read-only) is not strict; zod still checks every input. A unit test guards the limit.

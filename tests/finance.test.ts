@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { ChatEvent } from "@/lib/chat-protocol";
 import { runChat } from "@/lib/finance/agent";
 import { addDays, fromSheetSerial } from "@/lib/finance/dates";
-import type { Rule, Snapshot, Transaction } from "@/lib/finance/model";
+import { emptySnapshot, type Rule, type Snapshot, type Transaction } from "@/lib/finance/model";
 import { findExactRule, findMatchingRule, parseQuickNote, routeMessage } from "@/lib/finance/notes";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import { Session } from "@/lib/finance/session";
@@ -117,7 +117,7 @@ describe("totals and search", () => {
 });
 
 describe("session and tools", () => {
-  const empty = (): Snapshot => ({ transactions: [], rules: [], memory: [] });
+  const empty = (): Snapshot => emptySnapshot();
   const add = {
     date: TODAY,
     amount: 60,
@@ -204,5 +204,19 @@ describe("sheet checks", () => {
   });
   it("reads Google Sheets day numbers", () => {
     expect(fromSheetSerial(46375)).toBe("2026-12-19");
+  });
+});
+
+describe("tool definitions", () => {
+  it("stay within the API's limit of 16 nullable fields across strict tools", async () => {
+    const { TOOLS } = await import("@/lib/finance/tools");
+    const count = (schema: unknown): number => {
+      if (!schema || typeof schema !== "object") return 0;
+      const s = schema as Record<string, unknown>;
+      const own = Array.isArray(s.anyOf) || Array.isArray(s.type) ? 1 : 0;
+      return own + Object.values(s).reduce<number>((n, v) => n + (Array.isArray(v) ? v.reduce<number>((m, x) => m + count(x), 0) : count(v)), 0);
+    };
+    const total = TOOLS.filter((t) => t.strict).reduce((n, t) => n + count(t.input_schema), 0);
+    expect(total).toBeLessThanOrEqual(16);
   });
 });

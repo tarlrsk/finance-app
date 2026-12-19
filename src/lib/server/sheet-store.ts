@@ -1,6 +1,6 @@
 import "server-only";
 import { fromSheetDateTime, fromSheetSerial, isIsoDate } from "@/lib/finance/dates";
-import type { MemoryEntry, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
+import type { ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
 import type { FinanceStore } from "@/lib/finance/store";
 import { columnLetter, TABS } from "@/lib/sheet-schema";
 import { SHEETS, google } from "@/lib/server/sheets";
@@ -11,7 +11,11 @@ const LAST = {
   Transactions: columnLetter(TABS.Transactions.length),
   Rules: columnLetter(TABS.Rules.length),
   Memory: columnLetter(TABS.Memory.length),
+  "To review": columnLetter(TABS["To review"].length),
+  Imported: columnLetter(TABS.Imported.length),
 };
+
+type WritableTab = keyof typeof LAST;
 
 /** The user's Google Sheet as a FinanceStore: reads in one call, writes only adds and updates. */
 export class SheetStore implements FinanceStore {
@@ -25,6 +29,8 @@ export class SheetStore implements FinanceStore {
       `'Transactions'!A2:${LAST.Transactions}`,
       `'Rules'!A2:${LAST.Rules}`,
       `'Memory'!A2:${LAST.Memory}`,
+      `'To review'!A2:${LAST["To review"]}`,
+      `'Imported'!A2:${LAST.Imported}`,
     ];
     const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
     for (const r of ranges) params.append("ranges", r);
@@ -32,17 +38,19 @@ export class SheetStore implements FinanceStore {
       this.accessToken,
       `${SHEETS}/${this.spreadsheetId}/values:batchGet?${params}`,
     );
-    const [tx, rules, memory] = res.valueRanges.map((v) => v.values ?? []);
+    const [tx, rules, memory, reviews, imports] = res.valueRanges.map((v) => v.values ?? []);
     return {
       transactions: rowsOf(tx).map(([cells, row]) => toTransaction(cells, row)).filter((t) => t.id),
       rules: rowsOf(rules).map(([cells, row]) => toRule(cells, row)).filter((r) => r.pattern),
       memory: rowsOf(memory).map(([cells, row]) => toMemory(cells, row)).filter((m) => m.key),
+      reviews: rowsOf(reviews).map(([cells, row]) => toReview(cells, row)).filter((r) => r.id),
+      imports: rowsOf(imports).map(([cells]) => toImport(cells)).filter((r) => r.account || r.fileHash),
     };
   }
 
   async commit(ops: WriteOp[]): Promise<void> {
     const updates: { range: string; values: Cell[][] }[] = [];
-    const adds: Record<"Transactions" | "Rules" | "Memory", Cell[][]> = { Transactions: [], Rules: [], Memory: [] };
+    const adds: Record<WritableTab, Cell[][]> = { Transactions: [], Rules: [], Memory: [], "To review": [], Imported: [] };
 
     for (const op of ops) {
       switch (op.kind) {
@@ -66,6 +74,19 @@ export class SheetStore implements FinanceStore {
         case "update-memory":
           if (!op.entry.row) throw new Error(`memory ${op.entry.key} has no row`);
           updates.push({ range: `'Memory'!A${op.entry.row}:${LAST.Memory}${op.entry.row}`, values: [memoryCells(op.entry)] });
+          break;
+        case "add-review":
+          adds["To review"].push(reviewCells(op.item));
+          break;
+        case "update-review":
+          if (!op.item.row) throw new Error(`review ${op.item.id} has no row`);
+          updates.push({
+            range: `'To review'!A${op.item.row}:${LAST["To review"]}${op.item.row}`,
+            values: [reviewCells(op.item)],
+          });
+          break;
+        case "add-import":
+          adds.Imported.push(importCells(op.record));
           break;
       }
     }
@@ -162,6 +183,38 @@ function toMemory(c: Cell[], row: number): MemoryEntry {
   return { key: text(c[0]), value: text(c[1]), updatedAt: dateTimeOf(c[2]), row };
 }
 
+function toReview(c: Cell[], row: number): ReviewItem {
+  const source = text(c[11]).toLowerCase();
+  return {
+    id: text(c[0]),
+    date: dateOf(c[1]),
+    amount: amountOf(c[2]),
+    description: text(c[3]),
+    account: text(c[4]),
+    question: text(c[5]),
+    status: text(c[6]).toLowerCase() === "resolved" ? "resolved" : "open",
+    createdAt: dateTimeOf(c[7]),
+    resolvedAt: dateTimeOf(c[8]),
+    type: text(c[9]).toLowerCase() === "income" ? "income" : "expense",
+    ref: text(c[10]),
+    source: source === "slip" || source === "note" ? source : "statement",
+    row,
+  };
+}
+
+function toImport(c: Cell[]): ImportRecord {
+  const month = typeof c[1] === "number" ? fromSheetSerial(c[1]).slice(0, 7) : text(c[1]);
+  return {
+    account: text(c[0]),
+    month,
+    fileName: text(c[2]),
+    fileHash: text(c[3]),
+    rowsAdded: Number(c[4]) || 0,
+    rowsSkipped: Number(c[5]) || 0,
+    importedAt: dateTimeOf(c[6]),
+  };
+}
+
 // --- objects → rows ----------------------------------------------------------
 
 /**
@@ -194,4 +247,26 @@ function ruleCells(r: Rule): Cell[] {
 
 function memoryCells(m: MemoryEntry): Cell[] {
   return [asText(m.key), asText(m.value), m.updatedAt];
+}
+
+function reviewCells(r: ReviewItem): Cell[] {
+  return [
+    asText(r.id),
+    r.date,
+    r.amount,
+    asText(r.description),
+    asText(r.account),
+    asText(r.question),
+    r.status,
+    r.createdAt,
+    r.resolvedAt,
+    r.type,
+    asText(r.ref),
+    r.source,
+  ];
+}
+
+function importCells(r: ImportRecord): Cell[] {
+  // Month as text ('2026-11), so Sheets doesn't turn it into a date.
+  return [asText(r.account), asText(r.month), asText(r.fileName), asText(r.fileHash), r.rowsAdded, r.rowsSkipped, r.importedAt];
 }

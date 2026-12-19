@@ -27,6 +27,11 @@ export function nowBangkok(now = new Date()): string {
   return `${p.y}-${p.m}-${p.d} ${p.h}:${p.min}:${p.s}`;
 }
 
+/** Whole days from a to b (YYYY-MM-DD): positive when b is later. */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
 export function addDays(date: string, days: number): string {
   const t = Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) + days * 86400000;
   return new Date(t).toISOString().slice(0, 10);

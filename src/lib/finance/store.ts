@@ -1,9 +1,9 @@
 // Where money data is read from and written to. The app uses the Google Sheet store;
 // tests and the AI check use the in-memory store.
-import type { Snapshot, WriteOp } from "@/lib/finance/model";
+import { emptySnapshot, type Snapshot, type WriteOp } from "@/lib/finance/model";
 
 export interface FinanceStore {
-  /** Reads transactions, rules and memory in one go (once per chat message). */
+  /** Reads transactions, rules, memory, review items and imports in one go (once per chat message). */
   load(): Promise<Snapshot>;
   /** Writes the changes from one chat message. Only adds or updates rows; never deletes. */
   commit(ops: WriteOp[]): Promise<void>;
@@ -12,7 +12,11 @@ export interface FinanceStore {
 export class MemoryStore implements FinanceStore {
   committed: WriteOp[] = [];
 
-  constructor(public data: Snapshot = { transactions: [], rules: [], memory: [] }) {}
+  data: Snapshot;
+
+  constructor(data: Partial<Snapshot> = {}) {
+    this.data = { ...emptySnapshot(), ...data };
+  }
 
   async load(): Promise<Snapshot> {
     return structuredClone(this.data);
@@ -41,6 +45,15 @@ export class MemoryStore implements FinanceStore {
           break;
         case "update-memory":
           this.data.memory = this.data.memory.map((m) => (m.key === op.entry.key ? op.entry : m));
+          break;
+        case "add-review":
+          this.data.reviews.push(op.item);
+          break;
+        case "update-review":
+          this.data.reviews = this.data.reviews.map((r) => (r.id === op.item.id ? op.item : r));
+          break;
+        case "add-import":
+          this.data.imports.push(op.record);
           break;
       }
     }

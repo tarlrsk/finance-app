@@ -36,6 +36,9 @@ export const TABS = {
     "Status", // open | resolved
     "Created at",
     "Resolved at",
+    "Type",
+    "Ref",
+    "Source",
   ],
   Summary: ["Month", "Category", "Budget", "Spent", "Left"],
   Memory: ["Key", "Value", "Updated at"],

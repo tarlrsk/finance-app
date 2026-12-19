@@ -1,53 +1,8 @@
 // AI check (npm run ai-check): real Claude calls against an in-memory sheet.
 // Checks that quick notes, corrections and questions are handled the way the spec says.
-import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
-import type { ChatEvent } from "@/lib/chat-protocol";
-import { runChat } from "@/lib/finance/agent";
-import { addDays, todayBangkok } from "@/lib/finance/dates";
-import type { Snapshot, Transaction } from "@/lib/finance/model";
 import { asksSomething } from "@/lib/finance/notes";
-import { MemoryStore } from "@/lib/finance/store";
-
-const client = new Anthropic();
-const TODAY = todayBangkok();
-const YESTERDAY = addDays(TODAY, -1);
-
-const withDefault = (): Snapshot => ({
-  transactions: [],
-  rules: [],
-  memory: [{ key: "default_account", value: "Cash", updatedAt: "" }],
-});
-
-const saved = (over: Partial<Transaction>): Transaction => ({
-  id: "t_abc123",
-  date: TODAY,
-  amount: 60,
-  type: "expense",
-  category: "Food",
-  merchant: "",
-  note: "ข้าว",
-  account: "Cash",
-  source: "note",
-  statementRef: "",
-  createdAt: `${TODAY} 12:00:00`,
-  updatedAt: `${TODAY} 12:00:00`,
-  status: "active",
-  row: 2,
-  ...over,
-});
-
-async function chat(text: string | { role: "user" | "assistant"; content: string }[], data = withDefault()) {
-  const store = new MemoryStore(data);
-  const events: ChatEvent[] = [];
-  const messages = typeof text === "string" ? [{ role: "user" as const, content: text }] : text;
-  await runChat({ messages, store, client, send: (e) => events.push(e), today: TODAY });
-  const reply = events.flatMap((e) => (e.type === "text" ? [e.text] : [])).join("");
-  const route = events.find((e) => e.type === "route");
-  const errors = events.filter((e) => e.type === "error" || e.type === "save_failed");
-  expect(errors, `errors: ${JSON.stringify(errors)}`).toEqual([]);
-  return { store, tx: store.data.transactions.filter((t) => t.status === "active"), reply, route, events };
-}
+import { TODAY, YESTERDAY, chat, saved, withDefault } from "./helpers";
 
 describe("quick notes", () => {
   it.each([

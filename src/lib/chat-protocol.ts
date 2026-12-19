@@ -7,7 +7,35 @@ import type { Receipt } from "@/lib/finance/model";
 export const MAX_HISTORY = 10;
 export const MAX_MESSAGE_CHARS = 4000;
 
+// Attachments ride on the newest message only and are never stored on the server.
+// Vercel accepts request bodies up to 4.5 MB, so the phone shrinks photos and keeps the total under 4 MB.
+export const MAX_BODY_BYTES = 4_000_000;
+export const MAX_IMAGES = 4;
+export const MAX_STATEMENT_PAGES = 30;
+export const MAX_STATEMENT_TEXT = 150_000;
+
+const imageSchema = z.object({
+  mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  data: z.string().min(1).max(MAX_BODY_BYTES), // base64
+});
+
+export const attachmentsSchema = z.object({
+  images: z.array(imageSchema).max(MAX_IMAGES).optional(),
+  statement: z
+    .object({
+      fileName: z.string().trim().min(1).max(120),
+      fileHash: z.string().regex(/^[0-9a-f]{64}$/), // SHA-256 of the file, to spot the same file twice
+      pageCount: z.number().int().min(1),
+      text: z.string().max(MAX_STATEMENT_TEXT), // read on the phone (the PDF password never leaves it)
+      pageImages: z.array(imageSchema).max(8).optional(), // when the text can't be read, pictures of the pages
+    })
+    .optional(),
+});
+
+export type Attachments = z.infer<typeof attachmentsSchema>;
+
 export const chatRequestSchema = z.object({
+  attachments: attachmentsSchema.optional(),
   messages: z
     .array(
       z.object({

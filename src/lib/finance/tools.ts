@@ -29,6 +29,19 @@ function tool(name: string, description: string, properties: Record<string, obje
   };
 }
 
+/**
+ * A tool whose fields are all optional, without strict mode: strict tools allow at most 16 nullable
+ * fields in total across all tools. Inputs are still checked by the zod schemas below.
+ */
+function looseTool(name: string, description: string, properties: Record<string, object>): Tool {
+  return {
+    name,
+    description,
+    eager_input_streaming: true,
+    input_schema: { type: "object", properties, additionalProperties: false },
+  };
+}
+
 export const TOOLS: Tool[] = [
   tool(
     "add_transaction",
@@ -41,6 +54,10 @@ export const TOOLS: Tool[] = [
       merchant: { ...str, description: "Shop or payee as the user wrote it, or '' if none." },
       note: { ...str, description: "What it was, short (e.g. 'ข้าวมันไก่'), or ''." },
       account: { ...str, description: "Account or payment method. The default account unless the user named another." },
+      allow_duplicate: nullable({
+        type: "boolean",
+        description: "null normally. true only after the user confirmed that a possible duplicate is a separate payment.",
+      }),
     },
   ),
   tool(
@@ -58,21 +75,62 @@ export const TOOLS: Tool[] = [
       status: nullable({ type: "string", enum: ["active", "void"] }),
     },
   ),
+  tool(
+    "import_statement",
+    "Import the bank or credit card statement attached to this message: pass every transaction line. The app's code then skips lines already in the sheet, links lines to the user's notes, adds the rest and puts unclear ones in 'To review'. Call once per account in the file.",
+    {
+      account: {
+        ...str,
+        description: "Use the exact name of an account from 'Accounts used so far' if this statement is for it; otherwise a short new name like 'KBank 1234' or 'KTC card'.",
+      },
+      lines: {
+        type: "array",
+        description: "Every transaction line, in statement order. Leave out opening/closing balance and total rows.",
+        items: {
+          type: "object",
+          properties: {
+            date: { ...str, description: "Transaction date YYYY-MM-DD (convert Buddhist years: 2569 → 2026)." },
+            amount: { ...num, description: "Positive amount." },
+            type: { type: "string", enum: ["expense", "income"], description: "expense = money out / card charge; income = money in / card payment or refund." },
+            description: { ...str, description: "The line's text as printed (merchant, channel, details)." },
+            ref: { ...str, description: "Reference number on the line, or ''." },
+            category: nullable({ ...categoryEnum, description: "Only when you are sure (well-known merchant, salary, own-account or card payment = Transfer). null = ask the user." }),
+            merchant: { ...str, description: "Clean merchant name if recognisable, else ''." },
+            question: { ...str, description: "When category is null: a short question for the user, e.g. 'โอนให้ นาย ก. 500 คืออะไร?'. Else ''." },
+          },
+          required: ["date", "amount", "type", "description", "ref", "category", "merchant", "question"],
+          additionalProperties: false,
+        },
+      },
+    },
+  ),
+  tool(
+    "resolve_review",
+    "Settle an item from 'To review' (ids r_…) after the user answers. 'add' records it with the category; 'same_as' means it is the same payment as an existing transaction (same_as_id), which gets linked instead of adding a double; 'skip' records nothing (not a real expense, or already counted). Pass null for unused fields.",
+    {
+      id: str,
+      action: { type: "string", enum: ["add", "same_as", "skip"] },
+      category: nullable(categoryEnum),
+      merchant: nullable(str),
+      note: nullable(str),
+      same_as_id: nullable(str),
+    },
+  ),
   tool("read_month_totals", "Totals for one month: spent (excluding transfers), income, and spending by category.", {
     month: { ...str, description: "YYYY-MM" },
   }),
-  tool(
+  looseTool(
     "search_transactions",
-    "Find saved transactions (newest first). Use for questions about older or specific spending. Pass null for unused filters.",
+    "Find saved transactions (newest first). Use for questions about older or specific spending. Leave out unused filters.",
     {
-      text: nullable({ ...str, description: "Matches merchant, note, category or account." }),
-      from: nullable({ ...str, description: "YYYY-MM-DD inclusive" }),
-      to: nullable({ ...str, description: "YYYY-MM-DD inclusive" }),
-      category: nullable(categoryEnum),
-      min_amount: nullable(num),
-      max_amount: nullable(num),
-      include_void: nullable({ type: "boolean" }),
-      limit: nullable({ type: "integer", description: "1-50, default 20" }),
+      text: { ...str, description: "Matches merchant, note, category or account." },
+      from: { ...str, description: "YYYY-MM-DD inclusive" },
+      to: { ...str, description: "YYYY-MM-DD inclusive" },
+      category: categoryEnum,
+      min_amount: num,
+      max_amount: num,
+      include_void: { type: "boolean" },
+      limit: { type: "integer", description: "1-50, default 20" },
     },
   ),
   tool(
@@ -120,6 +178,33 @@ const schemas = {
     merchant: z.string().max(100),
     note: z.string().max(200),
     account: z.string().max(60),
+    allow_duplicate: z.boolean().nullish(),
+  }),
+  import_statement: z.object({
+    account: z.string().trim().min(1).max(60),
+    lines: z
+      .array(
+        z.object({
+          date: isoDate,
+          amount,
+          type: txType,
+          description: z.string().max(300),
+          ref: z.string().max(100),
+          category: category.nullable(),
+          merchant: z.string().max(100),
+          question: z.string().max(300),
+        }),
+      )
+      .min(1)
+      .max(600),
+  }),
+  resolve_review: z.object({
+    id: z.string().min(1),
+    action: z.enum(["add", "same_as", "skip"]),
+    category: category.nullable(),
+    merchant: z.string().max(100).nullable(),
+    note: z.string().max(200).nullable(),
+    same_as_id: z.string().nullable(),
   }),
   update_transaction: z.object({
     id: z.string().min(1),
@@ -134,14 +219,14 @@ const schemas = {
   }),
   read_month_totals: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }),
   search_transactions: z.object({
-    text: z.string().max(100).nullable(),
-    from: isoDate.nullable(),
-    to: isoDate.nullable(),
-    category: category.nullable(),
-    min_amount: z.number().nullable(),
-    max_amount: z.number().nullable(),
-    include_void: z.boolean().nullable(),
-    limit: z.number().int().nullable(),
+    text: z.string().max(100).nullish(),
+    from: isoDate.nullish(),
+    to: isoDate.nullish(),
+    category: category.nullish(),
+    min_amount: z.number().nullish(),
+    max_amount: z.number().nullish(),
+    include_void: z.boolean().nullish(),
+    limit: z.number().int().nullish(),
   }),
   save_rule: z.object({
     pattern: z.string().trim().min(1).max(60),
@@ -184,8 +269,82 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (i.type === "income" && i.category !== "Income" && i.category !== "Transfer") {
         return fail("Income must use category 'Income' (or 'Transfer' for money moved between own accounts).");
       }
-      const tx = session.addTransaction({ ...i, account });
+      // A photo of a payment that is already in the sheet (as a note or an earlier photo): ask first.
+      if (session.source === "slip" && !i.allow_duplicate) {
+        const dupes = session.possibleDuplicates(i);
+        if (dupes.length) {
+          return fail(
+            `Not saved: this may already be in the sheet: ${dupes
+              .slice(0, 3)
+              .map((t) => `${t.id} ${t.date} ${t.merchant || t.note} ฿${t.amount} (${t.account})`)
+              .join("; ")}. Ask the user if it is the same payment. If it is, update that one instead (e.g. merchant/account); if not, call add_transaction again with allow_duplicate true.`,
+          );
+        }
+      }
+      const tx = session.addTransaction({
+        date: i.date,
+        amount: i.amount,
+        type: i.type,
+        category: i.category,
+        merchant: i.merchant,
+        note: i.note,
+        account,
+      });
       return ok({ saved: true, id: tx.id, date: tx.date, amount: tx.amount, category: tx.category, account: tx.account });
+    }
+    case "import_statement": {
+      const i = input as z.infer<typeof schemas.import_statement>;
+      const file = session.statement;
+      if (!file) return fail("No statement file is attached to this message. Ask the user to attach the PDF.");
+      const before = session.importedBefore(file.fileHash);
+      if (before && !session.imports.length) {
+        return fail(`This exact file was already imported on ${before.importedAt.slice(0, 10)} (${before.account}). Nothing was added. Tell the user.`);
+      }
+      const future = i.lines.filter((l) => l.date > latest);
+      if (future.length) return fail(`Some dates are in the future (${future[0].date}); today is ${today}. Check the year (Buddhist years: subtract 543).`);
+      const summary = session.importStatement(i.account, i.lines, file);
+      return ok({
+        imported: true,
+        ...summary,
+        note: "Receipts are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly).",
+      });
+    }
+    case "resolve_review": {
+      const i = input as z.infer<typeof schemas.resolve_review>;
+      const item = session.data.reviews.find((r) => r.id === i.id);
+      if (!item) return fail(`No review item ${i.id}.`);
+      if (item.status === "resolved") return fail(`${i.id} is already resolved.`);
+      if (i.action === "add") {
+        if (!i.category) return fail("category is required for 'add'.");
+        if (item.type === "income" && i.category !== "Income" && i.category !== "Transfer") {
+          return fail(
+            "This is money coming in. Use 'Income' or 'Transfer'. For a refund, find the original purchase and void or lower it with update_transaction, then resolve this with 'skip'.",
+          );
+        }
+        const tx = session.addTransaction({
+          date: item.date,
+          amount: item.amount,
+          type: item.type,
+          category: i.category,
+          merchant: i.merchant ?? item.description.slice(0, 100),
+          note: i.note ?? "",
+          account: item.account,
+          source: item.source,
+          statementRef: item.ref,
+        });
+        session.resolveReview(item.id);
+        return ok({ resolved: true, added: tx.id });
+      }
+      if (i.action === "same_as") {
+        const existing = session.data.transactions.find((t) => t.id === i.same_as_id);
+        if (!existing) return fail(`No transaction ${i.same_as_id}. Use search_transactions to find it.`);
+        // The statement is right about the account: move the note to it and record the ref.
+        session.updateTransaction(existing.id, { account: item.account, statementRef: item.ref });
+        session.resolveReview(item.id);
+        return ok({ resolved: true, linked: existing.id });
+      }
+      session.resolveReview(item.id);
+      return ok({ resolved: true, skipped: true });
     }
     case "update_transaction": {
       const i = input as z.infer<typeof schemas.update_transaction>;

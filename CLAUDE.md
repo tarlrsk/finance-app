@@ -44,10 +44,13 @@ src/auth.ts                 Auth.js (Google, JWT cookie, token refresh, allow li
 src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON)
 src/lib/sheet-schema.ts     tab names + headers (single source for the sheet layout)
 src/lib/finance/            pure logic, no Google: model, notes (parse/route/rules), queries (totals/search),
-                            session (changes + write queue), tools (schemas + validation), prompt, agent (chat loop)
+                            session (changes + write queue), tools (schemas + validation), prompt, agent (chat loop),
+                            statements (duplicate checks for imports: code decides, not AI)
+src/lib/client/             browser-only: chat history (localStorage), photo shrinking, PDF reading (pdf.js;
+                            the statement password stays on the phone)
 src/lib/server/             server-only: user/session helper, Google Sheets/Drive REST, SheetStore
 src/lib/chat-protocol.ts    request schema + stream events shared by browser and server
-src/components/             App (sign-in, boot), Chat (messages, composer)
+src/components/             App (sign-in, boot), Chat (messages, composer, attachments)
 tests/                      vitest unit tests (pure logic, no network)
 tests-ai/                   `npm run ai-check`: real Claude calls on an in-memory sheet (costs cents; ask first)
 ```

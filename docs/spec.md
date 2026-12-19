@@ -64,16 +64,27 @@ Delete the "Memory" tab in the sheet, reopen the app → it comes back (nothing 
 - [x] Sheet writes happen after the reply, shown as receipt cards; failures shown, never silent
 - [x] Sample notes to check the AI (`npm run ai-check`, costs a few cents)
 - [x] `npm run ai-check` passes (19 checks)
-- [ ] Tested by the user on the phone
+- [x] Tested by the user on the phone
 
 **How to test:** "ข้าว 60" → first time it asks for your usual account → receipt card ✓ and a row in
 Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "เปลี่ยนเป็น 80" → same row updated.
 "ลบอันเมื่อกี้" → row stays, Status = void. "Zvorbleck 85" → it asks what that is. "เดือนนี้ใช้ไปเท่าไหร่" → total.
 
 ## Step 3 — slip photos and PDF statements with duplicate checks
-- [ ] Photo upload of slips/receipts
-- [ ] PDF statement import; Imported tab tracks account + month
-- [ ] Duplicate checks in code (see Duplicates above), with unit tests
+- [x] Photo upload of slips/receipts/bills (shrunk on the phone, read by Sonnet 5.5, source "slip")
+- [x] A photo matching a saved payment (same amount, ±2 days) is asked about, not saved twice
+- [x] PDF statement import, any bank or card: opened on the phone with its password (never sent), text sent
+- [x] Imported tab tracks account + month + file; the same file twice is refused
+- [x] Duplicate checks in code (see Duplicates above), with unit tests
+- [x] Unclear lines go to "To review"; answers settle them (add / same as a note / skip) and become rules
+- [x] `npm run ai-check` covers a slip, a duplicate slip, a statement and a review answer
+- [x] `npm run ai-check` passes (23 checks)
+- [ ] Tested by the user on the phone with a real statement
+
+**How to test:** 📎 → a transfer slip → receipt card with the amount and payee. Send the same slip again →
+it asks if it's the same payment. 📎 → a bank or card PDF → type its password → "Import this statement" →
+summary line (added / matched your notes / already in sheet / to review) and a short list of questions.
+Answer them → "review items settled". Import the same PDF again → "already imported".
 
 ## Step 4 — Memory tab, budget, in-chat charts
 - [ ] Memory tab used in context (payday, goals, debts)

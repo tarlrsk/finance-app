@@ -6,7 +6,8 @@ import remarkGfm from "remark-gfm";
 import { signOutOfApp } from "@/app/actions";
 import { forgetCachedBoot, type Boot } from "@/components/App";
 import { APP_NAME } from "@/lib/app-name";
-import { historyToSend, type ChatEvent } from "@/lib/chat-protocol";
+import { MAX_BODY_BYTES, MAX_IMAGES, historyToSend, type Attachments, type ChatEvent } from "@/lib/chat-protocol";
+import { PdfPasswordError, readStatement, shrinkImage, type Statement } from "@/lib/client/files";
 import {
   clearMessages,
   contentForHistory,
@@ -14,6 +15,7 @@ import {
   newId,
   saveMessages,
   type ChatMessage,
+  type SentFile,
 } from "@/lib/client/chat-store";
 import type { Receipt } from "@/lib/finance/model";
 
@@ -52,10 +54,16 @@ export function Chat({
     });
   }
 
-  async function send(text: string) {
+  async function send(text: string, extra?: { attachments: Attachments; files: SentFile[] }) {
     const content = text.trim();
-    if (!content || streaming) return;
-    const userMsg: ChatMessage = { id: newId(), role: "user", content, createdAt: Date.now() };
+    if ((!content && !extra) || streaming) return;
+    const userMsg: ChatMessage = {
+      id: newId(),
+      role: "user",
+      content: content || defaultFileText(extra?.files ?? []),
+      createdAt: Date.now(),
+      files: extra?.files,
+    };
     const reply: ChatMessage = { id: newId(), role: "assistant", content: "", createdAt: Date.now() };
     const history = historyToSend(
       [...messages.filter((m) => !m.error || m.receipts?.length), userMsg].map((m) => ({
@@ -73,10 +81,12 @@ export function Chat({
       update((m) => m.map((x) => (x.id === reply.id ? fn(x) : x)), persist);
 
     try {
+      const body = JSON.stringify({ messages: history, attachments: extra?.attachments });
+      if (body.length > MAX_BODY_BYTES) throw new Error("Too big to send. Try fewer photos, or a statement with fewer pages.");
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history }),
+        body,
         signal: controller.signal,
       });
       if (res.status === 401) {
@@ -124,7 +134,7 @@ export function Chat({
   function retry(id: string) {
     const i = messages.findIndex((m) => m.id === id);
     const lastUser = messages.slice(0, i).findLast((m) => m.role === "user");
-    if (!lastUser) return;
+    if (!lastUser || lastUser.files?.length) return; // files aren't kept: the user attaches them again
     update((m) => m.filter((x) => x.id !== id && x.id !== lastUser.id), true);
     void send(lastUser.content);
   }
@@ -215,6 +225,7 @@ export function Chat({
                 live={streaming && i === messages.length - 1}
                 streaming={streaming}
                 onRetry={() => retry(m.id)}
+                canRetry={!messages.slice(0, i).findLast((x) => x.role === "user")?.files?.length}
               />
             ))
           )}
@@ -272,6 +283,8 @@ const STATUS_TEXT: Record<string, string> = {
   search_transactions: "Checking your sheet…",
   save_rule: "Learning that…",
   save_memory: "Remembering…",
+  import_statement: "Checking for duplicates and saving…",
+  resolve_review: "Saving your answer…",
 };
 
 function Message({
@@ -279,21 +292,33 @@ function Message({
   live,
   streaming,
   onRetry,
+  canRetry,
 }: {
   message: ChatMessage;
   live: boolean; // this reply is still streaming
   streaming: boolean;
   onRetry: () => void;
+  canRetry: boolean;
 }) {
+  const [showAll, setShowAll] = useState(false);
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-muted px-4 py-2.5">
-          {message.content}
-        </div>
+      <div className="flex flex-col items-end gap-1.5">
+        {message.files?.map((f, i) => (
+          <div key={i} className="max-w-[85%] truncate rounded-xl border border-border bg-surface px-3 py-1.5 text-sm text-subtle">
+            {f.kind === "photo" ? "📷" : "📄"} {f.name}
+          </div>
+        ))}
+        {!(message.files?.length && message.content === defaultFileText(message.files)) && (
+          <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-muted px-4 py-2.5">
+            {message.content}
+          </div>
+        )}
       </div>
     );
   }
+  const receipts = message.receipts ?? [];
+  const shown = showAll || receipts.length <= 6 ? receipts : receipts.slice(0, 4);
   const saved = (message.receipts?.length ?? 0) > 0;
   return (
     <div className="flex flex-col gap-2">
@@ -314,9 +339,14 @@ function Message({
       )}
       {saved && (
         <div className="flex flex-col gap-1.5">
-          {message.receipts!.map((r) => (
+          {shown.map((r) => (
             <ReceiptCard key={r.id} receipt={r} />
           ))}
+          {shown.length < receipts.length && (
+            <button className="self-start text-sm text-subtle underline" onClick={() => setShowAll(true)}>
+              Show all {receipts.length}
+            </button>
+          )}
         </div>
       )}
       {message.notes && message.notes.length > 0 && (
@@ -328,7 +358,8 @@ function Message({
         <div className="flex items-center gap-3 text-sm text-danger">
           <span>{message.error}</span>
           {/* No retry once something was saved: it would record it twice. */}
-          {!streaming && !saved && (
+          {!streaming && !saved && !canRetry && <span className="text-subtle">Attach it again to retry.</span>}
+          {!streaming && !saved && canRetry && (
             <button className="underline" onClick={onRetry}>
               Retry
             </button>
@@ -354,7 +385,7 @@ function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
       <div className="min-w-0 flex-1">
         <div className={`truncate font-medium ${voided ? "line-through" : ""}`}>{r.label || r.category}</div>
         <div className="truncate text-xs text-subtle">
-          {[r.category, r.account, when, r.action === "updated" ? "updated" : voided ? "cancelled" : ""]
+          {[r.category, r.account, when, r.action === "updated" ? "updated" : r.action === "linked" ? "matched statement" : voided ? "cancelled" : ""]
             .filter(Boolean)
             .join(" · ")}
         </div>
@@ -366,6 +397,26 @@ function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
   );
 }
 
+type Image = NonNullable<Attachments["images"]>[number];
+
+type Pending =
+  | { id: string; kind: "photo"; name: string; preview: string; image?: Image; error?: string }
+  | {
+      id: string;
+      kind: "statement";
+      name: string;
+      file: File;
+      statement?: Statement;
+      password?: "needed" | "wrong";
+      busy?: boolean;
+      error?: string;
+    };
+
+function defaultFileText(files: SentFile[]): string {
+  if (files.some((f) => f.kind === "statement")) return "Import this statement";
+  return files.length > 1 ? "Record these photos" : "Record this photo";
+}
+
 function Composer({
   disabled,
   streaming,
@@ -374,11 +425,13 @@ function Composer({
 }: {
   disabled: boolean;
   streaming: boolean;
-  onSend: (text: string) => void;
+  onSend: (text: string, extra?: { attachments: Attachments; files: SentFile[] }) => void;
   onStop: () => void;
 }) {
   const [text, setText] = useState("");
+  const [pending, setPending] = useState<Pending[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   // Grow with the text, up to about 6 lines.
   useEffect(() => {
@@ -388,52 +441,226 @@ function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [text]);
 
+  const patch = (id: string, change: Partial<Pending>) =>
+    setPending((list) => list.map((p) => (p.id === id ? ({ ...p, ...change } as Pending) : p)));
+
+  async function openStatement(id: string, file: File, password?: string) {
+    patch(id, { busy: true, error: undefined });
+    try {
+      const statement = await readStatement(file, password);
+      patch(id, { statement, password: undefined, busy: false });
+    } catch (err) {
+      if (err instanceof PdfPasswordError) patch(id, { password: err.wrong ? "wrong" : "needed", busy: false });
+      else patch(id, { error: (err as Error).message, busy: false });
+    }
+  }
+
+  function addFiles(list: FileList | null) {
+    for (const file of Array.from(list ?? [])) {
+      const id = newId();
+      if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+        setPending((p) => [...p.filter((x) => x.kind !== "statement"), { id, kind: "statement", name: file.name, file }]);
+        void openStatement(id, file);
+      } else if (file.type.startsWith("image/")) {
+        const preview = URL.createObjectURL(file);
+        const photo: Pending = { id, kind: "photo", name: file.name || "photo", preview };
+        setPending((p) => [
+          ...p.filter((x) => x.kind === "statement"),
+          ...[...p.filter((x) => x.kind === "photo"), photo].slice(-MAX_IMAGES),
+        ]);
+        shrinkImage(file).then(
+          (image) => patch(id, { image }),
+          (err: Error) => patch(id, { error: err.message }),
+        );
+      }
+    }
+  }
+
+  function remove(id: string) {
+    setPending((list) => {
+      const p = list.find((x) => x.id === id);
+      if (p?.kind === "photo") URL.revokeObjectURL(p.preview);
+      return list.filter((x) => x.id !== id);
+    });
+  }
+
+  const ready = pending.every((p) => (p.kind === "photo" ? p.image && !p.error : p.statement));
+  const canSend = !streaming && ready && (text.trim().length > 0 || pending.length > 0);
+
   function submit() {
-    if (!text.trim() || streaming) return;
-    onSend(text);
+    if (!canSend) return;
+    if (pending.length) {
+      const images = pending.flatMap((p) => (p.kind === "photo" && p.image ? [p.image] : []));
+      const statement = pending.find((p) => p.kind === "statement")?.statement;
+      const files: SentFile[] = pending.map((p) => ({ kind: p.kind, name: p.name }));
+      onSend(text, { attachments: { images: images.length ? images : undefined, statement }, files });
+      pending.forEach((p) => p.kind === "photo" && URL.revokeObjectURL(p.preview));
+      setPending([]);
+    } else {
+      onSend(text);
+    }
     setText("");
   }
 
   return (
     <div className="px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <div className="mx-auto flex max-w-2xl items-end gap-2 rounded-3xl border border-border bg-surface p-2 shadow-sm">
-        <textarea
-          ref={ref}
-          rows={1}
-          value={text}
-          disabled={disabled}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Enter sends on a computer; on a phone Enter makes a new line. Never send mid-IME (Thai input).
-            const touch = window.matchMedia("(pointer: coarse)").matches;
-            if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-          placeholder="ข้าว 60, ค่ารถ 45 … or ask a question"
-          className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-base outline-none placeholder:text-subtle"
-        />
-        {streaming ? (
-          <button
-            onClick={onStop}
-            aria-label="Stop"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
-          >
-            <span className="size-3 rounded-sm bg-background" />
-          </button>
-        ) : (
-          <button
-            onClick={submit}
-            disabled={!text.trim()}
-            aria-label="Send"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-30"
-          >
-            <ArrowUpIcon />
-          </button>
+      <div className="mx-auto max-w-2xl rounded-3xl border border-border bg-surface p-2 shadow-sm">
+        {pending.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-1 pb-2">
+            {pending.map((p) =>
+              p.kind === "photo" ? (
+                <div key={p.id} className="relative size-16 overflow-hidden rounded-xl border border-border">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a local preview (blob: URL) */}
+                  <img src={p.preview} alt={p.name} className={`size-full object-cover ${p.image ? "" : "opacity-50"}`} />
+                  {p.error && <span className="absolute inset-x-0 bottom-0 bg-danger px-1 text-[10px] text-white">Can&apos;t read</span>}
+                  <RemoveButton onClick={() => remove(p.id)} />
+                </div>
+              ) : (
+                <StatementChip
+                  key={p.id}
+                  pending={p}
+                  onPassword={(pw) => openStatement(p.id, p.file, pw)}
+                  onRemove={() => remove(p.id)}
+                />
+              ),
+            )}
+          </div>
         )}
+        <div className="flex items-end gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*,application/pdf"
+            multiple
+            hidden
+            onChange={(e) => {
+              addFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <button
+            onClick={() => fileRef.current?.click()}
+            disabled={disabled || streaming}
+            aria-label="Attach a slip photo or a PDF statement"
+            title="Slip / receipt photo, or PDF statement"
+            className="flex size-10 shrink-0 items-center justify-center rounded-full text-subtle hover:bg-muted disabled:opacity-30"
+          >
+            <PaperclipIcon />
+          </button>
+          <textarea
+            ref={ref}
+            rows={1}
+            value={text}
+            disabled={disabled}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter sends on a computer; on a phone Enter makes a new line. Never send mid-IME (Thai input).
+              const touch = window.matchMedia("(pointer: coarse)").matches;
+              if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            placeholder={pending.length ? "Add a note (optional)" : "ข้าว 60, ค่ารถ 45 … or ask a question"}
+            className="max-h-40 flex-1 resize-none bg-transparent px-1 py-2 text-base outline-none placeholder:text-subtle"
+          />
+          {streaming ? (
+            <button
+              onClick={onStop}
+              aria-label="Stop"
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
+            >
+              <span className="size-3 rounded-sm bg-background" />
+            </button>
+          ) : (
+            <button
+              onClick={submit}
+              disabled={!canSend}
+              aria-label="Send"
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-30"
+            >
+              <ArrowUpIcon />
+            </button>
+          )}
+        </div>
       </div>
     </div>
+  );
+}
+
+function StatementChip({
+  pending: p,
+  onPassword,
+  onRemove,
+}: {
+  pending: Extract<Pending, { kind: "statement" }>;
+  onPassword: (password: string) => void;
+  onRemove: () => void;
+}) {
+  const [password, setPassword] = useState("");
+  return (
+    <div className="relative flex w-full flex-col gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+      <div className="truncate pr-6">
+        📄 {p.name}
+        <span className="text-subtle">
+          {p.busy ? " · opening…" : p.statement ? ` · ${p.statement.pageCount} page${p.statement.pageCount > 1 ? "s" : ""}, ready` : ""}
+        </span>
+      </div>
+      {p.error && <div className="text-danger">{p.error}</div>}
+      {p.password && !p.busy && (
+        <form
+          className="flex flex-col gap-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (password) onPassword(password);
+          }}
+        >
+          <div className={p.password === "wrong" ? "text-danger" : "text-subtle"}>
+            {p.password === "wrong" ? "Wrong password, try again." : "This PDF has a password (often your birth date or ID digits)."}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              autoFocus
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="off"
+              placeholder="PDF password"
+              className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-1.5"
+            />
+            <button type="submit" className="rounded-lg bg-accent px-3 text-accent-foreground">
+              Open
+            </button>
+          </div>
+          <div className="text-xs text-subtle">The password is used on this phone only and never sent or saved.</div>
+        </form>
+      )}
+      <RemoveButton onClick={onRemove} />
+    </div>
+  );
+}
+
+function RemoveButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label="Remove"
+      className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/70 text-xs text-background"
+    >
+      ×
+    </button>
+  );
+}
+
+function PaperclipIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+      <path
+        d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.3 3.3 0 014.7 4.7l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 

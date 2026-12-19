@@ -1,5 +1,7 @@
 // Chat history is kept only on this phone (localStorage), one list per signed-in account.
 
+export type SentFile = { kind: "photo" | "statement"; name: string };
+
 import type { Receipt } from "@/lib/finance/model";
 
 export type ChatMessage = {
@@ -12,6 +14,7 @@ export type ChatMessage = {
   notes?: string[]; // other things saved (rules, memory)
   saveError?: string;
   route?: "rule" | "haiku" | "sonnet";
+  files?: SentFile[]; // photos or a statement sent with this message (names only; the files aren't kept)
   status?: string; // a tool running right now (not kept after the reply)
 };
 
@@ -23,7 +26,8 @@ export function contentForHistory(m: ChatMessage): string {
   const lines = (m.receipts ?? []).map(
     (r) => `[${r.action === "voided" ? "voided" : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})]`,
   );
-  return [m.content, ...lines].filter(Boolean).join("\n");
+  const files = (m.files ?? []).map((f) => (f.kind === "photo" ? `[photo sent: ${f.name}]` : `[statement sent: ${f.name}]`));
+  return [...files, m.content, ...lines].filter(Boolean).join("\n");
 }
 
 const KEEP = 300; // older messages are dropped from the phone; the sheet keeps the money data

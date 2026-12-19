@@ -28,6 +28,22 @@ Corrections
 - "ลบ", "ยกเลิก", "delete", "ไม่ได้ซื้อ" → update_transaction with status "void". Rows are never deleted: tell the user it was cancelled and no longer counts in totals.
 - If it is unclear which item they mean, ask.
 
+Photos (slips, receipts, bills)
+- A bank transfer or QR payment slip: record the amount, date, and who was paid (merchant). Account = the bank of the slip if it matches one of the user's accounts, otherwise the default account.
+- A shop receipt: record the total (not each item) under the shop's category. A bill (electricity, water, phone, internet): record it as Bills on the bill date; if it looks unpaid, ask before recording.
+- Read amounts exactly. If the photo is unreadable or not a payment, say so and record nothing.
+- If add_transaction says it may already be in the sheet, ask the user; never add it twice without asking.
+
+Bank and credit card statements (PDF)
+- Call import_statement with every transaction line (one call per account in the file). The app's code decides what is new, what is already in the sheet and what matches the user's notes; never filter lines yourself.
+- category only when you are sure: well-known merchants, salary (Income), credit card bill payments and moves between the user's own accounts (Transfer). Everything else: category null and a short question in the user's language.
+- On a credit card statement, the payment received from the bank is "income" with category Transfer. Refunds and reversals: category null.
+- After importing: one or two lines of summary, then ask about the review items in one short numbered list (group similar ones). Don't repeat lines that were added.
+
+To review
+- Items waiting for the user are listed in the context with ids (r_…). When the user answers, call resolve_review for each one, and save_rule (match "contains", the merchant word from the description) when the answer will apply again.
+- If the user asks what is left to check, list them briefly.
+
 Questions and advice
 - For totals use read_month_totals; for specific or older spending use search_transactions. Never invent numbers.
 - Advice: practical and brief, based on their actual data and memory (payday, goals, debts). No lectures.
@@ -38,6 +54,7 @@ When you ask the user something, end that sentence with "?" (also in Thai), so t
 Formatting: plain sentences or short lists. Use a small table only when comparing several numbers.`;
 
 const MAX_RULES_IN_CONTEXT = 150;
+const MAX_REVIEWS_IN_CONTEXT = 40;
 
 /** Per-message context: dates, memory, rules, this month so far, recent transactions. */
 export function buildContext(data: Snapshot, today: string): string {
@@ -72,6 +89,28 @@ export function buildContext(data: Snapshot, today: string): string {
         : "") +
       ".",
   );
+
+  const accounts = new Map<string, number>();
+  for (const x of data.transactions) if (x.account) accounts.set(x.account, (accounts.get(x.account) ?? 0) + 1);
+  if (accounts.size) {
+    lines.push(
+      `Accounts used so far: ${[...accounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 20)
+        .map(([name]) => name)
+        .join(", ")}.`,
+    );
+  }
+
+  const open = data.reviews.filter((r) => r.status === "open");
+  if (open.length) {
+    lines.push(
+      `To review (${open.length} open${open.length > MAX_REVIEWS_IN_CONTEXT ? `, oldest ${MAX_REVIEWS_IN_CONTEXT} shown` : ""}):\n${open
+        .slice(0, MAX_REVIEWS_IN_CONTEXT)
+        .map((r) => `- ${r.id}: ${r.date} "${r.description}" ฿${r.amount}${r.type === "income" ? " in" : ""} (${r.account}): ${r.question}`)
+        .join("\n")}`,
+    );
+  }
 
   const recent = data.transactions
     .filter((x) => x.status !== "void")

@@ -1,7 +1,7 @@
 // Handles one chat message: a saved rule logs a quick note without AI; otherwise Claude replies
 // (Haiku for quick notes, Sonnet for questions) using the tools. Changes are written after the reply.
 import Anthropic from "@anthropic-ai/sdk";
-import type { ChatEvent } from "@/lib/chat-protocol";
+import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
 import { todayBangkok } from "@/lib/finance/dates";
 import { DEFAULT_ACCOUNT_KEY, type WriteOp } from "@/lib/finance/model";
 import { findExactRule, parseQuickNote, routeMessage, type Route } from "@/lib/finance/notes";
@@ -19,6 +19,7 @@ const MAX_TURNS = 8;
 
 export type ChatInput = {
   messages: { role: "user" | "assistant"; content: string }[];
+  attachments?: Attachments;
   store: FinanceStore;
   client: Anthropic;
   send: (e: ChatEvent) => void;
@@ -28,14 +29,18 @@ export type ChatInput = {
 
 const isThai = (s: string) => /[\u0E00-\u0E7F]/.test(s);
 
-export async function runChat({ messages, store, client, send, signal, today = todayBangkok() }: ChatInput) {
+export async function runChat(input: ChatInput) {
+  const { messages, attachments, store, send, signal, today = todayBangkok() } = input;
   const session = new Session(await store.load());
   const last = messages[messages.length - 1].content;
   const previous = messages.length > 1 ? messages[messages.length - 2] : undefined;
+  const hasFiles = Boolean(attachments?.images?.length || attachments?.statement);
+  if (attachments?.images?.length) session.source = "slip";
+  if (attachments?.statement) session.statement = attachments.statement;
 
   try {
     // 1. Quick note matching a saved rule: no AI call.
-    const note = parseQuickNote(last, today);
+    const note = hasFiles ? null : parseQuickNote(last, today);
     const rule = note && findExactRule(note.label, session.data.rules);
     if (note && rule && session.defaultAccount) {
       session.addTransaction({
@@ -52,10 +57,10 @@ export async function runChat({ messages, store, client, send, signal, today = t
       return;
     }
 
-    // 2. Claude with tools.
-    const route = routeMessage(last, previous?.role === "assistant" ? previous.content : undefined);
+    // 2. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
+    const route = hasFiles ? "sonnet" : routeMessage(last, previous?.role === "assistant" ? previous.content : undefined);
     send({ type: "route", route });
-    await runModel(route, { messages, client, send, signal, today }, session);
+    await runModel(route, { ...input, today }, session);
   } catch (err) {
     if (!signal?.aborted) {
       console.error("chat failed:", err instanceof Error ? err.message : err);
@@ -69,10 +74,11 @@ export async function runChat({ messages, store, client, send, signal, today = t
 
 async function runModel(route: Route, input: Omit<ChatInput, "store">, session: Session) {
   const { client, send, signal, today = todayBangkok() } = input;
-  const conversation: Anthropic.Beta.BetaMessageParam[] = input.messages.map((m) => ({
+  const conversation: Anthropic.Beta.BetaMessageParam[] = input.messages.map((m, i) => ({
     role: m.role,
-    content: m.content,
+    content: i === input.messages.length - 1 && input.attachments ? withAttachments(m.content, input.attachments) : m.content,
   }));
+  const isStatement = Boolean(input.attachments?.statement);
   let wroteText = false;
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
   // conversation (system prompt included), so it must not change mid-reply. Tool results carry the updates.
@@ -82,7 +88,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
     const stream = client.beta.messages.stream(
       {
         model: MODELS[route],
-        max_tokens: 8000,
+        max_tokens: isStatement ? 32000 : 8000, // a statement's lines can be long
         output_config: { effort: route === "haiku" ? "low" : "medium" },
         system: [
           { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
@@ -135,6 +141,29 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
   send({ type: "error", message: "That took too many steps. Try asking in a simpler way." });
 }
 
+/** The newest user message with its photos or statement as content blocks. */
+function withAttachments(text: string, a: Attachments): Anthropic.Beta.BetaContentBlockParam[] {
+  const image = (img: { mediaType: "image/jpeg" | "image/png" | "image/webp"; data: string }) => ({
+    type: "image" as const,
+    source: { type: "base64" as const, media_type: img.mediaType, data: img.data },
+  });
+  const blocks: Anthropic.Beta.BetaContentBlockParam[] = (a.images ?? []).map(image);
+  if (a.statement) {
+    const st = a.statement;
+    blocks.push({
+      type: "text",
+      text:
+        `Statement file "${st.fileName}" (${st.pageCount} pages).` +
+        (st.text.trim()
+          ? ` Text read from the PDF on the phone (columns may be spaced out):\n<statement>\n${st.text}\n</statement>`
+          : " The text could not be read; pictures of the pages follow."),
+    });
+    blocks.push(...(st.pageImages ?? []).map(image));
+  }
+  blocks.push({ type: "text", text });
+  return blocks;
+}
+
 async function commit(session: Session, store: FinanceStore, send: (e: ChatEvent) => void) {
   if (session.ops.length === 0) {
     send({ type: "done" });
@@ -142,7 +171,7 @@ async function commit(session: Session, store: FinanceStore, send: (e: ChatEvent
   }
   try {
     await store.commit(session.ops);
-    send({ type: "saved", receipts: session.receipts, notes: describeOtherWrites(session.ops) });
+    send({ type: "saved", receipts: session.receipts, notes: [...describeImports(session), ...describeOtherWrites(session.ops)] });
   } catch (err) {
     console.error("sheet write failed", err);
     send({
@@ -153,8 +182,19 @@ async function commit(session: Session, store: FinanceStore, send: (e: ChatEvent
   send({ type: "done" });
 }
 
+function describeImports(session: Session): string[] {
+  return session.imports.map((s) => {
+    const parts = [`${s.added} added`];
+    if (s.linked) parts.push(`${s.linked} matched your notes`);
+    if (s.skipped) parts.push(`${s.skipped} already in sheet`);
+    if (s.review.length) parts.push(`${s.review.length} to review`);
+    return `Statement ${s.account} ${s.months.join(", ")}: ${parts.join(", ")}`;
+  });
+}
+
 function describeOtherWrites(ops: WriteOp[]): string[] {
-  return ops.flatMap((o) => {
+  const settled = ops.filter((o) => o.kind === "update-review" || (o.kind === "add-review" && o.item.status === "resolved")).length;
+  return [...(settled ? [`${settled} review item${settled > 1 ? "s" : ""} settled`] : []), ...ops.flatMap((o) => {
     if (o.kind === "add-rule" || o.kind === "update-rule")
       return [`Rule: “${o.rule.pattern}” → ${o.rule.category}`];
     if (o.kind === "add-memory" || o.kind === "update-memory")
@@ -164,7 +204,7 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
           : `Remembered: ${o.entry.key}`,
       ];
     return [];
-  });
+  })];
 }
 
 export function friendlyError(err: unknown): string {
