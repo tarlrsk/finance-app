@@ -37,8 +37,8 @@ In https://platform.claude.com (Claude Console; separate from a claude.ai subscr
 - [ ] `npm run check` shows everything green
 
 ## 5. GitHub (public repo)
-- [ ] Repo created and pushed (Claude can do this with `gh` when you say so)
-- [ ] Public is fine: secrets live only in `.env.local` and Vercel. Never put emails, keys or sheet IDs in code or docs.
+- [x] Repo created and pushed: github.com/tarlrsk/finance-app (public)
+- [x] Public is fine: secrets live only in `.env.local` and Vercel. Never put emails, keys or sheet IDs in code or docs.
 
 ## 6. Vercel (deploy + phone install)
 - [ ] https://vercel.com → **Add New → Project → Import** the GitHub repo (framework: Next.js, defaults are fine)
