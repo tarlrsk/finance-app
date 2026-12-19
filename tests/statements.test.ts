@@ -40,6 +40,7 @@ const line = (over: Partial<StatementLine>): StatementLine => ({
 });
 
 const CATS = new Categories([]);
+const acct = (name: string) => ({ name, type: "other" as const, last4: "", statementDay: 0, note: "" });
 const data = (over: Partial<Snapshot> = {}): Snapshot => ({ ...emptySnapshot(), ...over });
 
 describe("statement duplicate checks (planImport)", () => {
@@ -278,7 +279,9 @@ describe("photos", () => {
   const add = { date: "2026-12-18", amount: 250, type: "expense", category: "Food", merchant: "Somchai Coffee", note: "", account: "KBank", allow_duplicate: null };
 
   it("asks before saving a photo of a payment that is already noted", () => {
-    const s = new Session(data({ transactions: [tx({ date: "2026-12-18", amount: 250, account: "Cash" })] }));
+    const s = new Session(
+      data({ transactions: [tx({ date: "2026-12-18", amount: 250, account: "Cash" })], accounts: [acct("KBank"), acct("Cash")] }),
+    );
     s.source = "slip";
     expect(runTool(s, "add_transaction", add, "2026-12-19").isError).toBe(true);
     expect(runTool(s, "add_transaction", { ...add, allow_duplicate: true }, "2026-12-19").isError).toBe(false);

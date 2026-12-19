@@ -68,6 +68,51 @@ describe("answering the app's question", () => {
   });
 });
 
+describe("accounts", () => {
+  const accounts = [
+    { name: "Cash", type: "cash" as const, last4: "", statementDay: 0, note: "" },
+    { name: "KBank", type: "bank" as const, last4: "1234", statementDay: 0, note: "" },
+    { name: "KTC card", type: "card" as const, last4: "1111", statementDay: 21, note: "" },
+  ];
+
+  it("uses the exact account name for a nickname", async () => {
+    const { tx, store } = await chat("ข้าวมันไก่ 60 จ่ายกสิกร", { ...withDefault(), accounts });
+    expect(tx).toHaveLength(1);
+    expect(tx[0]).toMatchObject({ amount: 60, account: "KBank" });
+    expect(store.data.accounts).toHaveLength(3); // no new "Kasikorn" account
+  });
+
+  it("adds a new account the user names", async () => {
+    const { tx, store } = await chat("เปิดบัญชี SCB ใหม่ เลขท้าย 5678 ไว้รับเงินเดือน", { ...withDefault(), accounts });
+    expect(tx).toHaveLength(0);
+    expect(store.data.accounts.find((a) => a.last4 === "5678")).toMatchObject({ type: "bank" });
+  });
+});
+
+describe("settings by chat", () => {
+  it("saves the user's own instructions and follows them", async () => {
+    const first = await chat("จากนี้ไปตอบเป็นภาษาอังกฤษเสมอนะ");
+    const saved_ = first.store.data.memory.find((m) => m.key === "instructions");
+    expect(saved_?.value).toMatch(/english/i);
+    const { reply } = await chat("ข้าวมันไก่ 60", { ...withDefault(), memory: [...withDefault().memory!, saved_!] });
+    expect(reply.replaceAll("ข้าวมันไก่", "")).not.toMatch(/[\u0E00-\u0E3E\u0E40-\u0E7F]/); // English, apart from the item name (฿ is allowed)
+    expect(reply).toMatch(/[a-z]{3,}/i);
+  });
+
+  it("with auto-save rules off, records but asks before saving a rule", async () => {
+    const off = { key: "auto_rules", value: "off", updatedAt: "" };
+    const { tx, store, reply } = await chat("กาแฟ 45", { ...withDefault(), memory: [...withDefault().memory!, off] });
+    expect(tx).toHaveLength(1);
+    expect(store.data.rules).toHaveLength(0);
+    expect(reply).toMatch(/\?/);
+  });
+
+  it("turns auto-save rules off when asked", async () => {
+    const { store } = await chat("ไม่ต้องสร้างกฎเองนะ ถามก่อนทุกครั้ง");
+    expect(store.data.memory.find((m) => m.key === "auto_rules")?.value).toBe("off");
+  });
+});
+
 describe("the user's own categories", () => {
   it("uses a category the user added and nothing outside their list", async () => {
     const categories = [

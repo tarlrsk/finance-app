@@ -55,6 +55,14 @@ export class MemoryStore implements FinanceStore {
         case "add-import":
           this.data.imports.push(op.record);
           break;
+        case "add-account":
+          this.data.accounts.push(op.account);
+          break;
+        case "update-account":
+          this.data.accounts = this.data.accounts.map((a) =>
+            a.name.toLowerCase() === op.account.name.toLowerCase() ? op.account : a,
+          );
+          break;
       }
     }
   }

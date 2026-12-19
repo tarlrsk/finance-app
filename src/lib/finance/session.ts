@@ -20,6 +20,8 @@ import {
 } from "@/lib/finance/model";
 import { Categories } from "@/lib/finance/categories";
 import { normalizeLabel } from "@/lib/finance/notes";
+import { Accounts, guessType, type AccountRow } from "@/lib/finance/accounts";
+import { duplicateModeOf, type DuplicateMode } from "@/lib/finance/settings";
 import {
   monthsOf,
   planImport,
@@ -31,9 +33,7 @@ import {
 /** Photos: a saved payment with the same amount within this many days may be the same one. */
 const PHOTO_MATCH_DAYS = 2;
 
-/** Who decides uncertain statement matches: the AI ("auto", default) or the user ("ask"). */
-export const DUPLICATE_MODE_KEY = "duplicate_mode";
-export type DuplicateMode = "auto" | "ask";
+export { DUPLICATE_MODE_KEY } from "@/lib/finance/settings";
 
 type Candidate = { id: string; date: string; amount: number; label: string; account: string };
 
@@ -102,7 +102,7 @@ export class Session {
   private pending: PendingMatch[] = [];
 
   get duplicateMode(): DuplicateMode {
-    return memoryValue(this.data, DUPLICATE_MODE_KEY)?.trim().toLowerCase() === "ask" ? "ask" : "auto";
+    return duplicateModeOf(this.data);
   }
 
   constructor(
@@ -110,6 +110,51 @@ export class Session {
     private now: () => string = () => nowBangkok(),
   ) {
     this.categories = new Categories(data.categories);
+    // An existing sheet gets its Accounts tab filled with the accounts it already uses.
+    if (!data.accounts.length) {
+      const used = [this.defaultAccount ?? "", ...data.transactions.filter((t) => t.status === "active").map((t) => t.account)];
+      for (const name of used) if (name.trim() && !this.accounts.find(name)) this.addAccount({ name, type: guessType(name), last4: "", statementDay: 0, note: "" });
+    }
+  }
+
+  get accounts(): Accounts {
+    return new Accounts(this.data.accounts);
+  }
+
+  /**
+   * The exact account name for what the AI wrote, or an error listing the accounts. A brand-new user
+   * (no accounts yet) can use any name: it is added to the Accounts tab.
+   */
+  resolveAccount(name: string, opts: { check?: boolean } = {}): { name: string } | { error: string } {
+    const found = this.accounts.find(name);
+    if (found) return { name: found.name };
+    if (!this.data.accounts.length && name.trim()) {
+      if (opts.check) return { name: name.trim() }; // only checking: nothing is added yet
+      const added = this.addAccount({ name, type: guessType(name), last4: "", statementDay: 0, note: "" });
+      return { name: added.name };
+    }
+    return {
+      error: `Unknown account '${name}'. The user's accounts: ${this.accounts.names.join(", ")}. Use one of these exactly. If the user means a new account, call save_account first (ask them if unsure).`,
+    };
+  }
+
+  /** Adds an account, or updates the one with the same name. */
+  saveAccount(input: Omit<AccountRow, "row">): { account: AccountRow; created: boolean } {
+    const existing = this.data.accounts.find((a) => a.name.trim().toLowerCase() === input.name.trim().toLowerCase());
+    if (!existing) return { account: this.addAccount(input), created: true };
+    const account: AccountRow = { ...input, name: existing.name, note: input.note.trim(), row: existing.row };
+    Object.assign(existing, account);
+    const queued = this.ops.findIndex((o) => o.kind === "add-account" && o.account.name === existing.name);
+    if (queued !== -1) this.ops[queued] = { kind: "add-account", account };
+    else this.ops.push({ kind: "update-account", account });
+    return { account, created: false };
+  }
+
+  private addAccount(input: Omit<AccountRow, "row">): AccountRow {
+    const account: AccountRow = { ...input, name: input.name.trim().replace(/\s+/g, " "), note: input.note.trim() };
+    this.data.accounts.push(account);
+    this.ops.push({ kind: "add-account", account });
+    return account;
   }
 
   readonly categories: Categories;

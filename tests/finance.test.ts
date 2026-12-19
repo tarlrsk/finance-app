@@ -166,7 +166,7 @@ describe("session and tools", () => {
   it("updating an existing row queues an update and keeps its sheet row", () => {
     const s = new Session({ ...empty(), transactions: [tx({ id: "t_old", row: 7 })] });
     runTool(s, "update_transaction", { id: "t_old", date: null, amount: 80, type: null, category: null, merchant: null, note: null, account: null, status: null }, TODAY);
-    expect(s.ops[0]).toMatchObject({ kind: "update-transaction", tx: { id: "t_old", amount: 80, row: 7 } });
+    expect(s.ops.find((o) => o.kind === "update-transaction")).toMatchObject({ tx: { id: "t_old", amount: 80, row: 7 } });
   });
 
   it("saving a rule twice updates it instead of adding a duplicate", () => {
@@ -211,6 +211,20 @@ describe("sheet checks", () => {
 });
 
 describe("tool definitions", () => {
+  it("keep the strict tools few: the API rejects a too-large grammar (7 strict tools did)", async () => {
+    // Adding a strict tool? Run npm run ai-check: the grammar limit is not published, only found by trying.
+    const { TOOLS } = await import("@/lib/finance/tools");
+    expect(TOOLS.filter((t) => t.strict).map((t) => t.name)).toEqual([
+      "add_transaction",
+      "update_transaction",
+      "import_statement",
+      "resolve_review",
+      "read_month_totals",
+      "save_rule",
+    ]);
+    expect(JSON.parse(JSON.stringify(TOOLS.find((t) => t.name === "save_account")))).not.toHaveProperty("strict");
+  });
+
   it("stay within the API's limit of 16 nullable fields across strict tools", async () => {
     const { TOOLS } = await import("@/lib/finance/tools");
     const count = (schema: unknown): number => {

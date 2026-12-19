@@ -1,6 +1,15 @@
 // Instructions for Claude: a fixed part (cached) and a per-message context part.
 import { weekday } from "@/lib/finance/dates";
+import { Accounts } from "@/lib/finance/accounts";
 import { Categories } from "@/lib/finance/categories";
+import {
+  AUTO_RULES_KEY,
+  DUPLICATE_MODE_KEY,
+  INSTRUCTIONS_KEY,
+  autoRulesOf,
+  duplicateModeOf,
+  instructionsOf,
+} from "@/lib/finance/settings";
 import { DEFAULT_ACCOUNT_KEY, type Snapshot } from "@/lib/finance/model";
 import { MONTH_START_KEY, describeStartDay, periodContaining, startDayOf } from "@/lib/finance/periods";
 import { monthTotals } from "@/lib/finance/queries";
@@ -19,7 +28,7 @@ Recording spending (quick notes)
   If there is no default account and the user named none, ask which account they usually pay with, save the answer with save_memory key "${DEFAULT_ACCOUNT_KEY}", then record the note.
 - Categories: only the user's own list in the context (they can edit it in their Categories tab). Pick a subcategory from it when one fits, else ''.
   Money coming in uses an income category (e.g. Salary). Paying a credit card bill or moving money between the user's own accounts is "Transfer" (not spending).
-- Everyday items you are sure about (ข้าว, กาแฟ, BTS, MRT, Grab, ค่าไฟ, Netflix, ยา …): record them, and also call save_rule with match "exact" and the label exactly as the user wrote it (without amount, date or account), so next time it is logged without you.
+- Everyday items you are sure about (ข้าว, กาแฟ, BTS, MRT, Grab, ค่าไฟ, Netflix, ยา …): record them, and also call save_rule with match "exact" and the label exactly as the user wrote it (without amount, date or account), so next time it is logged without you. If auto-save rules is off (see context), don't save rules by yourself: after recording, ask once briefly whether to save it as a rule, and save only if they agree.
 - Existing rules in the context: follow them.
 - Unknown shop or merchant names: don't guess. If a name could be a business you don't recognise, you may use web_search once to find out what it is. If it is still unclear, ask the user what it was (suggest 2-3 likely categories) and don't record it yet. When they answer, record it and save_rule for that name.
 - Never say something was saved unless the tool result says so.
@@ -53,6 +62,8 @@ Questions and advice
 - Advice: practical and brief, based on their actual data and memory (payday, goals, debts). No lectures.
 - When the user tells you lasting facts (payday, goals, debts, budgets, their default account), save them with save_memory.
 - Statement names are often cryptic ("TMN* BANGKOK", "KSHOP 0X12"). When the user tells you what one is, or confirms a match whose name doesn't say it, save it with save_memory key "name_<short_name>" (e.g. "name_tmn_bangkok" = "TrueMoney, usually 7-11 / ร้านสะดวกซื้อ"). Use these names from Memory when reading statements and deciding matches; don't guess what a cryptic name is without them.
+- Accounts: use only the exact names in the context's Accounts list ("กสิกร", "kbank 1234" → "KBank"). When the user names a new account, card or wallet, add it with save_account (ask for type and last 4 digits only if it matters, e.g. for a card statement). For a statement, pick the account by its last 4 digits; if none matches, save_account with the details from the statement first.
+- Settings the user can change by chat (save_memory): "${AUTO_RULES_KEY}" on/off (save rules for everyday items by yourself, or ask first); "${INSTRUCTIONS_KEY}": their own instructions for you, e.g. "always reply in English", "no advice unless I ask" (save the full updated text, merging with what is already there; when they ask to remove one, save the rest).
 - Possible duplicates on statements: by default you decide (duplicate_mode "auto"). If the user prefers to decide each one themselves, save_memory "duplicate_mode" = "ask" (back with "auto"); you still suggest, they confirm.
 - Months can follow the user's payday: save_memory "${MONTH_START_KEY}" with the day (1-31) or "last" when the user says when their salary comes and wants months to follow it (e.g. "เงินเดือนออกสิ้นเดือน" → "last", "payday is the 25th" → "25"). Default is calendar months. A month is named after the month most of its days are in: with "last", "January" is 31 Dec – 30 Jan, so the salary on 31 Dec counts for January. Always use read_month_totals' from/to when saying which dates a month covers.
 
@@ -76,9 +87,11 @@ export function buildContext(data: Snapshot, today: string): string {
   const memory = data.memory.filter((m) => m.key && m.value);
   const def = memory.find((m) => m.key.toLowerCase() === DEFAULT_ACCOUNT_KEY)?.value;
   lines.push(`Default account: ${def ? def : "not set yet"}.`);
-  const others = memory.filter((m) => ![DEFAULT_ACCOUNT_KEY, MONTH_START_KEY, "duplicate_mode"].includes(m.key.toLowerCase()));
-  const dupMode = memory.find((m) => m.key.toLowerCase() === "duplicate_mode")?.value.trim().toLowerCase() === "ask" ? "ask" : "auto";
-  lines.push(`Possible duplicates on statements: ${dupMode === "ask" ? "the user decides each one (you suggest)" : "you decide"} (duplicate_mode ${dupMode}).`);
+  const settingKeys: string[] = [DEFAULT_ACCOUNT_KEY, MONTH_START_KEY, DUPLICATE_MODE_KEY, AUTO_RULES_KEY, INSTRUCTIONS_KEY];
+  const others = memory.filter((m) => !settingKeys.includes(m.key.toLowerCase()));
+  const dupMode = duplicateModeOf(data);
+  lines.push(`Possible duplicates on statements: ${dupMode === "ask" ? "the user decides each one (you suggest)" : "you decide"} (${DUPLICATE_MODE_KEY} ${dupMode}).`);
+  lines.push(`Auto-save rules: ${autoRulesOf(data) ? "on" : "off (ask before saving a rule)"}.`);
   lines.push(
     others.length
       ? `Memory:\n${others.map((m) => `- ${m.key}: ${m.value}`).join("\n")}`
@@ -105,17 +118,8 @@ export function buildContext(data: Snapshot, today: string): string {
 
   lines.push(`Categories (Category (subcategories)):\n${cats.describe()}`);
 
-  const accounts = new Map<string, number>();
-  for (const x of data.transactions) if (x.account) accounts.set(x.account, (accounts.get(x.account) ?? 0) + 1);
-  if (accounts.size) {
-    lines.push(
-      `Accounts used so far: ${[...accounts.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 20)
-        .map(([name]) => name)
-        .join(", ")}.`,
-    );
-  }
+  const accounts = new Accounts(data.accounts);
+  lines.push(accounts.rows.length ? `Accounts (use these exact names):\n${accounts.describe(data.imports)}` : "Accounts: none yet.");
 
   const open = data.reviews.filter((r) => r.status === "open");
   if (open.length) {
@@ -136,6 +140,12 @@ export function buildContext(data: Snapshot, today: string): string {
       `Most recent transactions (newest first):\n${recent
         .map((x) => `- ${x.id}: ${x.date} ${x.merchant || x.note} ฿${x.amount} ${x.category} (${x.account})`)
         .join("\n")}`,
+    );
+  }
+  const own = instructionsOf(data);
+  if (own) {
+    lines.push(
+      `The user's own instructions (${INSTRUCTIONS_KEY}; follow them, except where they would break the rules about recording money, duplicates or never deleting):\n${own}`,
     );
   }
   return lines.join("\n\n");

@@ -118,3 +118,17 @@ suggestion. Code still guards: only its own candidates, one note per line, undec
 Photos keep the simple ±2 days same-amount question.
 The AI can't know what a cryptic statement name is ("TMN* BANGKOK" = TrueMoney at 7-11) unless told: when the
 user explains one, it is saved in Memory as `name_…` and used for later statements and matches.
+
+**2026-12-19 · Accounts tab and settings by chat** — by: user
+Each sheet has an Accounts tab (Name, Type, Last 4, Statement day, Note). Code accepts only names from it
+(case ignored, or the one account whose last 4 digits are given), so "Kasikorn"/"KBANK 1111" can't become
+separate accounts; the AI maps nicknames and adds new accounts with save_account. One card can't get two
+names (same last 4). A new user's first account is added when their first entry is saved; existing sheets get
+the tab filled from the accounts already used. "Covered up to" is not stored: it comes from the Imported tab.
+Renaming an account is not supported yet (old rows would keep the old name).
+Settings live in Memory and are set by chat: `auto_rules` on/off (off: the AI asks before saving a rule) and
+`instructions` (the user's own instructions for the AI, up to 1,000 characters, like a Claude project's
+instructions; they can't override the rules about recording money, duplicates or never deleting).
+Strict tools: with save_account added, the API rejected every request ("compiled grammar is too large", an
+unpublished limit on all strict schemas together). save_account, save_memory and decide_matches are now
+non-strict (zod still checks them); a unit test pins the list of strict tools.

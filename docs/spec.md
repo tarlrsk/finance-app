@@ -98,7 +98,10 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Possible duplicates: code finds candidates (±7 days, close amount, any account), the AI judges them,
       each match is shown; per-user `duplicate_mode` "ask" makes the user decide with the AI's suggestion
 - [x] `npm run ai-check` passes with AI-decided matches (29 checks)
-- [ ] Accounts tab (type, last 4, statement cycle, covered up to), exact account names
+- [x] Accounts tab (name, type, last 4, statement day); every note, slip and statement uses an exact name from it;
+      existing sheets get it filled from accounts already used; the AI sees how far statements are imported
+- [x] Settings by chat: auto-save rules on/off; the user's own instructions for the AI
+- [x] `npm run ai-check` passes with accounts and settings (34 checks)
 - [ ] Shared money: paybacks, who owes what (decision pending)
 - [ ] Import from my old sheet (later)
 

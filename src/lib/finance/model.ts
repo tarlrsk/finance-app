@@ -1,6 +1,7 @@
 // The money data the app works with, independent of where it is stored (Google Sheet, or memory in tests).
 
 // Categories are per user (Categories tab): see categories.ts.
+import type { AccountRow } from "@/lib/finance/accounts";
 import type { CategoryRow } from "@/lib/finance/categories";
 
 export type TxType = "expense" | "income";
@@ -77,6 +78,7 @@ export type Snapshot = {
   reviews: ReviewItem[];
   imports: ImportRecord[];
   categories: CategoryRow[]; // empty = the default list
+  accounts: AccountRow[];
 };
 
 export const emptySnapshot = (): Snapshot => ({
@@ -86,6 +88,7 @@ export const emptySnapshot = (): Snapshot => ({
   reviews: [],
   imports: [],
   categories: [],
+  accounts: [],
 });
 
 /** A change to write back after the reply. Rows are only ever added or updated, never deleted. */
@@ -98,7 +101,9 @@ export type WriteOp =
   | { kind: "update-memory"; entry: MemoryEntry }
   | { kind: "add-review"; item: ReviewItem }
   | { kind: "update-review"; item: ReviewItem }
-  | { kind: "add-import"; record: ImportRecord };
+  | { kind: "add-import"; record: ImportRecord }
+  | { kind: "add-account"; account: AccountRow }
+  | { kind: "update-account"; account: AccountRow };
 
 /** What the chat shows under a reply after a transaction was saved or changed. */
 export type Receipt = {

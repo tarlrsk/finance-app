@@ -286,6 +286,7 @@ const STATUS_TEXT: Record<string, string> = {
   import_statement: "Checking for duplicates and saving…",
   resolve_review: "Saving your answer…",
   decide_matches: "Comparing with your notes…",
+  save_account: "Saving the account…",
 };
 
 function Message({

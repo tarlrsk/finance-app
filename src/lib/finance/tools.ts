@@ -2,11 +2,13 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { addDays, isIsoDate } from "@/lib/finance/dates";
+import { ACCOUNT_TYPES } from "@/lib/finance/accounts";
 import { Categories } from "@/lib/finance/categories";
 import { DEFAULT_ACCOUNT_KEY } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
-import { DUPLICATE_MODE_KEY, type Session } from "@/lib/finance/session";
+import type { Session } from "@/lib/finance/session";
+import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, MAX_INSTRUCTIONS } from "@/lib/finance/settings";
 
 type Tool = Anthropic.Beta.BetaTool;
 
@@ -41,6 +43,15 @@ function looseTool(name: string, description: string, properties: Record<string,
     eager_input_streaming: true,
     input_schema: { type: "object", properties, additionalProperties: false },
   };
+}
+
+/**
+ * A tool without strict mode, all fields required. The API also caps the size of the grammar it compiles
+ * from all strict tools together ("compiled grammar is too large"), so simple, rarely used tools are not
+ * strict. Their inputs are still checked by the zod schemas below, and a mistake goes back to the AI.
+ */
+function plainTool(name: string, description: string, properties: Record<string, object>): Tool {
+  return { ...tool(name, description, properties), strict: undefined };
 }
 
 /** The tools for one user: categories come from their Categories tab. */
@@ -88,7 +99,7 @@ export function buildTools(categories: Categories): Tool[] {
     {
       account: {
         ...str,
-        description: "Use the exact name of an account from 'Accounts used so far' if this statement is for it; otherwise a short new name like 'KBank 1234' or 'KTC card'.",
+        description: "The exact name from the user's Accounts (match the last 4 digits on the statement). If it is a new account, call save_account first (with type, last 4 and statement day from the statement).",
       },
       lines: {
         type: "array",
@@ -112,7 +123,7 @@ export function buildTools(categories: Categories): Tool[] {
       },
     },
   ),
-  tool(
+  plainTool(
     "decide_matches",
     "After import_statement: decide every possible match in its 'toDecide' list, in one call. For each, is the statement line the same payment as one of its candidate notes? Judge by merchant names and descriptions (use the statement names the user taught you, saved in Memory as name_…), dates (cards often post 1-5 days later) and amounts (tips, fees, typos, exchange rates). 'unsure' when in doubt: the user is asked.",
     {
@@ -176,12 +187,23 @@ export function buildTools(categories: Categories): Tool[] {
       type: typeEnum,
     },
   ),
-  tool(
+  plainTool(
     "save_memory",
-    `Remember a fact about the user's finances in their Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), goals, debts, budgets, what a statement name means ('name_…'). Overwrites the same key.`,
+    `Remember a fact or setting in the user's Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), '${DUPLICATE_MODE_KEY}' (auto/ask), '${AUTO_RULES_KEY}' (on/off), '${INSTRUCTIONS_KEY}' (the user's own instructions for you, the full text), goals, debts, budgets, what a statement name means ('name_…'). Overwrites the same key.`,
     {
       key: { ...str, description: `Short snake_case key, e.g. '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}', 'goal_trip_japan'.` },
       value: str,
+    },
+  ),
+  plainTool(
+    "save_account",
+    "Add one of the user's accounts to their Accounts tab, or update it (same name). Use when the user names a new bank account, card or wallet, or a statement is for an account not in the list. Ask the user for a short name if unsure (e.g. 'KBank', 'KTC card').",
+    {
+      name: { ...str, description: "Short, exact name the user will recognise, e.g. 'KBank', 'KTC card', 'TrueMoney', 'Cash'." },
+      type: { type: "string", enum: [...ACCOUNT_TYPES] },
+      last4: { ...str, description: "Last 4 digits of the account or card number, or ''." },
+      statement_day: { type: "integer", description: "Day of the month the statement closes (cards), or 0 if unknown." },
+      note: { ...str, description: "Anything useful, e.g. 'salary account', 'shared with partner', or ''." },
     },
   ),
 ];
@@ -291,7 +313,14 @@ const schemas = {
   }),
   save_memory: z.object({
     key: z.string().trim().min(1).max(60),
-    value: z.string().max(500),
+    value: z.string().max(MAX_INSTRUCTIONS),
+  }),
+  save_account: z.object({
+    name: z.string().trim().min(1).max(40),
+    type: z.enum(ACCOUNT_TYPES),
+    last4: z.string().trim().regex(/^(\d{4})?$/, "last4 must be 4 digits or ''"),
+    statement_day: z.number().int().min(0).max(31),
+    note: z.string().max(200),
   }),
 } as const;
 
@@ -341,12 +370,14 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     case "add_transaction": {
       const i = input as z.infer<typeof schemas.add_transaction>;
       if (i.date > latest) return fail(`Date ${i.date} is in the future; today is ${today}.`);
-      const account = i.account.trim() || session.defaultAccount || "";
-      if (!account) {
+      const named = i.account.trim() || session.defaultAccount || "";
+      if (!named) {
         return fail(
           `No account given and no default set. Ask the user which account they usually pay with, save it with save_memory key '${DEFAULT_ACCOUNT_KEY}', then add the transaction.`,
         );
       }
+      const checked = session.resolveAccount(named, { check: true });
+      if ("error" in checked) return fail(checked.error);
       const cat = checkCategory(session, i.type, i.category, i.subcategory);
       if (isFail(cat)) return cat;
       // A photo of a payment that is already in the sheet (as a note or an earlier photo): ask first.
@@ -361,6 +392,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
           );
         }
       }
+      const acc = session.resolveAccount(named); // adds it for a brand-new user
+      if ("error" in acc) return fail(acc.error);
       const tx = session.addTransaction({
         date: i.date,
         amount: i.amount,
@@ -368,7 +401,7 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         ...cat,
         merchant: i.merchant,
         note: i.note,
-        account,
+        account: acc.name,
       });
       return ok({ saved: true, id: tx.id, date: tx.date, amount: tx.amount, category: tx.category, account: tx.account });
     }
@@ -389,7 +422,9 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         subcategory: l.subcategory ?? "",
         question: l.category && !session.categories.find(l.category) && !l.question ? "What was this?" : l.question,
       }));
-      const summary = session.importStatement(i.account, lines, file);
+      const acc = session.resolveAccount(i.account);
+      if ("error" in acc) return fail(acc.error);
+      const summary = session.importStatement(acc.name, lines, file);
       return ok({
         imported: true,
         ...summary,
@@ -465,6 +500,12 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         if (isFail(checked)) return checked;
         cat = checked;
       }
+      let account: string | null = null;
+      if (i.account !== null) {
+        const acc = session.resolveAccount(i.account);
+        if ("error" in acc) return fail(acc.error);
+        account = acc.name;
+      }
       const patch = Object.fromEntries(
         Object.entries({
           date: i.date,
@@ -474,7 +515,7 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
           subcategory: cat.subcategory ?? null,
           merchant: i.merchant,
           note: i.note,
-          account: i.account,
+          account,
           status: i.status,
         }).filter(([, v]) => v !== null),
       );
@@ -529,8 +570,32 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (i.key.trim().toLowerCase() === MONTH_START_KEY && !/^(last|[1-9]|[12]\d|3[01])$/.test(i.value.trim())) {
         return fail(`${MONTH_START_KEY} must be a day 1-31 or "last" (paid on the last day of the month).`);
       }
-      session.saveMemory(i.key, i.value);
-      return ok({ saved: true });
+      const key = i.key.trim().toLowerCase();
+      let value = i.value;
+      if (key === AUTO_RULES_KEY && !["on", "off"].includes(value.trim().toLowerCase())) {
+        return fail(`${AUTO_RULES_KEY} must be "on" (save rules for everyday items by yourself) or "off" (ask the user first).`);
+      }
+      if (key === DEFAULT_ACCOUNT_KEY) {
+        const acc = session.resolveAccount(value);
+        if ("error" in acc) return fail(acc.error);
+        value = acc.name;
+      }
+      session.saveMemory(i.key, value);
+      return ok({ saved: true, ...(key === INSTRUCTIONS_KEY ? { note: "Follow these from the next message on." } : {}) });
+    }
+    case "save_account": {
+      const i = input as z.infer<typeof schemas.save_account>;
+      // Another name for an account already listed (same last 4) would split it in two.
+      const same = i.last4 ? session.data.accounts.find((a) => a.last4 === i.last4 && a.name.toLowerCase() !== i.name.trim().toLowerCase()) : undefined;
+      if (same) return fail(`'${same.name}' already has last 4 ${i.last4}. Use that name (update it with save_account name '${same.name}' if needed).`);
+      const { account, created } = session.saveAccount({
+        name: i.name,
+        type: i.type,
+        last4: i.last4,
+        statementDay: i.statement_day,
+        note: i.note,
+      });
+      return ok({ saved: true, created, name: account.name });
     }
   }
 }

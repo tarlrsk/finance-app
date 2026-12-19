@@ -29,6 +29,7 @@ export const TABS = {
   ],
   Rules: ["Pattern", "Match", "Category", "Merchant", "Type", "Created at", "Note", "Subcategory"],
   Categories: ["Category", "Subcategory", "Kind", "Note"], // kind: expense | income | transfer
+  Accounts: ["Name", "Type", "Last 4", "Statement day", "Note"], // type: bank | card | wallet | cash | other
   "To review": [
     "ID",
     "Date",

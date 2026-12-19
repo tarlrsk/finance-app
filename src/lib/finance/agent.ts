@@ -8,6 +8,7 @@ import { findExactRule, parseQuickNote, routeMessage, type Route } from "@/lib/f
 import { SYSTEM_PROMPT, buildContext } from "@/lib/finance/prompt";
 import { Session } from "@/lib/finance/session";
 import type { FinanceStore } from "@/lib/finance/store";
+import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY } from "@/lib/finance/settings";
 import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
 
 export const MODELS: Record<Route, string> = {
@@ -209,12 +210,16 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
   return [...(settled ? [`${settled} review item${settled > 1 ? "s" : ""} settled`] : []), ...ops.flatMap((o) => {
     if (o.kind === "add-rule" || o.kind === "update-rule")
       return [`Rule: “${o.rule.pattern}” → ${o.rule.category}`];
-    if (o.kind === "add-memory" || o.kind === "update-memory")
-      return [
-        o.entry.key === DEFAULT_ACCOUNT_KEY
-          ? `Default account: ${o.entry.value}`
-          : `Remembered: ${o.entry.key}`,
-      ];
+    if (o.kind === "add-memory" || o.kind === "update-memory") {
+      const key = o.entry.key.toLowerCase();
+      if (key === DEFAULT_ACCOUNT_KEY) return [`Default account: ${o.entry.value}`];
+      if (key === INSTRUCTIONS_KEY) return ["Your instructions updated"];
+      if (key === AUTO_RULES_KEY) return [`Auto-save rules: ${o.entry.value}`];
+      if (key === DUPLICATE_MODE_KEY) return [`Duplicates: ${o.entry.value === "ask" ? "you decide" : "AI decides"}`];
+      return [`Remembered: ${o.entry.key}`];
+    }
+    if (o.kind === "add-account") return [`Account added: ${o.account.name}`];
+    if (o.kind === "update-account") return [`Account updated: ${o.account.name}`];
     return [];
   })];
 }

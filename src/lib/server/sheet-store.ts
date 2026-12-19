@@ -1,5 +1,6 @@
 import "server-only";
 import { fromSheetDateTime, fromSheetSerial, isIsoDate } from "@/lib/finance/dates";
+import { ACCOUNT_TYPES, type AccountRow, type AccountType } from "@/lib/finance/accounts";
 import type { CategoryKind, CategoryRow } from "@/lib/finance/categories";
 import type { ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
 import type { FinanceStore } from "@/lib/finance/store";
@@ -15,6 +16,7 @@ const LAST = {
   "To review": columnLetter(TABS["To review"].length),
   Imported: columnLetter(TABS.Imported.length),
   Categories: columnLetter(TABS.Categories.length),
+  Accounts: columnLetter(TABS.Accounts.length),
 };
 
 type WritableTab = keyof typeof LAST;
@@ -34,6 +36,7 @@ export class SheetStore implements FinanceStore {
       `'To review'!A2:${LAST["To review"]}`,
       `'Imported'!A2:${LAST.Imported}`,
       `'Categories'!A2:${LAST.Categories}`,
+      `'Accounts'!A2:${LAST.Accounts}`,
     ];
     const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
     for (const r of ranges) params.append("ranges", r);
@@ -41,7 +44,7 @@ export class SheetStore implements FinanceStore {
       this.accessToken,
       `${SHEETS}/${this.spreadsheetId}/values:batchGet?${params}`,
     );
-    const [tx, rules, memory, reviews, imports, categories] = res.valueRanges.map((v) => v.values ?? []);
+    const [tx, rules, memory, reviews, imports, categories, accounts] = res.valueRanges.map((v) => v.values ?? []);
     return {
       transactions: rowsOf(tx).map(([cells, row]) => toTransaction(cells, row)).filter((t) => t.id),
       rules: rowsOf(rules).map(([cells, row]) => toRule(cells, row)).filter((r) => r.pattern),
@@ -49,6 +52,7 @@ export class SheetStore implements FinanceStore {
       reviews: rowsOf(reviews).map(([cells, row]) => toReview(cells, row)).filter((r) => r.id),
       imports: rowsOf(imports).map(([cells]) => toImport(cells)).filter((r) => r.account || r.fileHash),
       categories: rowsOf(categories).map(([cells, row]) => toCategory(cells, row)).filter((c) => c.category),
+      accounts: rowsOf(accounts).map(([cells, row]) => toAccount(cells, row)).filter((a) => a.name),
     };
   }
 
@@ -61,6 +65,7 @@ export class SheetStore implements FinanceStore {
       "To review": [],
       Imported: [],
       Categories: [],
+      Accounts: [],
     };
 
     for (const op of ops) {
@@ -98,6 +103,16 @@ export class SheetStore implements FinanceStore {
           break;
         case "add-import":
           adds.Imported.push(importCells(op.record));
+          break;
+        case "add-account":
+          adds.Accounts.push(accountCells(op.account));
+          break;
+        case "update-account":
+          if (!op.account.row) throw new Error(`account ${op.account.name} has no row`);
+          updates.push({
+            range: `'Accounts'!A${op.account.row}:${LAST.Accounts}${op.account.row}`,
+            values: [accountCells(op.account)],
+          });
           break;
       }
     }
@@ -202,6 +217,23 @@ function toCategory(c: Cell[], row: number): CategoryRow {
     note: text(c[3]),
     row,
   };
+}
+
+function toAccount(c: Cell[], row: number): AccountRow {
+  const type = text(c[1]).toLowerCase();
+  const day = Number(c[3]);
+  return {
+    name: text(c[0]),
+    type: (ACCOUNT_TYPES as readonly string[]).includes(type) ? (type as AccountType) : "other",
+    last4: text(c[2]).replace(/\D/g, "").slice(-4),
+    statementDay: Number.isInteger(day) && day >= 1 && day <= 31 ? day : 0,
+    note: text(c[4]),
+    row,
+  };
+}
+
+function accountCells(a: AccountRow): Cell[] {
+  return [asText(a.name), a.type, asText(a.last4), a.statementDay || "", asText(a.note)];
 }
 
 function toMemory(c: Cell[], row: number): MemoryEntry {
