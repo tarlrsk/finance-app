@@ -19,7 +19,7 @@ import {
   type WriteOp,
 } from "@/lib/finance/model";
 import { normalizeLabel } from "@/lib/finance/notes";
-import { MATCH_DAYS, monthsOf, planImport, type StatementLine } from "@/lib/finance/statements";
+import { MATCH_DAYS, monthsOf, planImport, unmatchedNotes, type StatementLine } from "@/lib/finance/statements";
 
 export type StatementFile = { fileName: string; fileHash: string };
 
@@ -30,6 +30,8 @@ export type ImportSummary = {
   linked: number;
   skipped: number;
   review: { id: string; date: string; amount: number; description: string; question: string }[];
+  /** Notes for this account in the statement's dates that no line matched (wrong account? cancelled?). */
+  notOnStatement: { id: string; date: string; amount: number; label: string }[];
   /** Months of this account imported before from another file (line checks still prevent doubles). */
   monthsSeenBefore: string[];
 };
@@ -127,11 +129,26 @@ export class Session {
   /** Imports one statement's lines for one account: adds, links, skips and review items, decided in code. */
   importStatement(account: string, lines: StatementLine[], file: StatementFile): ImportSummary {
     const plan = planImport(this.data, account, lines);
+    const notOnStatement = unmatchedNotes(this.data, account, plan).map((t) => ({
+      id: t.id,
+      date: t.date,
+      amount: t.amount,
+      label: t.merchant || t.note || t.category,
+    }));
     const months = monthsOf(lines);
     const monthsSeenBefore = months.filter((m) =>
       this.data.imports.some((r) => r.month === m && r.account.trim().toLowerCase() === account.trim().toLowerCase()),
     );
-    const summary: ImportSummary = { account, months, added: 0, linked: 0, skipped: 0, review: [], monthsSeenBefore };
+    const summary: ImportSummary = {
+      account,
+      months,
+      added: 0,
+      linked: 0,
+      skipped: 0,
+      review: [],
+      notOnStatement,
+      monthsSeenBefore,
+    };
     const refOf = (l: StatementLine) => l.ref.trim() || file.fileName.slice(0, 80);
 
     for (const p of plan) {

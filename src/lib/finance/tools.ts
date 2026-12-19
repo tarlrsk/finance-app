@@ -3,6 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { addDays, isIsoDate } from "@/lib/finance/dates";
 import { CATEGORIES, DEFAULT_ACCOUNT_KEY } from "@/lib/finance/model";
+import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import type { Session } from "@/lib/finance/session";
 
@@ -106,7 +107,7 @@ export const TOOLS: Tool[] = [
   ),
   tool(
     "resolve_review",
-    "Settle an item from 'To review' (ids r_…) after the user answers. 'add' records it with the category; 'same_as' means it is the same payment as an existing transaction (same_as_id), which gets linked instead of adding a double; 'skip' records nothing (not a real expense, or already counted). Pass null for unused fields.",
+    "Settle an item from 'To review' (ids r_…) after the user answers. 'add' records it with the category; 'same_as' means it is the same payment as an existing transaction (same_as_id), which gets linked and corrected to the statement's amount and account instead of adding a double; 'skip' records nothing (not a real expense, or already counted). Pass null for unused fields.",
     {
       id: str,
       action: { type: "string", enum: ["add", "same_as", "skip"] },
@@ -116,9 +117,11 @@ export const TOOLS: Tool[] = [
       same_as_id: nullable(str),
     },
   ),
-  tool("read_month_totals", "Totals for one month: spent (excluding transfers), income, and spending by category.", {
-    month: { ...str, description: "YYYY-MM" },
-  }),
+  tool(
+    "read_month_totals",
+    "Totals for one month: spent (excluding transfers), income, and spending by category. Follows the user's month start day: the result's from/to give the dates covered.",
+    { month: { ...str, description: "YYYY-MM, the month's name (e.g. this month from the context)" } },
+  ),
   looseTool(
     "search_transactions",
     "Find saved transactions (newest first). Use for questions about older or specific spending. Leave out unused filters.",
@@ -146,9 +149,9 @@ export const TOOLS: Tool[] = [
   ),
   tool(
     "save_memory",
-    `Remember a fact about the user's finances in their Memory tab: '${DEFAULT_ACCOUNT_KEY}', 'payday', goals, debts, budgets. Overwrites the same key.`,
+    `Remember a fact about the user's finances in their Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), goals, debts, budgets. Overwrites the same key.`,
     {
-      key: { ...str, description: `Short snake_case key, e.g. '${DEFAULT_ACCOUNT_KEY}', 'payday', 'goal_trip_japan'.` },
+      key: { ...str, description: `Short snake_case key, e.g. '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}', 'goal_trip_japan'.` },
       value: str,
     },
   ),
@@ -306,7 +309,7 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       return ok({
         imported: true,
         ...summary,
-        note: "Receipts are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly).",
+        note: "Receipts are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly). If notOnStatement has items, list them briefly and ask: wrong account (update_transaction account), cancelled (void), or paid another way (leave as is)?",
       });
     }
     case "resolve_review": {
@@ -338,8 +341,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (i.action === "same_as") {
         const existing = session.data.transactions.find((t) => t.id === i.same_as_id);
         if (!existing) return fail(`No transaction ${i.same_as_id}. Use search_transactions to find it.`);
-        // The statement is right about the account: move the note to it and record the ref.
-        session.updateTransaction(existing.id, { account: item.account, statementRef: item.ref });
+        // The statement is right about the account and amount: correct the note and record the ref.
+        session.updateTransaction(existing.id, { account: item.account, amount: item.amount, statementRef: item.ref });
         session.resolveReview(item.id);
         return ok({ resolved: true, linked: existing.id });
       }
@@ -367,7 +370,7 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "read_month_totals": {
       const i = input as z.infer<typeof schemas.read_month_totals>;
-      return ok(monthTotals(session.data.transactions, i.month));
+      return ok(monthTotals(session.data.transactions, i.month, startDayOf(session.data)));
     }
     case "search_transactions": {
       const i = input as z.infer<typeof schemas.search_transactions>;
@@ -403,6 +406,9 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "save_memory": {
       const i = input as z.infer<typeof schemas.save_memory>;
+      if (i.key.trim().toLowerCase() === MONTH_START_KEY && !/^(last|[1-9]|[12]\d|3[01])$/.test(i.value.trim())) {
+        return fail(`${MONTH_START_KEY} must be a day 1-31 or "last" (paid on the last day of the month).`);
+      }
       session.saveMemory(i.key, i.value);
       return ok({ saved: true });
     }

@@ -1,9 +1,12 @@
 // Totals and search over transactions. Voided rows never count; Transfer is not spending.
 import { normalizeLabel } from "@/lib/finance/notes";
 import type { Transaction } from "@/lib/finance/model";
+import { periodOf, type StartDay } from "@/lib/finance/periods";
 
 export type MonthTotals = {
-  month: string; // YYYY-MM
+  month: string; // YYYY-MM: the period's name (see periods.ts)
+  from: string; // first day of the period
+  to: string; // last day
   spent: number; // expenses, excluding Transfer
   income: number;
   transfers: number;
@@ -13,19 +16,22 @@ export type MonthTotals = {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-export function monthTotals(transactions: Transaction[], month: string): MonthTotals {
-  const rows = transactions.filter((t) => t.status !== "void" && t.date.startsWith(month));
+/** Totals for one month, following the user's month start day (default: calendar month). */
+export function monthTotals(transactions: Transaction[], month: string, startDay: StartDay = 1): MonthTotals {
+  const { from, to } = periodOf(month, startDay);
+  const rows = transactions.filter((t) => t.status !== "void" && t.date >= from && t.date <= to);
   const cats = new Map<string, { amount: number; count: number }>();
   let spent = 0;
   let income = 0;
   let transfers = 0;
   for (const t of rows) {
-    if (t.type === "income") {
-      income += t.amount;
+    if (t.category === "Transfer") {
+      // Moves between own accounts and card payments: neither spending nor income.
+      transfers += t.amount;
       continue;
     }
-    if (t.category === "Transfer") {
-      transfers += t.amount;
+    if (t.type === "income") {
+      income += t.amount;
       continue;
     }
     spent += t.amount;
@@ -36,6 +42,8 @@ export function monthTotals(transactions: Transaction[], month: string): MonthTo
   }
   return {
     month,
+    from,
+    to,
     spent: round(spent),
     income: round(income),
     transfers: round(transfers),

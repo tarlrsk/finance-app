@@ -87,3 +87,16 @@ can't categorize go to the "To review" tab and are asked about together in one l
 - "To review" got three columns (Type, Ref, Source), added to existing sheets automatically.
 - Strict tools allow at most 16 nullable fields in total (API limit), so `search_transactions` (all optional
   filters, read-only) is not strict; zod still checks every input. A unit test guards the limit.
+
+**2026-12-19 · Month-end check against notes** — by: user
+Notes logged during the month are checked against the statement. Added: a note with a close amount (within
+฿20 or 10%, ±2 days) is asked about instead of counted twice ("same" corrects the note to the statement's
+amount and account); notes for the account in the statement's dates that no line matched are listed after
+the import (wrong account / cancelled / paid another way).
+
+**2026-12-19 · Month start day** — by: user
+Months can follow each user's payday: Memory `month_start_day` = 1-31 or `last`, set by chat, default 1
+(calendar months). Chosen over a per-row "Counts in month" column (the user's own sheet has one) because
+it needs no marking per salary. A period is named after the month most of its days are in, so with `last`
+the salary on 31 Dec counts for January. Statement imports still record calendar months (Imported tab).
+Also fixed: money in marked Transfer (card payment received) no longer counts as income.

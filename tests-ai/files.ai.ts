@@ -43,9 +43,17 @@ const statementFile = {
 };
 
 describe("statements", () => {
-  it("imports new lines, matches the note, and asks about the unclear transfer", async () => {
+  it("imports new lines, matches notes, asks about a close amount and mentions a note not on it", async () => {
     const note = saved({ id: "t_711", date: "2026-11-03", amount: 85, note: "7-11", account: "KBank" });
-    const { store, reply } = await chat("Import this statement", { ...withDefault(), transactions: [note] }, statementFile);
+    // Logged as ฿480 but the statement says ฿500: asked about, not counted twice.
+    const close = saved({ id: "t_gift", date: "2026-11-10", amount: 480, note: "ของขวัญ", category: "Shopping", account: "KBank" });
+    // Logged for KBank but not on the statement: reported.
+    const lost = saved({ id: "t_lost", date: "2026-11-15", amount: 120, note: "ร้านหมูกระทะ", account: "KBank" });
+    const { store, reply } = await chat(
+      "Import this statement",
+      { ...withDefault(), transactions: [note, close, lost] },
+      statementFile,
+    );
     const tx = store.data.transactions;
     // The note is matched, not doubled.
     expect(tx.filter((t) => t.amount === 85)).toHaveLength(1);
@@ -54,6 +62,8 @@ describe("statements", () => {
     expect(tx.find((t) => t.amount === 5000)).toMatchObject({ category: "Transfer", account: "KBank" });
     expect(tx.some((t) => t.amount === 12000)).toBe(false); // the opening balance is not a transaction
     expect(store.data.reviews.map((r) => r.amount)).toContain(500);
+    expect(tx.filter((t) => t.amount === 500)).toHaveLength(0); // waits for the answer
+    expect(reply).toMatch(/120|หมูกระทะ/); // the note that isn't on the statement is mentioned
     expect(store.data.imports).toMatchObject([{ account: "KBank", month: "2026-11", fileHash: "c".repeat(64) }]);
     expect(asksSomething(reply), reply).toBe(true);
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { linesFromPieces, textLooksReadable } from "@/lib/client/pdf-text";
 import { emptySnapshot, type Snapshot, type Transaction } from "@/lib/finance/model";
 import { Session } from "@/lib/finance/session";
-import { planImport, type StatementLine } from "@/lib/finance/statements";
+import { closeAmount, planImport, unmatchedNotes, type StatementLine } from "@/lib/finance/statements";
 import { runTool } from "@/lib/finance/tools";
 
 const tx = (over: Partial<Transaction>): Transaction => ({
@@ -56,9 +56,9 @@ describe("statement duplicate checks (planImport)", () => {
     expect(plan[0]).toMatchObject({ action: "link", existing: { id: "near" } });
   });
 
-  it("does not link a note 3 days apart, a different amount, or a voided row", () => {
+  it("does not link a note 3 days apart, a very different amount, or a voided row", () => {
     const d = data({
-      transactions: [tx({ date: "2026-11-06" }), tx({ id: "t_2", amount: 86 }), tx({ id: "t_3", status: "void" })],
+      transactions: [tx({ date: "2026-11-06" }), tx({ id: "t_2", amount: 300 }), tx({ id: "t_3", status: "void" })],
       rules: [{ pattern: "7-ELEVEN", match: "contains", category: "Food", merchant: "7-Eleven", type: "expense", createdAt: "", note: "" }],
     });
     expect(planImport(d, "KBank", [line({})])[0]).toMatchObject({ action: "add", by: "rule", category: "Food" });
@@ -68,6 +68,36 @@ describe("statement duplicate checks (planImport)", () => {
     const d = data({ transactions: [tx({ account: "Cash" })] });
     const p = planImport(d, "KBank", [line({})])[0];
     expect(p).toMatchObject({ action: "review", possibleMatch: { id: "t_1" } });
+  });
+
+  it("asks when a note's amount is close (typo, service charge) instead of counting it twice", () => {
+    const d = data({ transactions: [tx({ id: "t_60", amount: 60 }), tx({ id: "t_far", amount: 64, account: "Cash" })] });
+    const p = planImport(d, "KBank", [line({ amount: 65, category: "Food" })])[0];
+    // Same account first, even though the cash note is closer in amount.
+    expect(p).toMatchObject({ action: "review", possibleMatch: { id: "t_60" } });
+    expect(p.action === "review" && p.question).toContain("฿65");
+  });
+
+  it("close means within ฿20, or 10% for bigger amounts", () => {
+    expect(closeAmount(60)).toBe(20);
+    expect(closeAmount(5000)).toBe(500);
+    const d = data({ transactions: [tx({ amount: 60 })] });
+    expect(planImport(d, "KBank", [line({ amount: 81, category: "Food" })])[0].action).toBe("add");
+  });
+
+  it("lists notes for the account in the statement's dates that no line matched", () => {
+    const d = data({
+      transactions: [
+        tx({ id: "matched" }), // 85 on 11-03: linked
+        tx({ id: "lost", date: "2026-11-05", amount: 120 }), // not on the statement
+        tx({ id: "cash", date: "2026-11-05", amount: 40, account: "Cash" }), // another account
+        tx({ id: "later", date: "2026-11-30", amount: 50 }), // after the statement's last line
+        tx({ id: "confirmed", date: "2026-11-05", amount: 70, statementRef: "R9" }), // confirmed earlier
+        tx({ id: "voided", date: "2026-11-05", amount: 90, status: "void" }),
+      ],
+    });
+    const plan = planImport(d, "KBank", [line({}), line({ date: "2026-11-25", amount: 30000, type: "income", category: "Income" })]);
+    expect(unmatchedNotes(d, "KBank", plan).map((t) => t.id)).toEqual(["lost"]);
   });
 
   it("matches each existing row only once (two identical coffees, one note)", () => {
@@ -110,7 +140,7 @@ describe("importing through the tool", () => {
     s.statement = { fileName: "nov.pdf", fileHash: "a".repeat(64) };
     const r = runTool(s, "import_statement", input, "2026-12-19");
     expect(r.isError).toBe(false);
-    expect(JSON.parse(r.content)).toMatchObject({ added: 1, linked: 1, skipped: 0, months: ["2026-11"] });
+    expect(JSON.parse(r.content)).toMatchObject({ added: 1, linked: 1, skipped: 0, months: ["2026-11"], notOnStatement: [] });
     expect(s.data.transactions.find((t) => t.id === "t_1")?.statementRef).toBe("nov.pdf");
     expect(s.data.reviews).toHaveLength(1);
     expect(s.ops.filter((o) => o.kind === "add-import")).toHaveLength(1);
@@ -133,14 +163,14 @@ describe("importing through the tool", () => {
   });
 
   it("settles review items by adding, linking or skipping, and marks them resolved", () => {
-    const s = new Session(data({ transactions: [tx({ id: "t_cash", account: "Cash", date: "2026-11-09", amount: 500 })] }));
+    const s = new Session(data({ transactions: [tx({ id: "t_cash", account: "Cash", date: "2026-11-09", amount: 480 })] }));
     const a = s.addReview({ date: "2026-11-10", amount: 500, type: "expense", description: "TRANSFER TO MR SOMCHAI", account: "KBank", question: "?", ref: "R1", source: "statement" });
     const b = s.addReview({ date: "2026-11-11", amount: 99, type: "expense", description: "XYZ", account: "KBank", question: "?", ref: "R2", source: "statement" });
     const c = s.addReview({ date: "2026-11-12", amount: 10, type: "income", description: "REFUND", account: "KBank", question: "?", ref: "R3", source: "statement" });
     const none = { category: null, merchant: null, note: null, same_as_id: null };
 
     expect(runTool(s, "resolve_review", { ...none, id: a.id, action: "same_as", same_as_id: "t_cash" }, "2026-12-19").isError).toBe(false);
-    expect(s.data.transactions[0]).toMatchObject({ id: "t_cash", account: "KBank", statementRef: "R1" });
+    expect(s.data.transactions[0]).toMatchObject({ id: "t_cash", account: "KBank", amount: 500, statementRef: "R1" });
 
     expect(runTool(s, "resolve_review", { ...none, id: b.id, action: "add", category: "Shopping" }, "2026-12-19").isError).toBe(false);
     expect(s.data.transactions.at(-1)).toMatchObject({ amount: 99, category: "Shopping", account: "KBank", source: "statement" });

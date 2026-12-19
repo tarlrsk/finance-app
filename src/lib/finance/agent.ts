@@ -188,6 +188,7 @@ function describeImports(session: Session): string[] {
     if (s.linked) parts.push(`${s.linked} matched your notes`);
     if (s.skipped) parts.push(`${s.skipped} already in sheet`);
     if (s.review.length) parts.push(`${s.review.length} to review`);
+    if (s.notOnStatement.length) parts.push(`${s.notOnStatement.length} of your notes not on it`);
     return `Statement ${s.account} ${s.months.join(", ")}: ${parts.join(", ")}`;
   });
 }

@@ -1,6 +1,7 @@
 // Instructions for Claude: a fixed part (cached) and a per-message context part.
 import { weekday } from "@/lib/finance/dates";
 import { CATEGORIES, DEFAULT_ACCOUNT_KEY, type Snapshot } from "@/lib/finance/model";
+import { MONTH_START_KEY, describeStartDay, periodContaining, startDayOf } from "@/lib/finance/periods";
 import { monthTotals } from "@/lib/finance/queries";
 
 export const SYSTEM_PROMPT = `You are the assistant inside a personal finance chat app used by a small group of friends in Thailand.
@@ -39,6 +40,7 @@ Bank and credit card statements (PDF)
 - category only when you are sure: well-known merchants, salary (Income), credit card bill payments and moves between the user's own accounts (Transfer). Everything else: category null and a short question in the user's language.
 - On a credit card statement, the payment received from the bank is "income" with category Transfer. Refunds and reversals: category null.
 - After importing: one or two lines of summary, then ask about the review items in one short numbered list (group similar ones). Don't repeat lines that were added.
+- The import result may list notOnStatement: notes logged for this account in the statement's dates that no line matched. Ask about them in the same list: wrong account → update_transaction account; cancelled → void; paid another way (e.g. cash) → leave it.
 
 To review
 - Items waiting for the user are listed in the context with ids (r_…). When the user answers, call resolve_review for each one, and save_rule (match "contains", the merchant word from the description) when the answer will apply again.
@@ -48,6 +50,7 @@ Questions and advice
 - For totals use read_month_totals; for specific or older spending use search_transactions. Never invent numbers.
 - Advice: practical and brief, based on their actual data and memory (payday, goals, debts). No lectures.
 - When the user tells you lasting facts (payday, goals, debts, budgets, their default account), save them with save_memory.
+- Months can follow the user's payday: save_memory "${MONTH_START_KEY}" with the day (1-31) or "last" when the user says when their salary comes and wants months to follow it (e.g. "เงินเดือนออกสิ้นเดือน" → "last", "payday is the 25th" → "25"). Default is calendar months. A month is named after the month most of its days are in: with "last", "January" is 31 Dec – 30 Jan, so the salary on 31 Dec counts for January. Always use read_month_totals' from/to when saying which dates a month covers.
 
 When you ask the user something, end that sentence with "?" (also in Thai), so the app knows you are waiting for an answer.
 
@@ -58,15 +61,17 @@ const MAX_REVIEWS_IN_CONTEXT = 40;
 
 /** Per-message context: dates, memory, rules, this month so far, recent transactions. */
 export function buildContext(data: Snapshot, today: string): string {
-  const month = today.slice(0, 7);
-  const t = monthTotals(data.transactions, month);
+  const startDay = startDayOf(data);
+  const period = periodContaining(today, startDay);
+  const month = period.month;
+  const t = monthTotals(data.transactions, month, startDay);
   const lines: string[] = [];
   lines.push(`Today: ${today} (${weekday(today)}), Asia/Bangkok.`);
 
   const memory = data.memory.filter((m) => m.key && m.value);
   const def = memory.find((m) => m.key.toLowerCase() === DEFAULT_ACCOUNT_KEY)?.value;
   lines.push(`Default account: ${def ? def : "not set yet"}.`);
-  const others = memory.filter((m) => m.key.toLowerCase() !== DEFAULT_ACCOUNT_KEY);
+  const others = memory.filter((m) => ![DEFAULT_ACCOUNT_KEY, MONTH_START_KEY].includes(m.key.toLowerCase()));
   lines.push(
     others.length
       ? `Memory:\n${others.map((m) => `- ${m.key}: ${m.value}`).join("\n")}`
@@ -83,7 +88,8 @@ export function buildContext(data: Snapshot, today: string): string {
   );
 
   lines.push(
-    `This month (${month}) so far: spent ฿${t.spent.toLocaleString("en-US")}, income ฿${t.income.toLocaleString("en-US")}` +
+    `Months: ${describeStartDay(startDay)}${startDay === 1 ? "" : ` (${MONTH_START_KEY})`}.\n` +
+    `This month (${month}: ${period.from} to ${period.to}) so far: spent ฿${t.spent.toLocaleString("en-US")}, income ฿${t.income.toLocaleString("en-US")}` +
       (t.byCategory.length
         ? `; by category: ${t.byCategory.map((c) => `${c.category} ฿${c.amount.toLocaleString("en-US")}`).join(", ")}`
         : "") +

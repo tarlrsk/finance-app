@@ -68,6 +68,16 @@ describe("answering the app's question", () => {
   });
 });
 
+describe("month start day", () => {
+  it.each([
+    ["เงินเดือนออกทุกสิ้นเดือน ให้นับเดือนตามรอบเงินเดือนนะ", "last"],
+    ["My payday is the 25th, make my months start then", "25"],
+  ])("%s", async (text, value) => {
+    const { store } = await chat(text);
+    expect(store.data.memory).toContainEqual(expect.objectContaining({ key: "month_start_day", value }));
+  });
+});
+
 describe("corrections", () => {
   const history = [
     { role: "user" as const, content: "ข้าว 60" },

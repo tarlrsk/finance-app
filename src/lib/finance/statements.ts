@@ -6,9 +6,12 @@
 //        from a statement → skip;  a note or slip → link it (it is the same payment)
 //   2. a note/slip with the same amount and account within ±2 days → link it
 //   3. a note/slip with the same amount within ±2 days but another account → To review ("same one?")
+//   3b. a note/slip with a close amount (within ฿20 or 10%) within ±2 days → To review ("same one?")
 //   4. a saved rule matches the description → add with the rule's category
 //   5. the AI was sure of the category → add
 //   6. otherwise → To review, with the AI's question
+// After the lines: notes for this account in the statement's dates that no line matched are reported
+// (wrong account, cancelled, or paid another way), so the user can fix them.
 import { daysBetween } from "@/lib/finance/dates";
 import { CATEGORIES, type Category, type Rule, type Snapshot, type Transaction, type TxType } from "@/lib/finance/model";
 import { findMatchingRule } from "@/lib/finance/notes";
@@ -76,6 +79,33 @@ export function planImport(data: Snapshot, account: string, lines: StatementLine
       };
     }
 
+    // 3b. Close amount (typo, service charge, tip): ask instead of counting it twice.
+    const close = candidates
+      .filter(
+        (t) =>
+          free(t) &&
+          unconfirmed(t) &&
+          t.type === line.type &&
+          Math.abs(daysBetween(t.date, line.date)) <= MATCH_DAYS &&
+          Math.abs(t.amount - line.amount) <= closeAmount(line.amount),
+      )
+      .sort(
+        (a, b) =>
+          Number(!sameAccount(a.account, account)) - Number(!sameAccount(b.account, account)) ||
+          Math.abs(a.amount - line.amount) - Math.abs(b.amount - line.amount) ||
+          byCloseness(a, b),
+      )[0];
+    if (close) {
+      used.add(close.id);
+      const label = close.merchant || close.note || close.category;
+      return {
+        action: "review",
+        line,
+        possibleMatch: close,
+        question: `Same as your note "${label}" ฿${close.amount} on ${close.date} (${close.account})? The statement says ฿${line.amount}.`,
+      };
+    }
+
     // 4. Saved rules come first: the user confirmed them.
     const rule: Rule | undefined = findMatchingRule(line.description, data.rules) ??
       (line.merchant ? findMatchingRule(line.merchant, data.rules) : undefined);
@@ -91,6 +121,35 @@ export function planImport(data: Snapshot, account: string, lines: StatementLine
     // 6. Ask the user.
     return { action: "review", line, question: line.question.trim() || "What was this?" };
   });
+}
+
+/** How far apart two amounts may be and still be asked about as the same payment. */
+export function closeAmount(amount: number): number {
+  return Math.max(20, amount * 0.1);
+}
+
+/**
+ * Notes and slips for this account, dated within the statement's first and last line, that no line
+ * matched and that aren't confirmed by an earlier statement: maybe the wrong account, cancelled, or paid
+ * another way.
+ */
+export function unmatchedNotes(data: Snapshot, account: string, plan: PlannedLine[]): Transaction[] {
+  if (!plan.length) return [];
+  const dates = plan.map((p) => p.line.date).sort();
+  const [from, to] = [dates[0], dates[dates.length - 1]];
+  const touched = new Set(
+    plan.flatMap((p) => ("existing" in p ? [p.existing.id] : "possibleMatch" in p && p.possibleMatch ? [p.possibleMatch.id] : [])),
+  );
+  return data.transactions.filter(
+    (t) =>
+      t.status === "active" &&
+      t.source !== "statement" &&
+      !t.statementRef &&
+      sameAccount(t.account, account) &&
+      t.date >= from &&
+      t.date <= to &&
+      !touched.has(t.id),
+  );
 }
 
 /** The months (YYYY-MM) a statement's lines fall in, oldest first. */

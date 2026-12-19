@@ -76,15 +76,19 @@ Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "�
 - [x] PDF statement import, any bank or card: opened on the phone with its password (never sent), text sent
 - [x] Imported tab tracks account + month + file; the same file twice is refused
 - [x] Duplicate checks in code (see Duplicates above), with unit tests
+- [x] Close amounts asked about; notes not on the statement listed after an import
 - [x] Unclear lines go to "To review"; answers settle them (add / same as a note / skip) and become rules
 - [x] `npm run ai-check` covers a slip, a duplicate slip, a statement and a review answer
-- [x] `npm run ai-check` passes (23 checks)
+- [x] `npm run ai-check` passes (25 checks)
 - [ ] Tested by the user on the phone with a real statement
 
 **How to test:** 📎 → a transfer slip → receipt card with the amount and payee. Send the same slip again →
 it asks if it's the same payment. 📎 → a bank or card PDF → type its password → "Import this statement" →
 summary line (added / matched your notes / already in sheet / to review) and a short list of questions.
 Answer them → "review items settled". Import the same PDF again → "already imported".
+
+## Extra — month start day
+- [x] Each user's month can start on their payday (`month_start_day` in Memory, set by chat, default 1)
 
 ## Step 4 — Memory tab, budget, in-chat charts
 - [ ] Memory tab used in context (payday, goals, debts)
