@@ -44,7 +44,8 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 - [x] Google sign-in (Auth.js), allow list, Google tokens kept server-side
 - [x] Sheet found or created on app open, with all 6 tabs and header rows; missing tabs repaired; wrong headers reported
 - [x] Plain AI reply (Haiku 5.5, no tools yet) so the chat can be tested end to end
-- [ ] Tested locally by the user (sign in, sheet appears in Drive, chat streams)
+- [x] Tested locally by the user: Google sign-in works, sheet created in Drive with all 6 tabs
+- [ ] Tested locally by the user: chat reply streams (needs `ANTHROPIC_API_KEY`)
 - [ ] GitHub repo + Vercel deploy; installed on a phone and tested
 
 **How to test:** `npm run dev` → open http://localhost:3000 → Sign in with Google → a sheet named

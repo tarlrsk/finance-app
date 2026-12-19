@@ -40,7 +40,7 @@ if [ "$MODE" != "--quick" ]; then
   echo "Code:"
   npx tsc --noEmit >/tmp/check-tsc.$$ 2>&1 && ok "types" || { bad "types (npx tsc --noEmit)"; head -15 /tmp/check-tsc.$$; }
   npx eslint >/tmp/check-lint.$$ 2>&1 && ok "lint" || { bad "lint (npx eslint)"; head -15 /tmp/check-lint.$$; }
-  npx vitest run >/tmp/check-test.$$ 2>&1 && ok "tests ($(grep -Eo 'Tests +[0-9]+ passed' /tmp/check-test.$$ | grep -Eo '[0-9]+') passed)" \
+  NO_COLOR=1 FORCE_COLOR=0 npx vitest run >/tmp/check-test.$$ 2>&1 && ok "tests ($(grep -Eo 'Tests +[0-9]+ passed' /tmp/check-test.$$ | grep -Eo '[0-9]+') passed)" \
     || { bad "tests (npx vitest run)"; tail -15 /tmp/check-test.$$; }
   if [ "$MODE" = "--build" ]; then
     npx next build >/tmp/check-build.$$ 2>&1 && ok "build" || { bad "build (npx next build)"; tail -20 /tmp/check-build.$$; }
