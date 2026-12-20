@@ -245,3 +245,33 @@ describe("sending the same statement again", () => {
     expect(p.action).not.toBe("skip");
   });
 });
+
+describe("several identical payments on one day", () => {
+  it("are all kept, never added twice when sent again, and a third one later is added", async () => {
+    const { Session } = await import("@/lib/finance/session");
+    const { emptySnapshot } = await import("@/lib/finance/model");
+    const { runTool } = await import("@/lib/finance/tools");
+    const text = [
+      "Statement Account xxx-x-x1234-x",
+      "05-11-26  08:01  ชำระเงิน เพื่อชำระ Ref X1111 Park & Ride     60.00   1,000.00",
+      "05-11-26  18:30  ชำระเงิน เพื่อชำระ Ref X1111 Park & Ride     60.00     940.00",
+      "05-11-26  21:10  ชำระเงิน เพื่อชำระ Ref X1111 Park & Ride     60.00     880.00",
+    ].join("\n");
+    const row = (n: number) => `${n}|2026-11-05|60|expense|Transport||Park & Ride|X1111|`;
+    const accounts = [{ name: "KBank", type: "bank" as const, last4: "1234", statementDay: 0, note: "" }];
+    const run = (s: InstanceType<typeof Session>, rows: string) =>
+      JSON.parse(runTool(s, "import_statement", { account: "KBank", rows, lines: [] }, "2026-12-20").content);
+
+    const s = new Session({ ...emptySnapshot(), accounts });
+    s.statement = { fileName: "nov.pdf", fileHash: "e".repeat(64), text, part: { index: 1, count: 2 } };
+    expect(run(s, [row(2), row(3)].join("\n"))).toMatchObject({ added: 2 }); // two on one day: both kept
+
+    const again = new Session(structuredClone(s.data));
+    again.statement = s.statement;
+    expect(run(again, [row(2), row(3)].join("\n"))).toMatchObject({ added: 0, skipped: 2 }); // sent again: nothing new
+
+    const more = new Session(structuredClone(s.data));
+    more.statement = s.statement;
+    expect(run(more, [row(2), row(3), row(4)].join("\n"))).toMatchObject({ added: 1, skipped: 2 }); // a third one: added
+  });
+});
