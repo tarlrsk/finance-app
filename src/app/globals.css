@@ -112,6 +112,9 @@ body {
 }
 
 /* Keyboard open (Chat sets data-keyboard): no home-bar space under the text box. */
+.composer {
+  transition: padding-bottom 0.2s ease-out;
+}
 [data-keyboard] .composer {
   padding-bottom: 0.5rem;
 }

@@ -49,36 +49,25 @@ export function Chat({
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  // iPhone: the keyboard covers the page instead of shrinking it (Android resizes, see interactiveWidget in
-  // layout.tsx). Size the chat to the part of the screen that is still visible, and keep the newest message
-  // in view when the keyboard opens or closes.
-  // Always sized from the visible area (not only while the keyboard is open), so nothing switches layout
-  // mid-animation; the page itself never scrolls (globals.css), only the message list does.
-  const [visible, setVisible] = useState<{ top: number; height: number } | null>(() =>
-    window.visualViewport ? { top: window.visualViewport.offsetTop, height: window.visualViewport.height } : null,
-  );
-  // While the keyboard slides, the list shrinks or grows and fires scroll events that aren't the user's:
-  // those must not change whether we stick to the newest message.
-  const resizingUntil = useRef(0);
+  // iPhone keyboard: iOS slides the page up by itself, smoothly; we don't resize or move anything (that
+  // fought the animation and stuttered). We only drop the home-bar space under the text box (.composer)
+  // and keep the newest message in view, scrolling once when the keyboard has finished moving.
+  const resizingUntil = useRef(0); // scroll events while the keyboard moves aren't the user's
   const closedByDrag = useRef(false); // the user dragged the messages: let them read, don't jump to the bottom
-  // The keyboard is up while a text box is selected on a phone (more reliable than comparing heights).
-  const [keyboard, setKeyboard] = useState(false);
+  const [keyboard, setKeyboard] = useState(false); // up while a text box is selected on a phone
   useEffect(() => {
     const vv = window.visualViewport;
+    let frame = 0;
     const toBottom = () => {
-      const el = scrollRef.current;
-      if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const el = scrollRef.current;
+        if (el && stickToBottom.current && !closedByDrag.current) el.scrollTop = el.scrollHeight;
+      });
     };
-    // iOS reports the final size only when the keyboard animation ends: scroll now and once more after it.
-    const settle = () => {
-      resizingUntil.current = Date.now() + 700;
-      requestAnimationFrame(toBottom);
-      setTimeout(toBottom, 350);
-    };
-    const onChange = () => {
-      if (vv) setVisible({ top: vv.offsetTop, height: vv.height });
-      if (vv?.offsetTop === 0 && window.scrollY !== 0) window.scrollTo(0, 0); // undo iOS scrolling the page
-      if (!closedByDrag.current) settle();
+    const onResize = () => {
+      resizingUntil.current = Date.now() + 400;
+      toBottom();
     };
     const isTextBox = (t: EventTarget | null) =>
       t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && ["text", "password", "search"].includes(t.type));
@@ -87,25 +76,23 @@ export function Chat({
       if (!touch || !isTextBox(e.target)) return;
       const el = scrollRef.current; // was the user at the bottom before the keyboard moved anything?
       if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      resizingUntil.current = Date.now() + 800;
       setKeyboard(true);
-      settle();
     };
     const onBlur = (e: FocusEvent) => {
       if (!touch || !isTextBox(e.target)) return;
+      resizingUntil.current = Date.now() + 800;
       setKeyboard(false);
-      // The keyboard keeps resizing the screen for a moment after it starts closing: stay put through that.
       if (closedByDrag.current) setTimeout(() => (closedByDrag.current = false), 1000);
-      else settle();
     };
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", onBlur);
-    vv?.addEventListener("resize", onChange);
-    vv?.addEventListener("scroll", onChange);
+    vv?.addEventListener("resize", onResize);
     return () => {
+      cancelAnimationFrame(frame);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onBlur);
-      vv?.removeEventListener("resize", onChange);
-      vv?.removeEventListener("scroll", onChange);
+      vv?.removeEventListener("resize", onResize);
     };
   }, []);
 
@@ -210,7 +197,6 @@ export function Chat({
       className="flex h-dvh flex-col"
       // With the keyboard up, the home-bar space under the text box is covered anyway: drop it (see .composer).
       data-keyboard={keyboard ? "" : undefined}
-      style={visible ? { position: "fixed", insetInline: 0, top: visible.top, height: visible.height } : undefined}
     >
       <header className="flex items-center gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
         <div className="flex h-14 flex-1 items-center gap-2">
