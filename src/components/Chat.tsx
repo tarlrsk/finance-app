@@ -624,7 +624,7 @@ function Message({
   }
   const receipts = message.receipts ?? [];
   const shown =
-    showAll || receipts.length <= 6 ? receipts : receipts.slice(0, 4);
+    showAll || receipts.length <= 4 ? receipts : receipts.slice(0, 3);
   const saved = (message.receipts?.length ?? 0) > 0;
   return (
     <div className="flex flex-col gap-2">
@@ -665,12 +665,15 @@ function Message({
           {shown.map((r) => (
             <ReceiptCard key={r.id} receipt={r} />
           ))}
-          {shown.length < receipts.length && (
+          {receipts.length > 4 && (
             <button
-              className="self-start text-sm text-subtle underline"
-              onClick={() => setShowAll(true)}
+              className="self-start py-1 text-sm text-subtle underline"
+              aria-expanded={showAll}
+              onClick={() => setShowAll((s) => !s)}
             >
-              Show all {receipts.length}
+              {showAll
+                ? "Show less"
+                : `Show all ${receipts.length} (${receipts.length - shown.length} more)`}
             </button>
           )}
         </div>
@@ -708,7 +711,7 @@ function Message({
   );
 }
 
-/** What the AI thought and did: open while the reply is coming, folded into one line once it's done. */
+/** What the AI thought and did: open while the reply is coming (a tap folds it), one line once it's done. */
 function Steps({
   steps,
   live,
@@ -718,7 +721,9 @@ function Steps({
   live: boolean;
   cost?: number;
 }) {
-  const [open, setOpen] = useState(false);
+  // Open while the reply is coming, folded when done; the user's tap wins either way.
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const open = choice ?? live;
   const tools = steps.filter((s) => s.kind === "tool").length;
   const thought = steps.some((s) => s.kind === "thinking" && s.text.trim());
   const summary = [
@@ -728,26 +733,23 @@ function Steps({
   ]
     .filter(Boolean)
     .join(" · ");
-  if (!summary) return null;
-  const shown = live || open;
+  if (!summary && !live) return null;
   return (
     <div className="flex flex-col gap-1 text-xs text-subtle">
-      {!live && (
-        <button
-          className="flex items-center gap-1 self-start"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
+      <button
+        className="flex items-center gap-1 self-start py-1"
+        aria-expanded={open}
+        onClick={() => setChoice(!open)}
+      >
+        <span
+          aria-hidden
+          className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}
         >
-          <span
-            aria-hidden
-            className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}
-          >
-            ▸
-          </span>
-          {summary}
-        </button>
-      )}
-      {shown && (
+          ▸
+        </span>
+        {live ? `Working${summary ? ` · ${summary}` : ""}` : summary}
+      </button>
+      {open && (
         <ol
           className="flex flex-col gap-1 border-l-2 border-border pl-3"
           aria-live={live ? "polite" : undefined}
@@ -760,8 +762,10 @@ function Steps({
                 </li>
               )
             ) : (
-              <li key={i} className={s.ok ? "" : "text-danger"}>
-                {s.ok ? "✓" : "✗"} {s.text}
+              // A call that didn't work is usually the AI checking or trying another way, not an error:
+              // the reply and the saved records say what really happened.
+              <li key={i} className={s.ok ? "" : "opacity-70"}>
+                {s.ok ? "✓" : "↺"} {s.text}
               </li>
             ),
           )}

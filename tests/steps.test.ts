@@ -23,7 +23,7 @@ describe("step lines", () => {
 
   it("a failed tool shows the first sentence of why", () => {
     const s = describeStep("add_transaction", {}, err("Unknown category 'Pets'. Use one from the user's list: Food. If the user wants…"));
-    expect(s).toEqual({ kind: "tool", text: "Record: not done (Unknown category 'Pets')", ok: false });
+    expect(s).toEqual({ kind: "tool", text: "Record: tried another way (Unknown category 'Pets')", ok: false });
   });
 
   it("a delete waiting for the user's yes is not shown as a failure", () => {
