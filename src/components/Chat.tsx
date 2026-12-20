@@ -761,6 +761,15 @@ function Composer({
   const [pending, setPending] = useState<Pending[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [hint, setHint] = useState("");
+  const [dragging, setDragging] = useState(false);
+
+  // A short message under the text box (e.g. a pasted file the app can't use); goes away by itself.
+  useEffect(() => {
+    if (!hint) return;
+    const t = setTimeout(() => setHint(""), 5000);
+    return () => clearTimeout(t);
+  }, [hint]);
 
   // Grow with the text, up to about 6 lines.
   useEffect(() => {
@@ -787,13 +796,15 @@ function Composer({
     }
   }
 
-  function addFiles(list: FileList | null) {
-    for (const file of Array.from(list ?? [])) {
+  /** Adds photos and PDFs from 📎, paste or drop; says so when some files can't be used. */
+  function addFiles(list: FileList | File[] | null) {
+    const files = Array.from(list ?? []);
+    const usable = files.filter((f) => isPdf(f) || f.type.startsWith("image/"));
+    if (usable.length < files.length)
+      setHint("Only photos and PDF statements can be added.");
+    for (const file of usable) {
       const id = newId();
-      if (
-        file.type === "application/pdf" ||
-        file.name.toLowerCase().endsWith(".pdf")
-      ) {
+      if (isPdf(file)) {
         setPending((p) => [
           ...p.filter((x) => x.kind !== "statement"),
           { id, kind: "statement", name: file.name, file },
@@ -818,6 +829,61 @@ function Composer({
       }
     }
   }
+
+  // Paste a photo or PDF into the text box (text pastes as usual).
+  function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const files = Array.from(e.clipboardData.files);
+    if (files.length) {
+      e.preventDefault();
+      addFiles(files);
+    } else if (e.clipboardData.types.includes("Files")) {
+      // iPhone sometimes gives a copied file only as its name.
+      e.preventDefault();
+      setHint("That file can't be pasted here. Use 📎 to add it.");
+    }
+  }
+
+  // Drop photos or PDFs anywhere on the chat (computer). Set up once; the latest values come from refs.
+  const dropTo = useRef({ addFiles, disabled });
+  useEffect(() => {
+    dropTo.current = { addFiles, disabled };
+  });
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) =>
+      e.dataTransfer?.types.includes("Files") ?? false;
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setDragging(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDragging(false);
+    };
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault(); // allows the drop
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      if (!dropTo.current.disabled)
+        dropTo.current.addFiles(e.dataTransfer?.files ?? null);
+    };
+    document.addEventListener("dragenter", enter);
+    document.addEventListener("dragleave", leave);
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", drop);
+    return () => {
+      document.removeEventListener("dragenter", enter);
+      document.removeEventListener("dragleave", leave);
+      document.removeEventListener("dragover", over);
+      document.removeEventListener("drop", drop);
+    };
+  }, []);
 
   function remove(id: string) {
     setPending((list) => {
@@ -860,7 +926,17 @@ function Composer({
 
   return (
     <div className="composer px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <div className="mx-auto max-w-2xl rounded-3xl border border-border bg-surface p-2 shadow-sm">
+      {hint && (
+        <p
+          className="mx-auto mb-1.5 max-w-2xl px-3 text-xs text-subtle"
+          role="status"
+        >
+          {hint}
+        </p>
+      )}
+      <div
+        className={`mx-auto max-w-2xl rounded-3xl border bg-surface p-2 shadow-sm ${dragging ? "border-accent ring-2 ring-accent/40" : "border-border"}`}
+      >
         {pending.length > 0 && (
           <div className="flex flex-wrap gap-2 px-1 pb-2">
             {pending.map((p) =>
@@ -931,6 +1007,7 @@ function Composer({
               value={text}
               disabled={disabled}
               onChange={(e) => setText(e.target.value)}
+              onPaste={onPaste}
               onKeyDown={(e) => {
                 // Enter sends on a computer; on a phone Enter makes a new line. Never send mid-IME (Thai input).
                 const touch = window.matchMedia("(pointer: coarse)").matches;
@@ -1140,3 +1217,6 @@ function ContextDivider() {
     </div>
   );
 }
+
+const isPdf = (f: File) =>
+  f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
