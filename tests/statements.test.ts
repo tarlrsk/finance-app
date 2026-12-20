@@ -75,9 +75,11 @@ describe("statement duplicate checks (planImport)", () => {
     expect(p.otherwise).toMatchObject({ action: "add", category: "Food" });
   });
 
-  it("skips a line with the same reference as one already imported", () => {
-    const d = data({ transactions: [tx({ date: "2026-11-01", source: "statement", statementRef: "REF123" })] });
+  it("skips a line with the same reference as one already imported within a day (not a code reused weeks later)", () => {
+    const d = data({ transactions: [tx({ date: "2026-11-02", source: "statement", statementRef: "REF123" })] });
     expect(planImport(d, "KBank", [line({ ref: "REF123" })], CATS)[0].action).toBe("skip");
+    const later = data({ transactions: [tx({ date: "2026-10-20", source: "statement", statementRef: "REF123" })] });
+    expect(planImport(later, "KBank", [line({ ref: "REF123" })], CATS)[0].action).not.toBe("skip");
   });
 
   it("close means within ฿20, or 30% for bigger amounts", () => {

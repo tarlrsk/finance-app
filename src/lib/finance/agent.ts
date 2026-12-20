@@ -245,6 +245,7 @@ function describeImports(session: Session): string[] {
     const parts = [`${s.added} added`];
     if (s.linked) parts.push(`${s.linked} matched your notes`);
     if (s.skipped) parts.push(`${s.skipped} already in sheet`);
+    if (s.inReview) parts.push(`${s.inReview} already in To review`);
     if (s.review.length) parts.push(`${s.review.length} to review`);
     if (s.notOnStatement.length) parts.push(`${s.notOnStatement.length} of your notes not on it`);
     return [

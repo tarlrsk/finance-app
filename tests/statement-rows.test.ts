@@ -71,10 +71,13 @@ describe("statement rows", () => {
     expect(errors[1]).toMatch(/not a numbered line/);
   });
 
-  it("keeps a '|' inside the question", () => {
-    expect(
-      parseRows("7|2026-10-03|777|income||||| A | B?", TEXT).lines[0].question,
-    ).toBe("A | B?");
+  it("rejects a row with a field too many (the fields would be shifted)", () => {
+    const r = parseRows(
+      "7|2026-10-03|777|income|||Jilmika|Jilmika||Who is this?",
+      TEXT,
+    );
+    expect(r.lines).toEqual([]);
+    expect(r.errors[0]).toMatch(/exactly 9 fields/);
   });
 
   it("cleans descriptions in other date formats", () => {
@@ -82,7 +85,11 @@ describe("statement rows", () => {
       cleanDescription("2026-10-01 23:59:01 GRAB* RIDE -145.00 1,000.00"),
     ).toBe("GRAB* RIDE");
     expect(cleanDescription("01/10/2569 7-ELEVEN 85.00")).toBe("7-ELEVEN");
-    expect(cleanDescription("01/10/26   POS 7-ELEVEN SUKHUMVIT      85.00          49915.00")).toBe("POS 7-ELEVEN SUKHUMVIT");
+    expect(
+      cleanDescription(
+        "01/10/26   POS 7-ELEVEN SUKHUMVIT      85.00          49915.00",
+      ),
+    ).toBe("POS 7-ELEVEN SUKHUMVIT");
   });
 });
 
@@ -133,5 +140,108 @@ describe("import_statement with rows", () => {
     expect(
       s.data.transactions.find((t) => t.amount === 1200)?.description,
     ).toBe("ชำระเงิน K PLUS SHOPEE PAY");
+  });
+});
+
+describe("sending the same statement again", () => {
+  it("skips lines already in the sheet or in To review, and doesn't swap two ฿60 payments on one day", async () => {
+    const { Session } = await import("@/lib/finance/session");
+    const { emptySnapshot } = await import("@/lib/finance/model");
+    const { runTool } = await import("@/lib/finance/tools");
+    const text = [
+      "Statement Account xxx-x-x1234-x",
+      "19-11-26  ชำระเงิน เพื่อชำระ Ref X5555 NTT DATA Digital Payment     60.00   1,000.00",
+      "19-11-26  ชำระเงิน เพื่อชำระ Ref X4444 Yellow Line Park & Ride      60.00     940.00",
+      "20-11-26  โอนเงิน โอนไป X6666 น.ส. สมศรี ใจดี+               100.00     840.00",
+    ].join("\n");
+    const rows = [
+      "2|2026-11-19|60|expense||||X5555|NTT DATA 60 คืออะไร?",
+      "3|2026-11-19|60|expense|Transport||Yellow Line|X4444|",
+      "4|2026-11-20|100|expense|||||โอนให้ สมศรี 100 คืออะไร?",
+    ].join("\n");
+    const s = new Session({
+      ...emptySnapshot(),
+      accounts: [
+        {
+          name: "KBank",
+          type: "bank",
+          last4: "1234",
+          statementDay: 0,
+          note: "",
+        },
+      ],
+    });
+    s.statement = {
+      fileName: "nov.pdf",
+      fileHash: "d".repeat(64),
+      text,
+      part: { index: 1, count: 2 },
+    };
+    const first = JSON.parse(
+      runTool(
+        s,
+        "import_statement",
+        { account: "KBank", rows, lines: [] },
+        "2026-12-20",
+      ).content,
+    );
+    expect(first).toMatchObject({ added: 1 });
+    expect(first.review).toHaveLength(2);
+
+    // The same statement again (lines in the other order too): nothing new, nothing asked twice.
+    const again = new Session(structuredClone(s.data));
+    again.statement = s.statement;
+    const swapped = rows.split("\n").reverse().join("\n");
+    const second = JSON.parse(
+      runTool(
+        again,
+        "import_statement",
+        { account: "KBank", rows: swapped, lines: [] },
+        "2026-12-20",
+      ).content,
+    );
+    expect(second).toMatchObject({ added: 0, skipped: 1, inReview: 2 });
+    expect(second.review).toHaveLength(0);
+  });
+
+  it("a biller's code repeated next month is not a duplicate", async () => {
+    const { planImport } = await import("@/lib/finance/statements");
+    const { Categories } = await import("@/lib/finance/categories");
+    const { emptySnapshot } = await import("@/lib/finance/model");
+    const data = {
+      ...emptySnapshot(),
+      transactions: [
+        {
+          id: "t_1",
+          date: "2026-09-01",
+          amount: 300,
+          type: "expense",
+          category: "Transport",
+          merchant: "Expressway",
+          note: "",
+          account: "KBank",
+          source: "statement",
+          statementRef: "X2222",
+          createdAt: "",
+          updatedAt: "",
+          status: "active",
+          subcategory: "",
+          description: "เพื่อชำระ Ref X2222 การทางพิเศษ",
+        },
+      ],
+    } as never;
+    const line = {
+      date: "2026-10-01",
+      amount: 300,
+      type: "expense" as const,
+      description: "เพื่อชำระ Ref X2222 การทางพิเศษ",
+      ref: "X2222",
+      category: "Transport",
+      subcategory: "",
+      merchant: "",
+      question: "",
+    };
+    const [p] = planImport(data, "KBank", [line], new Categories([]));
+    expect(p.action).not.toBe("skip");
   });
 });

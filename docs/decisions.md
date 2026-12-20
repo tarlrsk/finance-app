@@ -286,3 +286,13 @@ with spaces, and the size limit counted them. Parts are now measured with runs o
 characters) and capped at 120 transaction lines, still cut at page breaks: a 3-month KBank statement is about 3
 parts. Each part re-sends the sheet summary (~20k tokens written to cache, about $0.05 a part), so fewer parts
 cost less.
+
+**2026-12-20 · Sending a statement again adds nothing and asks nothing again** — by: user (found in their sheet)
+The same 3-month statement was imported three times. Each time every unclear line went to To review again (~490
+open items, most 2-4 times), and two different payments with the same date and amount (฿60 Yellow Line and ฿60 NTT
+DATA on one day) were swapped: one skipped as a duplicate of the other, the other added twice. Now planImport also
+checks To review ("inReview": skipped and counted), pairs lines that are surely the same row first (same date and
+amount and the same bank codes like X1111, or the same reference within a day) and only then the rest by date and
+amount, never pairing lines whose printed codes differ. A reference alone is no longer a duplicate: KBank repeats a
+biller's code (the expressway's X3333 four times in one week). Rows must have exactly 9 fields (one part came with
+a field too many, which put names in Ref).

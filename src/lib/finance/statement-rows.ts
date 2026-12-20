@@ -78,8 +78,13 @@ export function parseRows(
     const row = raw.trim();
     if (!row) continue;
     const f = row.split("|").map((s) => s.trim());
-    if (f.length < 9) {
-      bad(row, `needs 9 fields (${ROW_FORMAT}), has ${f.length}`);
+    // Exactly 9: a row with one field too many has its fields shifted (a name in ref, the question in the
+    // wrong place), and nothing tells which one is extra. No "|" inside a field.
+    if (f.length !== 9) {
+      bad(
+        row,
+        `needs exactly 9 fields (${ROW_FORMAT}), has ${f.length}; no "|" inside a field`,
+      );
       continue;
     }
     const [
@@ -91,8 +96,8 @@ export function parseRows(
       subcategory,
       merchant,
       ref,
+      question,
     ] = f;
-    const question = row.split("|").slice(8).join("|").trim(); // the question is last: a "|" inside it is kept
     const nums = lineNumbers(lineRef);
     if (
       !nums ||

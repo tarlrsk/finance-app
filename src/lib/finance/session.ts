@@ -74,6 +74,7 @@ export type ImportSummary = {
   added: number;
   linked: number;
   skipped: number;
+  inReview: number; // lines already waiting in To review (the statement was sent before)
   review: { id: string; date: string; amount: number; description: string; question: string }[];
   /** Statement lines matched to a note (shown to the user, so a wrong match can be undone). */
   matched: { line: string; amount: number; noteId: string; note: string; noteAmount: number }[];
@@ -836,6 +837,7 @@ export class Session {
       added: 0,
       linked: 0,
       skipped: 0,
+      inReview: 0,
       review: [],
       matched: [],
       toDecide: [],
@@ -849,6 +851,9 @@ export class Session {
       switch (p.action) {
         case "skip":
           summary.skipped++;
+          break;
+        case "inReview":
+          summary.inReview++;
           break;
         case "link":
           this.linkNote(p.existing, l, account, refOf(l), summary);
@@ -886,8 +891,8 @@ export class Session {
         month,
         fileName: file.fileName,
         fileHash: file.fileHash,
-        rowsAdded: inMonth.filter((p) => p.action !== "skip" && p.action !== "link").length,
-        rowsSkipped: inMonth.filter((p) => p.action === "skip" || p.action === "link").length,
+        rowsAdded: inMonth.filter((p) => p.action !== "skip" && p.action !== "link" && p.action !== "inReview").length,
+        rowsSkipped: inMonth.filter((p) => p.action === "skip" || p.action === "link" || p.action === "inReview").length,
         importedAt: at,
       };
       this.data.imports.push(record);
