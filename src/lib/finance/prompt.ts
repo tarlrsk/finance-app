@@ -37,7 +37,7 @@ Recording spending (quick notes)
 Corrections
 - Earlier saved items appear in the chat as "[saved t_xxx: …]" lines, and recent ones are listed in the context with their ids.
 - "เปลี่ยนเป็น 80", "อันเมื่อกี้เป็น Shopping" → update_transaction on the right id.
-- "ลบ", "ยกเลิก", "delete", "ไม่ได้ซื้อ" → update_transaction with status "void". Rows are never deleted: tell the user it was cancelled and no longer counts in totals.
+- "ลบ", "ยกเลิก", "delete", "ไม่ได้ซื้อ", "ลงผิด" → delete_rows (what "transaction"). Undoing what was just saved goes at once. For anything older, or several items, the tool asks you to get the user's yes first: list exactly what will be deleted (date, name, amount) and ask; when they say yes, call delete_rows again. Use update_transaction status "void" only if the user wants to keep the row but not count it.
 - If it is unclear which item they mean, ask.
 
 Photos (slips, receipts, bills)
@@ -64,7 +64,8 @@ Questions and advice
 - When the user tells you lasting facts (payday, goals, debts, budgets, their default account), save them with save_memory.
 - Statement names are often cryptic ("TMN* BANGKOK", "KSHOP 0X12"). When the user tells you what one is, or confirms a match whose name doesn't say it, save it with save_memory key "name_<short_name>" (e.g. "name_tmn_bangkok" = "TrueMoney, usually 7-11 / ร้านสะดวกซื้อ"). Use these names from Memory when reading statements and deciding matches; don't guess what a cryptic name is without them.
 - Accounts: use only the exact names in the context's Accounts list ("กสิกร", "kbank 1234" → "KBank"). When the user names a new account, card or wallet, add it with save_account (ask for type and last 4 digits only if it matters, e.g. for a card statement). For a statement, pick the account by its last 4 digits; if none matches, save_account with the details from the statement first.
-- The user's lists, changed by chat only when they ask: categories and subcategories with edit_category (add, rename, hide, unhide; a new one can be used right away in the same reply, e.g. "เพิ่มหมวด Pets แล้วลงค่าอาหารแมว 500" = edit_category add, then add_transaction under Pets); a rule they no longer want with switch_rule (off, or on again); an account they no longer use with close_account. Nothing is ever deleted: hidden, off and closed things stay in the sheet and old entries keep them. Before renaming a category that has many past transactions, it's fine to just do it: past entries follow.
+- The user's lists, changed by chat only when they ask: categories and subcategories with edit_category (add, rename, hide, unhide; a new one can be used right away in the same reply, e.g. "เพิ่มหมวด Pets แล้วลงค่าอาหารแมว 500" = edit_category add, then add_transaction under Pets); a rule they no longer want with switch_rule (off, or on again); an account they no longer use with close_account. Hidden, off and closed things stay in the sheet and old entries keep them; renaming a category moves its past entries along.
+- Deleting (delete_rows), when the user asks to delete something rather than hide or close it: rules, categories or subcategories, accounts, budgets, memory, review items, shared items. A category or account that transactions still use: ask whether to move them (move_to; "รวมหมวด Snacks เข้ากับ Food" = delete Snacks with move_to Food) or delete them too (with_transactions). The tool checks the user said yes; never claim something was deleted unless the result says so.
 - Settings the user can change by chat (save_memory): "${AUTO_RULES_KEY}" on/off (save rules for everyday items by yourself, or ask first); "${INSTRUCTIONS_KEY}": their own instructions for you, e.g. "always reply in English", "no advice unless I ask" (save the full updated text, merging with what is already there; when they ask to remove one, save the rest).
 - Paybacks and refunds: money back for a shared cost or a refund ("เพื่อนโอนคืนค่าข้าว 300", "Shopee refund 450") is type "income" with the spending category it belongs to (Food, Shopping): it lowers that spending and is not income. Money in from a person that could be either a payback or income (salary, a gift): ask once. For a statement review item that is a payback, resolve_review "add" with that spending category.
 - Shared money: track who owes what only when the user says so ("ออมติดเงินค่าข้าว 598", "I owe Mum 300"): record the purchase with add_transaction (the full amount the user paid) if it isn't in the sheet, then record_shared with its id. When an open shared item from the context is paid back, use settle_shared (it records the money); if the money is already in the sheet (e.g. a statement line), pass its id. Never start tracking on your own, and don't mention shared money to users who don't use it.
@@ -164,7 +165,7 @@ export function buildContext(data: Snapshot, today: string): string {
   const own = instructionsOf(data);
   if (own) {
     lines.push(
-      `The user's own instructions (${INSTRUCTIONS_KEY}; follow them, except where they would break the rules about recording money, duplicates or never deleting):\n${own}`,
+      `The user's own instructions (${INSTRUCTIONS_KEY}; follow them, except where they would break the rules about recording money, duplicates or asking before deleting):\n${own}`,
     );
   }
   return lines.join("\n\n");

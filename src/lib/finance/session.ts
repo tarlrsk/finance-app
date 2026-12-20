@@ -8,9 +8,11 @@ import {
   newTransactionId,
   receiptOf,
   type BudgetRow,
+  type DeletableTab,
   type SharedItem,
   newSharedId,
   type ImportRecord,
+  type MemoryEntry,
   type Receipt,
   type ReviewItem,
   type Rule,
@@ -113,6 +115,18 @@ export class Session {
     readonly data: Snapshot,
     private now: () => string = () => nowBangkok(),
   ) {
+    // The first cells of every row as loaded: a delete names them, and the sheet store checks them again.
+    const keep = (tab: DeletableTab, rows: { row?: number }[], key: (x: never) => string[]) => {
+      for (const r of rows) if (r.row) this.loadedKeys.set(`${tab}:${r.row}`, key(r as never));
+    };
+    keep("Transactions", data.transactions, (x: Transaction) => [x.id]);
+    keep("Rules", data.rules, (x: Rule) => [x.pattern]);
+    keep("Categories", data.categories, (x: CategoryRow) => [x.category, x.subcategory]);
+    keep("Accounts", data.accounts, (x: AccountRow) => [x.name]);
+    keep("To review", data.reviews, (x: ReviewItem) => [x.id]);
+    keep("Budgets", data.budgets, (x: BudgetRow) => [x.category]);
+    keep("Shared", data.shared, (x: SharedItem) => [x.id]);
+    keep("Memory", data.memory, (x: MemoryEntry) => [x.key]);
     // An existing sheet gets its Accounts tab filled with the accounts it already uses.
     if (!data.accounts.length) {
       const used = [this.defaultAccount ?? "", ...data.transactions.filter((t) => t.status === "active").map((t) => t.account)];
@@ -208,6 +222,200 @@ export class Session {
     return account;
   }
 
+  private readonly loadedKeys = new Map<string, string[]>();
+
+  /** Transactions the previous reply saved ("[saved t_…]" lines): deleting one of them is an undo. */
+  justSaved = new Set<string>();
+
+  /** Whether a transaction was saved by this reply or the one before (deleting it needs no question). */
+  isFresh(id: string): boolean {
+    return this.justSaved.has(id) || this.ops.some((o) => o.kind === "add-transaction" && o.tx.id === id);
+  }
+
+  /**
+   * Removes a row from the data and the queued writes. A row added in this reply just isn't written;
+   * a row from the sheet gets a delete op with its first cells as loaded.
+   */
+  private removeRow<T extends { row?: number }>(tab: DeletableTab, list: T[], item: T, key: string[], isOp: (o: WriteOp) => boolean) {
+    const i = list.indexOf(item);
+    if (i !== -1) list.splice(i, 1);
+    const added = this.ops.some((o) => o.kind.startsWith("add-") && isOp(o));
+    for (let j = this.ops.length - 1; j >= 0; j--) if (isOp(this.ops[j])) this.ops.splice(j, 1);
+    if (!added) this.ops.push({ kind: "delete", tab, row: item.row, key: (item.row && this.loadedKeys.get(`${tab}:${item.row}`)) || key });
+  }
+
+  /** quiet: no receipt in the chat (many rows deleted with a category or account; a note sums it up). */
+  deleteTransaction(id: string, { quiet = false } = {}): Transaction | undefined {
+    const tx = this.data.transactions.find((t) => t.id === id);
+    if (!tx) return undefined;
+    this.removeRow("Transactions", this.data.transactions, tx, [tx.id], (o) => (o.kind === "add-transaction" || o.kind === "update-transaction") && o.tx.id === id);
+    const r = this.receipts.findIndex((x) => x.id === id);
+    const wasAdded = r !== -1 && this.receipts[r].action === "added";
+    if (r !== -1) this.receipts.splice(r, 1);
+    if (!wasAdded && !quiet) this.receipts.push(receiptOf(tx, "deleted"));
+    return tx;
+  }
+
+  deleteRule(pattern: string): Rule | undefined {
+    const key = normalizeLabel(pattern);
+    const rule = this.data.rules.find((r) => normalizeLabel(r.pattern) === key);
+    if (!rule) return undefined;
+    this.removeRow("Rules", this.data.rules, rule, [rule.pattern], (o) => (o.kind === "add-rule" || o.kind === "update-rule") && normalizeLabel(o.rule.pattern) === key);
+    return rule;
+  }
+
+  deleteBudget(category: string): BudgetRow | undefined {
+    const budget = this.data.budgets.find((b) => b.category.trim().toLowerCase() === category.trim().toLowerCase());
+    if (!budget) return undefined;
+    this.removeRow("Budgets", this.data.budgets, budget, [budget.category], (o) => (o.kind === "add-budget" || o.kind === "update-budget") && o.budget.category.toLowerCase() === budget.category.toLowerCase());
+    return budget;
+  }
+
+  deleteMemory(key: string): MemoryEntry | undefined {
+    const entry = this.data.memory.find((m) => m.key.toLowerCase() === key.trim().toLowerCase());
+    if (!entry) return undefined;
+    this.removeRow("Memory", this.data.memory, entry, [entry.key], (o) => (o.kind === "add-memory" || o.kind === "update-memory") && o.entry.key.toLowerCase() === entry.key.toLowerCase());
+    return entry;
+  }
+
+  deleteReview(id: string): ReviewItem | undefined {
+    const item = this.data.reviews.find((r) => r.id === id);
+    if (!item) return undefined;
+    this.removeRow("To review", this.data.reviews, item, [item.id], (o) => (o.kind === "add-review" || o.kind === "update-review") && o.item.id === id);
+    return item;
+  }
+
+  deleteShared(id: string): SharedItem | undefined {
+    const item = this.data.shared.find((x) => x.id === id);
+    if (!item) return undefined;
+    this.removeRow("Shared", this.data.shared, item, [item.id], (o) => (o.kind === "add-shared" || o.kind === "update-shared") && o.item.id === id);
+    return item;
+  }
+
+  private deleteCategoryRow(row: CategoryRow) {
+    this.removeRow("Categories", this.data.categories, row, [row.category, row.subcategory], (o) => (o.kind === "add-category" || o.kind === "update-category") && o.row === row);
+  }
+
+  /**
+   * Deletes a category (subcategory '' = all of it) or one subcategory. Transactions using a category must
+   * be moved (moveTo: another category of the same kind; this is also how two categories are merged) or
+   * deleted too (withTransactions). A deleted subcategory's transactions keep the category ('' or moveTo).
+   * check: only say what would happen.
+   */
+  deleteCategory(
+    category: string,
+    sub: string,
+    opts: { moveTo: string; withTransactions: boolean; check?: boolean },
+  ): { ok: string } | { error: string } {
+    const cats = this.categories;
+    const name = cats.find(category);
+    if (!name) return { error: `Unknown category '${category}'. The user's categories: ${cats.names.join(", ")}.` };
+    const lower = (s: string) => s.trim().toLowerCase();
+    if (!sub.trim()) {
+      if (lower(name) === lower(TRANSFER)) return { error: `${TRANSFER} can't be deleted (card bills, own accounts).` };
+      const kind = cats.kindOf(name)!;
+      if (kind === "expense" && cats.names.filter((n) => cats.kindOf(n) === "expense" && lower(n) !== lower(name)).length === 0) {
+        return { error: "That is the last spending category; it can't be deleted." };
+      }
+      const users = this.data.transactions.filter((t) => lower(t.category) === lower(name));
+      let target: string | undefined;
+      if (opts.moveTo.trim()) {
+        target = cats.find(opts.moveTo);
+        if (!target || cats.isHidden(target)) return { error: `Unknown category '${opts.moveTo}' to move to. Categories: ${cats.names.join(", ")}.` };
+        if (lower(target) === lower(name)) return { error: "move_to must be another category." };
+        if (cats.kindOf(target) !== kind) return { error: `'${target}' is not the same kind as '${name}' (${kind}); pick a ${kind} category.` };
+      } else if (users.length && !opts.withTransactions) {
+        return {
+          error: `${count(users.length, "transaction")} use '${name}'. Ask the user: move them to another category (move_to, e.g. to merge into it), or delete them too (with_transactions)?`,
+        };
+      }
+      const budget = this.data.budgets.find((b) => lower(b.category) === lower(name));
+      const targetBudget = target ? this.data.budgets.find((b) => lower(b.category) === lower(target)) : undefined;
+      const rules = this.data.rules.filter((r) => lower(r.category) === lower(name));
+      const what = [
+        users.length ? `${count(users.length, "transaction")} ${target ? `moved to ${target}` : "deleted"}` : "",
+        rules.length ? `${count(rules.length, "rule")} ${target ? `now → ${target}` : "deleted"}` : "",
+        budget ? (target && !targetBudget ? `its budget moved to ${target}` : `its budget (฿${budget.amount}) deleted${targetBudget ? ` (${target} keeps ฿${targetBudget.amount})` : ""}`) : "",
+      ].filter(Boolean);
+      const summary = `deleted category ${name}${what.length ? `: ${what.join(", ")}` : ""}`;
+      if (opts.check) return { ok: summary };
+      this.materializeCategories();
+      for (const t of users) {
+        if (target) this.patchQuietly(t.id, { category: target, subcategory: cats.findSub(target, t.subcategory) ?? "" });
+        else this.deleteTransaction(t.id, { quiet: true });
+      }
+      for (const r of rules) {
+        if (target) this.patchRule(r, { category: target, subcategory: cats.findSub(target, r.subcategory) ?? "" });
+        else this.deleteRule(r.pattern);
+      }
+      if (budget) {
+        if (target && !targetBudget) this.renameBudget(budget, target);
+        else this.deleteBudget(budget.category);
+      }
+      for (const row of this.data.categories.filter((r) => lower(r.category) === lower(name))) this.deleteCategoryRow(row);
+      this.notes.push(`Deleted category ${name}${what.length ? ` (${what.join(", ")})` : ""}`);
+      return { ok: summary };
+    }
+
+    const subName = cats.findSub(name, sub) ?? cats.findHiddenSub(name, sub);
+    if (!subName) return { error: `'${name}' has no subcategory '${sub}'. Its subcategories: ${cats.subcategories(name).join(", ") || "(none)"}.` };
+    let target = "";
+    if (opts.moveTo.trim()) {
+      const t = cats.findSub(name, opts.moveTo);
+      if (!t || lower(t) === lower(subName)) return { error: `move_to must be another subcategory of ${name}: ${cats.subcategories(name).join(", ")}, or ''.` };
+      target = t;
+    }
+    const same = (c: string, s: string) => lower(c) === lower(name) && lower(s) === lower(subName);
+    const users = this.data.transactions.filter((t) => same(t.category, t.subcategory));
+    const rules = this.data.rules.filter((r) => same(r.category, r.subcategory));
+    const what = [
+      users.length ? `${count(users.length, "transaction")} ${opts.withTransactions ? "deleted" : `now ${target ? `${name} > ${target}` : `${name} with no subcategory`}`}` : "",
+      rules.length ? `${count(rules.length, "rule")} updated` : "",
+    ].filter(Boolean);
+    const summary = `deleted ${name} > ${subName}${what.length ? `: ${what.join(", ")}` : ""}`;
+    if (opts.check) return { ok: summary };
+    this.materializeCategories();
+    for (const t of users) {
+      if (opts.withTransactions) this.deleteTransaction(t.id, { quiet: true });
+      else this.patchQuietly(t.id, { subcategory: target });
+    }
+    for (const r of rules) this.patchRule(r, { subcategory: target });
+    const kind = cats.kindOf(name)!;
+    for (const row of this.data.categories.filter((r) => same(r.category, r.subcategory))) this.deleteCategoryRow(row);
+    if (!this.data.categories.some((r) => lower(r.category) === lower(name))) this.addCategoryRow({ category: name, subcategory: "", kind, note: "" });
+    this.notes.push(`Deleted ${name} > ${subName}${what.length ? ` (${what.join(", ")})` : ""}`);
+    return { ok: summary };
+  }
+
+  /** Deletes an account. Its transactions must be moved to another account (moveTo) or deleted too. */
+  deleteAccount(name: string, opts: { moveTo: string; withTransactions: boolean; check?: boolean }): { ok: string } | { error: string } {
+    const found = this.accounts.find(name);
+    if (!found) return { error: `Unknown account '${name}'. The user's accounts: ${this.accounts.names.join(", ")}.` };
+    const account = this.data.accounts.find((a) => a.name === found.name)!;
+    const lower = (s: string) => s.trim().toLowerCase();
+    if (lower(this.defaultAccount ?? "") === lower(account.name)) {
+      return { error: `${account.name} is the default account. Ask which account should be the default now, save it (save_memory '${DEFAULT_ACCOUNT_KEY}'), then delete ${account.name}.` };
+    }
+    const users = this.data.transactions.filter((t) => lower(t.account) === lower(account.name));
+    let target: string | undefined;
+    if (opts.moveTo.trim()) {
+      target = this.accounts.find(opts.moveTo)?.name;
+      if (!target || target === account.name) return { error: `move_to must be another of the user's accounts: ${this.accounts.names.filter((n) => n !== account.name).join(", ")}.` };
+    } else if (users.length && !opts.withTransactions) {
+      return { error: `${count(users.length, "transaction")} use ${account.name}. Ask the user: move them to another account (move_to), or delete them too (with_transactions)? (To keep them, close_account instead.)` };
+    }
+    const what = users.length ? `${count(users.length, "transaction")} ${target ? `moved to ${target}` : "deleted"}` : "";
+    const summary = `deleted account ${account.name}${what ? `: ${what}` : ""}`;
+    if (opts.check) return { ok: summary };
+    for (const t of users) {
+      if (target) this.patchQuietly(t.id, { account: target });
+      else this.deleteTransaction(t.id, { quiet: true });
+    }
+    this.removeRow("Accounts", this.data.accounts, account, [account.name], (o) => (o.kind === "add-account" || o.kind === "update-account") && o.account.name === account.name);
+    this.notes.push(`Deleted account ${account.name}${what ? ` (${what})` : ""}`);
+    return { ok: summary };
+  }
+
   /** The user's categories as they are now (changes made earlier in this reply included). */
   get categories(): Categories {
     return new Categories(this.data.categories);
@@ -218,7 +426,7 @@ export class Session {
 
   /**
    * Adds, renames, hides or unhides a category (subcategory '' = the whole category) or one subcategory.
-   * A rename also updates past transactions, rules and budgets. Rows are never deleted: hiding marks them.
+   * A rename also updates past transactions, rules and budgets. Hiding marks rows (deleting is deleteCategory).
    */
   editCategory(input: {
     action: "add" | "rename" | "hide" | "unhide";
@@ -643,7 +851,7 @@ export class Session {
     return item;
   }
 
-  /** Marks a review item resolved (rows are never deleted). */
+  /** Marks a review item resolved. */
   resolveReview(id: string): ReviewItem | undefined {
     const i = this.data.reviews.findIndex((r) => r.id === id);
     if (i === -1) return undefined;

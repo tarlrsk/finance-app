@@ -16,7 +16,9 @@ each user's money data in their own Google Sheet, Claude API for replies.
 
 ## Non-negotiable rules
 - **Money data lives only in the user's sheet.** No database of transactions on our side.
-- **Never delete rows** in a sheet. Corrections update a row; review items are marked resolved.
+- **Rows are deleted only when the user asks** (`delete_rows`). Undoing what was just saved goes at once;
+  anything older or several rows needs the user's yes, checked in code. A row is re-read just before it is
+  deleted and nothing is written if it changed. Hide / turn off / close / void remain for keeping history.
   Missing tabs/headers may be added; a header that differs is reported, never overwritten.
 - **Duplicates: code finds, AI (or the user) decides** (step 3): imported statements tracked by account + month;
   certain duplicates (same ref, or same date + amount + account) are handled by code; every possible match

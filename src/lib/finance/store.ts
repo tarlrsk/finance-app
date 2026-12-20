@@ -1,11 +1,11 @@
 // Where money data is read from and written to. The app uses the Google Sheet store;
 // tests and the AI check use the in-memory store.
-import { emptySnapshot, type Snapshot, type WriteOp } from "@/lib/finance/model";
+import { emptySnapshot, type DeletableTab, type Snapshot, type WriteOp } from "@/lib/finance/model";
 
 export interface FinanceStore {
   /** Reads transactions, rules, memory, review items and imports in one go (once per chat message). */
   load(): Promise<Snapshot>;
-  /** Writes the changes from one chat message. Only adds or updates rows; never deletes. */
+  /** Writes the changes from one chat message: adds, updates, and deletes the user asked for. */
   commit(ops: WriteOp[]): Promise<void>;
 }
 
@@ -20,6 +20,25 @@ export class MemoryStore implements FinanceStore {
 
   async load(): Promise<Snapshot> {
     return structuredClone(this.data);
+  }
+
+  /** Removes the first row of a tab whose key cells match (the in-memory rows have no row numbers). */
+  private remove(tab: DeletableTab, key: string[]) {
+    const lower = (s: string) => s.trim().toLowerCase();
+    const same = (cells: string[]) => key.every((k, i) => lower(k) === lower(cells[i] ?? ""));
+    const drop = <T,>(rows: T[], cells: (x: T) => string[]) => {
+      const i = rows.findIndex((x) => same(cells(x)));
+      if (i !== -1) rows.splice(i, 1);
+    };
+    const d = this.data;
+    if (tab === "Transactions") drop(d.transactions, (x) => [x.id]);
+    else if (tab === "Rules") drop(d.rules, (x) => [x.pattern]);
+    else if (tab === "Categories") drop(d.categories, (x) => [x.category, x.subcategory]);
+    else if (tab === "Accounts") drop(d.accounts, (x) => [x.name]);
+    else if (tab === "To review") drop(d.reviews, (x) => [x.id]);
+    else if (tab === "Budgets") drop(d.budgets, (x) => [x.category]);
+    else if (tab === "Shared") drop(d.shared, (x) => [x.id]);
+    else drop(d.memory, (x) => [x.key]);
   }
 
   async commit(ops: WriteOp[]): Promise<void> {
@@ -79,6 +98,9 @@ export class MemoryStore implements FinanceStore {
           this.data.categories = this.data.categories.map((c) =>
             c.category === op.was.category && c.subcategory === op.was.subcategory ? op.row : c,
           );
+          break;
+        case "delete":
+          this.remove(op.tab, op.key);
           break;
         case "update-account":
           this.data.accounts = this.data.accounts.map((a) =>

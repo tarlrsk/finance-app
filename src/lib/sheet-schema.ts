@@ -1,7 +1,7 @@
 import { APP_NAME } from "@/lib/app-name";
 
 // The layout of each user's Google Sheet. The sheet is the only place money data lives.
-// Rows are never deleted: corrections update a row, finished review items are marked resolved.
+// Rows are deleted only when the user asks (delete_rows); otherwise corrections update a row.
 // Changing a header here only affects new sheets; existing sheets are checked, never rewritten.
 
 export const SHEET_VERSION = "v1";
@@ -23,7 +23,7 @@ export const TABS = {
     "Statement ref",
     "Created at",
     "Updated at",
-    "Status", // active | void (rows are never deleted; void rows don't count)
+    "Status", // active | void (void rows stay but don't count)
     "Subcategory",
     "Description", // raw statement/slip text
   ],

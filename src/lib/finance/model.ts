@@ -116,7 +116,10 @@ export const emptySnapshot = (): Snapshot => ({
   shared: [],
 });
 
-/** A change to write back after the reply. Rows are only ever added or updated, never deleted. */
+/** Tabs a row can be deleted from (only when the user asks: see the delete rules in tools.ts). */
+export type DeletableTab = "Transactions" | "Rules" | "Categories" | "Accounts" | "To review" | "Budgets" | "Shared" | "Memory";
+
+/** A change to write back after the reply. A delete names the row and what its first cells must still be. */
 export type WriteOp =
   | { kind: "add-transaction"; tx: Transaction }
   | { kind: "update-transaction"; tx: Transaction }
@@ -135,12 +138,15 @@ export type WriteOp =
   | { kind: "update-shared"; item: SharedItem }
   // Category rows have no id: an update says which row it was (category + subcategory when loaded).
   | { kind: "add-category"; row: CategoryRow }
-  | { kind: "update-category"; row: CategoryRow; was: { category: string; subcategory: string } };
+  | { kind: "update-category"; row: CategoryRow; was: { category: string; subcategory: string } }
+  // key: the row's first cells as loaded (ID, pattern, name…; category + subcategory). The sheet store checks
+  // them again just before deleting, so a row that moved (edited by hand meanwhile) is never deleted by mistake.
+  | { kind: "delete"; tab: DeletableTab; row?: number; key: string[] };
 
 /** What the chat shows under a reply after a transaction was saved or changed. */
 export type Receipt = {
   id: string;
-  action: "added" | "updated" | "voided" | "linked";
+  action: "added" | "updated" | "voided" | "linked" | "deleted";
   date: string;
   amount: number;
   type: TxType;

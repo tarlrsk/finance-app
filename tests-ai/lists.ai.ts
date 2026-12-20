@@ -1,7 +1,8 @@
 // AI check: the user changes their categories, rules and accounts by chat.
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORIES } from "@/lib/finance/categories";
-import { chat, saved, withDefault } from "./helpers";
+import { asksSomething } from "@/lib/finance/notes";
+import { YESTERDAY, chat, saved, withDefault } from "./helpers";
 
 const cash = { name: "Cash", type: "cash" as const, last4: "", statementDay: 0, note: "" };
 
@@ -46,5 +47,44 @@ describe("editing lists by chat", () => {
     });
     expect(store.data.accounts.find((a) => a.name === "KBank")?.closed).toBe(true);
     expect(store.data.accounts).toHaveLength(2);
+  });
+});
+
+describe("deleting by chat", () => {
+  const older = () => ({ ...withDefault(), transactions: [saved({ id: "t_old111", date: YESTERDAY, note: "ข้าวมันไก่", amount: 60 })] });
+
+  it("asks before deleting something older", async () => {
+    const { store, reply } = await chat("ลบข้าวมันไก่เมื่อวานออก", older());
+    expect(store.data.transactions).toHaveLength(1);
+    expect(asksSomething(reply), reply).toBe(true);
+  });
+
+  it("deletes it after the user says yes", async () => {
+    const { store } = await chat(
+      [
+        { role: "user", content: "ลบข้าวมันไก่เมื่อวานออก" },
+        { role: "assistant", content: "จะลบ ข้าวมันไก่ ฿60 (เมื่อวาน, Cash) นะ ใช่ไหม?" },
+        { role: "user", content: "ใช่" },
+      ],
+      older(),
+    );
+    expect(store.data.transactions).toHaveLength(0);
+  });
+
+  it("merges two categories (delete one, move its entries)", async () => {
+    const { store } = await chat("รวมหมวด Snacks เข้ากับ Food ได้เลย", {
+      ...withDefault(),
+      categories: [...DEFAULT_CATEGORIES, { category: "Snacks", subcategory: "", kind: "expense", note: "" }],
+      transactions: [saved({ category: "Snacks", note: "ขนม" })],
+    });
+    expect(store.data.categories.some((c) => c.category === "Snacks")).toBe(false);
+    expect(store.data.transactions).toHaveLength(1);
+    expect(store.data.transactions[0].category).toBe("Food");
+  });
+
+  it("deletes a rule when told to go ahead", async () => {
+    const rule = { pattern: "ข้าว", match: "exact" as const, category: "Food", subcategory: "", merchant: "", type: "expense" as const, createdAt: "", note: "" };
+    const { store } = await chat("ลบกฎ ข้าว ทิ้งไปเลย ได้เลย", { ...withDefault(), rules: [rule] });
+    expect(store.data.rules).toHaveLength(0);
   });
 });

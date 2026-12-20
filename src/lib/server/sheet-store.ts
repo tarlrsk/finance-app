@@ -2,7 +2,7 @@ import "server-only";
 import { fromSheetDateTime, fromSheetSerial, isIsoDate } from "@/lib/finance/dates";
 import { ACCOUNT_TYPES, type AccountRow, type AccountType } from "@/lib/finance/accounts";
 import type { CategoryKind, CategoryRow } from "@/lib/finance/categories";
-import type { BudgetRow, SharedItem, ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
+import type { BudgetRow, DeletableTab, SharedItem, ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
 import type { FinanceStore } from "@/lib/finance/store";
 import { columnLetter, TABS } from "@/lib/sheet-schema";
 import { SHEETS, google } from "@/lib/server/sheets";
@@ -23,7 +23,7 @@ const LAST = {
 
 type WritableTab = keyof typeof LAST;
 
-/** The user's Google Sheet as a FinanceStore: reads in one call, writes only adds and updates. */
+/** The user's Google Sheet as a FinanceStore: reads in one call; writes adds, updates, then deletes the user asked for. */
 export class SheetStore implements FinanceStore {
   constructor(
     private accessToken: string,
@@ -63,6 +63,9 @@ export class SheetStore implements FinanceStore {
   }
 
   async commit(ops: WriteOp[]): Promise<void> {
+    const deletes = ops.filter((o): o is Extract<WriteOp, { kind: "delete" }> => o.kind === "delete");
+    // Checked before anything is written: if a row to delete no longer holds what was loaded, nothing is written.
+    const sheetIds = deletes.length ? await this.checkDeletes(deletes) : undefined;
     const updates: { range: string; values: Cell[][] }[] = [];
     const adds: Record<WritableTab, Cell[][]> = {
       Transactions: [],
@@ -171,6 +174,41 @@ export class SheetStore implements FinanceStore {
       );
     }
     await Promise.all(calls);
+
+    // Deletes last, bottom row first, so the row numbers used above (and below) stay right.
+    if (deletes.length && sheetIds) {
+      const requests = [...deletes]
+        .sort((a, b) => b.row! - a.row!)
+        .map((d) => ({
+          deleteDimension: {
+            range: { sheetId: sheetIds.get(d.tab), dimension: "ROWS", startIndex: d.row! - 1, endIndex: d.row! },
+          },
+        }));
+      await google(this.accessToken, `${base}:batchUpdate`, { method: "POST", body: JSON.stringify({ requests }) });
+    }
+  }
+
+  /** Reads each row to delete again and returns the tabs' sheet ids; throws if any row changed. */
+  private async checkDeletes(deletes: Extract<WriteOp, { kind: "delete" }>[]): Promise<Map<DeletableTab, number>> {
+    for (const d of deletes) if (!d.row) throw new Error(`row to delete in ${d.tab} has no row number`);
+    const rows = new Set(deletes.map((d) => `${d.tab}:${d.row}`));
+    if (rows.size !== deletes.length) throw new Error("the same row is deleted twice");
+    const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
+    for (const d of deletes) params.append("ranges", `'${d.tab}'!A${d.row}:${columnLetter(d.key.length)}${d.row}`);
+    const base = `${SHEETS}/${this.spreadsheetId}`;
+    const [values, meta] = await Promise.all([
+      google<{ valueRanges: { values?: Cell[][] }[] }>(this.accessToken, `${base}/values:batchGet?${params}`),
+      google<{ sheets: { properties: { sheetId: number; title: string } }[] }>(this.accessToken, `${base}?fields=sheets.properties(sheetId,title)`),
+    ]);
+    deletes.forEach((d, i) => {
+      const cells = values.valueRanges[i]?.values?.[0] ?? [];
+      const same = d.key.every((k, j) => text(cells[j]).toLowerCase() === k.trim().toLowerCase());
+      if (!same) throw new Error(`row ${d.row} of ${d.tab} changed since it was read; nothing deleted`);
+    });
+    const ids = new Map<DeletableTab, number>();
+    for (const s of meta.sheets) ids.set(s.properties.title as DeletableTab, s.properties.sheetId);
+    for (const d of deletes) if (!ids.has(d.tab)) throw new Error(`no ${d.tab} tab`);
+    return ids;
   }
 }
 

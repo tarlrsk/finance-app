@@ -12,7 +12,7 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 - Each user signs in with Google. The app creates their own Google Sheet with tabs:
   Transactions, Rules, To review, Summary, Memory, Imported.
 - All money data lives only in their sheet. Chat history is stored on the phone (localStorage).
-- Never delete rows.
+- Delete rows only when the user asks (older ones after their yes).
 
 ## AI
 - Claude API with tool use. Haiku 5.5 for quick notes ("ข้าว 60"); Sonnet 5.5 for questions/advice and statements.
@@ -109,6 +109,9 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Everything editable by chat: categories and subcategories (add, rename with past entries following, hide,
       unhide; usable in the same message), rules (turn off/on), accounts (close/reopen); nothing is deleted
 - [x] `npm run ai-check` passes with list editing (49 checks)
+- [x] Real deletes by chat (transactions, rules, categories, accounts, budgets, memory, review, shared): undo of
+      what was just saved at once, anything else after the user's yes; merging categories = delete with move_to
+- [x] `npm run ai-check` passes with deletes (53 checks)
 - [ ] Import from my old sheet (later)
 
 ## Step 4 — Memory tab, budget, in-chat charts

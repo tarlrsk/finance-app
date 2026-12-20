@@ -13,6 +13,13 @@ import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, MAX_INSTRUCTIONS,
 /** The user asked for a rule, or said yes to one. */
 const AGREES = /กฎ|rule|ใช่|โอเค|ตกลง|ได้เลย|เอาเลย|จำไว้|เซฟ|บันทึกเป็น|\b(yes|yep|ok|okay|sure|save|remember)\b/i;
 
+/** The user said yes to a delete (or asked for it with "ลบเลย", "go ahead"…), and not no. */
+const CONFIRMS = /ใช่|โอเค|ตกลง|ได้เลย|เอาเลย|ลบเลย|ลบได้|ลบไปเลย|ยืนยัน|ถูกต้อง|^\s*(ครับ|ค่ะ|คับ|จ้า|อือ|เออ)\s*$|\b(yes|yep|yeah|ok|okay|sure|confirm(ed)?|go ahead|do it|delete (it|them))\b/i;
+const REFUSES = /ไม่ใช่|ไม่เอา|ไม่ต้อง|อย่า|ยังไม่|เดี๋ยว|\b(no|nope|don'?t|cancel|wait)\b/i;
+export const confirmsDelete = (text: string) => CONFIRMS.test(text) && !REFUSES.test(text);
+
+const DELETABLE = ["transaction", "rule", "category", "account", "budget", "memory", "review", "shared"] as const;
+
 type Tool = Anthropic.Beta.BetaTool;
 
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
@@ -85,7 +92,7 @@ export function buildTools(): Tool[] {
   ),
   tool(
     "update_transaction",
-    "Change a saved transaction by its id (from '[saved t_…]' lines or search results). To cancel or 'delete' one, set status to 'void': rows are never deleted. Pass null for fields that don't change.",
+    "Change a saved transaction by its id (from '[saved t_…]' lines or search results). status 'void' keeps the row but stops it counting (only when the user wants to keep a record); to delete, use delete_rows. Pass null for fields that don't change.",
     {
       id: str,
       date: nullable(str),
@@ -269,6 +276,21 @@ export function buildTools(): Tool[] {
     },
   ),
   plainTool(
+    "delete_rows",
+    "Delete rows from the user's sheet when they ask. Undoing a transaction just saved (this reply or the '[saved t_…]' lines of the previous one) is done at once; anything else needs the user's yes first: the tool says so, then list exactly what will go and ask. A category or account still used by transactions needs move_to (another one; this is also how two categories are merged) or with_transactions true (delete those too): ask the user which.",
+    {
+      what: { type: "string", enum: [...DELETABLE] },
+      items: {
+        type: "array",
+        items: str,
+        description:
+          "What to delete: transaction ids (t_…), rule patterns, category names ('Food', or 'Food > Coffee' for a subcategory), account names, budget categories, memory keys, review ids (r_…) or shared ids (s_…).",
+      },
+      move_to: { ...str, description: "For a category or account in use: where its transactions go (a category, 'Food > Coffee'-style subcategory of the same category, or an account). Else ''." },
+      with_transactions: { type: "boolean", description: "For a category or account: delete its transactions too. Else false." },
+    },
+  ),
+  plainTool(
     "switch_rule",
     "Turn a saved rule off (it stays in the Rules tab but is no longer used) or back on, when the user asks. To change what a rule does, use save_rule with the same pattern instead.",
     {
@@ -433,6 +455,12 @@ const schemas = {
     new_name: z.string().trim().max(40),
     kind: z.enum(["expense", "income", "transfer", ""]),
   }),
+  delete_rows: z.object({
+    what: z.enum(DELETABLE),
+    items: z.array(z.string().trim().min(1).max(80)).min(1).max(50),
+    move_to: z.string().trim().max(80),
+    with_transactions: z.boolean(),
+  }),
   switch_rule: z.object({ pattern: z.string().trim().min(1).max(60), on: z.boolean() }),
   close_account: z.object({ name: z.string().trim().min(1).max(60), closed: z.boolean() }),
 } as const;
@@ -472,6 +500,82 @@ function checkCategory(
 }
 
 const isFail = (x: object): x is ToolResult => "isError" in x;
+
+/** "Food > Coffee" → ["Food", "Coffee"]; "Food" → ["Food", ""]. */
+const splitCategory = (s: string): [string, string] => {
+  const [c, ...rest] = s.split(">");
+  return [c.trim(), rest.join(">").trim()];
+};
+
+/**
+ * Deletes what the user asked for. Everything is checked first, so either all of it goes or nothing does.
+ * Without the user's yes, only an undo of one just-saved transaction (or something made in this reply) goes.
+ */
+function deleteRows(session: Session, i: z.infer<typeof schemas.delete_rows>): ToolResult {
+  const items = [...new Set(i.items)];
+  const opts = { moveTo: i.move_to, withTransactions: i.with_transactions };
+  const made = (o: { kind: string }, match: boolean) => o.kind.startsWith("add-") && match;
+
+  // 1. Find everything (and what would happen) without changing anything.
+  const found: { item: string; label: string; fresh: boolean }[] = [];
+  const missing: string[] = [];
+  for (const item of items) {
+    if (i.what === "transaction") {
+      const t = session.data.transactions.find((x) => x.id === item);
+      if (!t) missing.push(item);
+      else found.push({ item, label: `${t.date} ${t.merchant || t.note || t.category} ฿${t.amount} (${t.account})`, fresh: session.isFresh(t.id) });
+    } else if (i.what === "category") {
+      const [c, s] = splitCategory(item);
+      const r = session.deleteCategory(c, s, { ...opts, check: true });
+      if ("error" in r) return fail(r.error);
+      const fresh = session.ops.some((o) => o.kind === "add-category" && o.row.category.toLowerCase() === c.toLowerCase()) && !session.data.transactions.some((t) => t.category.toLowerCase() === c.toLowerCase());
+      found.push({ item, label: r.ok, fresh });
+    } else if (i.what === "account") {
+      const r = session.deleteAccount(item, { ...opts, check: true });
+      if ("error" in r) return fail(r.error);
+      found.push({ item, label: r.ok, fresh: false });
+    } else {
+      const lower = item.toLowerCase();
+      const d = session.data;
+      const hit =
+        i.what === "rule" ? d.rules.find((r) => r.pattern.trim().toLowerCase() === lower) && { label: `rule "${item}"`, fresh: session.ops.some((o) => made(o, o.kind === "add-rule" && o.rule.pattern.toLowerCase() === lower)) }
+        : i.what === "budget" ? d.budgets.find((b) => b.category.toLowerCase() === lower) && { label: `budget ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-budget" && o.budget.category.toLowerCase() === lower)) }
+        : i.what === "memory" ? d.memory.find((m) => m.key.toLowerCase() === lower) && { label: `memory ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-memory" && o.entry.key.toLowerCase() === lower)) }
+        : i.what === "review" ? d.reviews.find((r) => r.id === item) && { label: `review item ${item}`, fresh: false }
+        : d.shared.find((x) => x.id === item) && { label: `shared item ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-shared" && o.item.id === item)) };
+      if (!hit) missing.push(item);
+      else found.push({ item, ...hit });
+    }
+  }
+  if (missing.length) return fail(`Not found: ${missing.join(", ")}. Nothing was deleted. Check the ids or names in the context (search_transactions for older transactions).`);
+
+  // 2. The user's yes, unless it is an undo of one thing just made.
+  const isUndo = found.length === 1 && found[0].fresh && !opts.withTransactions;
+  if (!isUndo && !confirmsDelete(session.userText)) {
+    return fail(
+      `Not deleted yet: the user must confirm first. Ask them, listing exactly what will go: ${found.map((f) => f.label).join("; ")}. Call delete_rows again after they say yes.`,
+    );
+  }
+
+  // 3. Delete.
+  for (const f of found) {
+    if (i.what === "transaction") session.deleteTransaction(f.item);
+    else if (i.what === "category") session.deleteCategory(...splitCategory(f.item), opts);
+    else if (i.what === "account") session.deleteAccount(f.item, opts);
+    else {
+      if (i.what === "rule") session.deleteRule(f.item);
+      else if (i.what === "budget") session.deleteBudget(f.item);
+      else if (i.what === "memory") session.deleteMemory(f.item);
+      else if (i.what === "review") session.deleteReview(f.item);
+      else session.deleteShared(f.item);
+      session.notes.push(`Deleted ${f.label}`);
+    }
+  }
+  return ok({
+    deleted: found.map((f) => f.label),
+    ...(isUndo ? {} : { note: "Tell the user it's deleted, and once (briefly) that the sheet's File → Version history can bring it back." }),
+  });
+}
 
 /** New money can't go to an account the user closed. */
 function closedError(session: Session, name: string): ToolResult | undefined {
@@ -824,6 +928,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       const r = session.editCategory({ action: i.action, category: i.category, subcategory: i.subcategory, newName: i.new_name, kind: i.kind });
       return "error" in r ? fail(r.error) : ok({ done: r.ok });
     }
+    case "delete_rows":
+      return deleteRows(session, input as z.infer<typeof schemas.delete_rows>);
     case "switch_rule": {
       const i = input as z.infer<typeof schemas.switch_rule>;
       const r = session.switchRule(i.pattern, i.on);

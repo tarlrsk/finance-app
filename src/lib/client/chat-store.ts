@@ -26,7 +26,7 @@ export type ChatMessage = {
  */
 export function contentForHistory(m: ChatMessage): string {
   const lines = (m.receipts ?? []).map(
-    (r) => `[${r.action === "voided" ? "voided" : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})]`,
+    (r) => `[${r.action === "voided" || r.action === "deleted" ? r.action : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})]`,
   );
   const files = (m.files ?? []).map((f) => (f.kind === "photo" ? `[photo sent: ${f.name}]` : `[statement sent: ${f.name}]`));
   const cards = (m.cards ?? []).map((c) => `[${c.kind === "budget" ? "budget card" : `${c.kind} chart`} shown${"month" in c ? ` for ${c.month}` : ""}]`);

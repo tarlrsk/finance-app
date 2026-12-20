@@ -36,6 +36,8 @@ export async function runChat(input: ChatInput) {
   const last = messages[messages.length - 1].content;
   session.userText = last;
   const previous = messages.length > 1 ? messages[messages.length - 2] : undefined;
+  // What the previous reply saved: "delete that" right after is an undo, done without asking.
+  if (previous?.role === "assistant") for (const m of previous.content.matchAll(/\[saved (t_[a-z0-9]+)/g)) session.justSaved.add(m[1]);
   const hasFiles = Boolean(attachments?.images?.length || attachments?.statement);
   if (attachments?.images?.length) session.source = "slip";
   if (attachments?.statement) session.statement = attachments.statement;

@@ -175,3 +175,12 @@ deleted: Categories, Rules and Accounts got a Status column (hidden / off / clos
 account keeps its old entries (totals unchanged) but can't take new ones; an off rule is ignored. Renaming a
 category updates past transactions, rules and its budget; merging two categories is refused for now; Transfer
 can't be renamed or hidden; the default account can't be closed until another is the default.
+
+**2026-12-20 · Real deletes when the user asks** — by: user (replaces "never delete rows")
+Like a Claude Project, the AI can delete rows (delete_rows): transactions, rules, categories/subcategories,
+accounts, budgets, memory, review and shared items. Undoing one transaction the previous reply saved (or anything
+made in this reply) goes at once; anything older or several items needs the user's yes, checked in code against
+their message. A category or account still in use needs move_to (also how two categories are merged) or
+with_transactions. Transfer, the last spending category and the default account can't be deleted. The sheet
+store re-reads each row just before deleting and writes nothing if it changed; deletes run last, bottom row
+first. Undo: the sheet's File → Version history. Hide / off / close / void stay for keeping history.

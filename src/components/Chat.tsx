@@ -296,6 +296,7 @@ const STATUS_TEXT: Record<string, string> = {
   edit_category: "Updating your categories…",
   switch_rule: "Updating the rule…",
   close_account: "Updating the account…",
+  delete_rows: "Deleting…",
 };
 
 function Message({
@@ -389,7 +390,7 @@ function Message({
 }
 
 function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
-  const voided = r.action === "voided";
+  const voided = r.action === "voided" || r.action === "deleted";
   const sign = r.type === "income" ? "+" : "−";
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
   const when = r.date === today ? "Today" : new Date(`${r.date}T00:00:00`).toLocaleDateString("th-TH", { day: "numeric", month: "short" });
@@ -403,7 +404,7 @@ function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
       <div className="min-w-0 flex-1">
         <div className={`truncate font-medium ${voided ? "line-through" : ""}`}>{r.label || r.category}</div>
         <div className="truncate text-xs text-subtle">
-          {[r.subcategory ? `${r.category} · ${r.subcategory}` : r.category, r.account, when, r.action === "updated" ? "updated" : r.action === "linked" ? "matched statement" : voided ? "cancelled" : ""]
+          {[r.subcategory ? `${r.category} · ${r.subcategory}` : r.category, r.account, when, r.action === "updated" ? "updated" : r.action === "linked" ? "matched statement" : r.action === "deleted" ? "deleted" : voided ? "cancelled" : ""]
             .filter(Boolean)
             .join(" · ")}
         </div>

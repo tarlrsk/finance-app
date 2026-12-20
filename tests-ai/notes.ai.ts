@@ -160,13 +160,12 @@ describe("corrections", () => {
     expect(store.data.transactions[0]).toMatchObject({ id: "t_abc123", amount: 80, status: "active" });
   });
 
-  it("voids instead of deleting", async () => {
+  it("deletes what was just saved without asking", async () => {
     const { store } = await chat([...history, { role: "user", content: "ลบอันเมื่อกี้" }], {
       ...withDefault(),
       transactions: [saved({})],
     });
-    expect(store.data.transactions).toHaveLength(1);
-    expect(store.data.transactions[0].status).toBe("void");
+    expect(store.data.transactions).toHaveLength(0);
   });
 });
 

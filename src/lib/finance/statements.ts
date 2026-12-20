@@ -1,6 +1,6 @@
 // Statement import. The AI reads the PDF into lines; code then sorts each line, and the AI (or the
 // user, in "ask" mode) decides only the uncertain matches. Code finds every possible match, so none
-// is missed, and keeps the guarantees: rows are never deleted and a note matches at most one line.
+// is missed, and keeps the guarantees: an import never deletes rows and a note matches at most one line.
 //
 // For each statement line, in order:
 //   1. certain duplicates, no AI:
