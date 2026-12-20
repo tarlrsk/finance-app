@@ -683,7 +683,7 @@ function Composer({
                 submit();
               }
             }}
-            placeholder={pending.length ? "Add a note (optional)" : "ข้าว 60, ค่ารถ 45 … or ask a question"}
+            placeholder={pending.length ? "Add a note (optional)" : "ข้าว 60 … or ask anything"}
             className="max-h-40 flex-1 resize-none bg-transparent px-1 py-2 text-base outline-none placeholder:text-subtle"
           />
           {streaming ? (
