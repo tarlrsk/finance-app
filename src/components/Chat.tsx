@@ -57,20 +57,55 @@ export function Chat({
   const [visible, setVisible] = useState<{ top: number; height: number } | null>(() =>
     window.visualViewport ? { top: window.visualViewport.offsetTop, height: window.visualViewport.height } : null,
   );
+  // While the keyboard slides, the list shrinks or grows and fires scroll events that aren't the user's:
+  // those must not change whether we stick to the newest message.
+  const resizingUntil = useRef(0);
+  const closedByDrag = useRef(false); // the user dragged the messages: let them read, don't jump to the bottom
+  // The keyboard is up while a text box is selected on a phone (more reliable than comparing heights).
+  const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
     const vv = window.visualViewport;
-    if (!vv) return;
-    const onChange = () => {
-      setVisible({ top: vv.offsetTop, height: vv.height });
-      if (vv.offsetTop === 0 && window.scrollY !== 0) window.scrollTo(0, 0); // undo iOS scrolling the page
+    const toBottom = () => {
       const el = scrollRef.current;
-      if (el && stickToBottom.current) requestAnimationFrame(() => (el.scrollTop = el.scrollHeight));
+      if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
     };
-    vv.addEventListener("resize", onChange);
-    vv.addEventListener("scroll", onChange);
+    // iOS reports the final size only when the keyboard animation ends: scroll now and once more after it.
+    const settle = () => {
+      resizingUntil.current = Date.now() + 700;
+      requestAnimationFrame(toBottom);
+      setTimeout(toBottom, 350);
+    };
+    const onChange = () => {
+      if (vv) setVisible({ top: vv.offsetTop, height: vv.height });
+      if (vv?.offsetTop === 0 && window.scrollY !== 0) window.scrollTo(0, 0); // undo iOS scrolling the page
+      if (!closedByDrag.current) settle();
+    };
+    const isTextBox = (t: EventTarget | null) =>
+      t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && ["text", "password", "search"].includes(t.type));
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    const onFocus = (e: FocusEvent) => {
+      if (!touch || !isTextBox(e.target)) return;
+      const el = scrollRef.current; // was the user at the bottom before the keyboard moved anything?
+      if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      setKeyboard(true);
+      settle();
+    };
+    const onBlur = (e: FocusEvent) => {
+      if (!touch || !isTextBox(e.target)) return;
+      setKeyboard(false);
+      // The keyboard keeps resizing the screen for a moment after it starts closing: stay put through that.
+      if (closedByDrag.current) setTimeout(() => (closedByDrag.current = false), 1000);
+      else settle();
+    };
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("focusout", onBlur);
+    vv?.addEventListener("resize", onChange);
+    vv?.addEventListener("scroll", onChange);
     return () => {
-      vv.removeEventListener("resize", onChange);
-      vv.removeEventListener("scroll", onChange);
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("focusout", onBlur);
+      vv?.removeEventListener("resize", onChange);
+      vv?.removeEventListener("scroll", onChange);
     };
   }, []);
 
@@ -174,7 +209,7 @@ export function Chat({
     <div
       className="flex h-dvh flex-col"
       // With the keyboard up, the home-bar space under the text box is covered anyway: drop it (see .composer).
-      data-keyboard={visible && window.innerHeight - visible.height > 120 ? "" : undefined}
+      data-keyboard={keyboard ? "" : undefined}
       style={visible ? { position: "fixed", insetInline: 0, top: visible.top, height: visible.height } : undefined}
     >
       <header className="flex items-center gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
@@ -237,9 +272,13 @@ export function Chat({
         // Like a native chat: dragging the messages puts the keyboard away.
         onTouchMove={() => {
           const active = document.activeElement;
-          if (active instanceof HTMLTextAreaElement) active.blur();
+          if (active instanceof HTMLTextAreaElement) {
+            closedByDrag.current = true;
+            active.blur();
+          }
         }}
         onScroll={(e) => {
+          if (Date.now() < resizingUntil.current) return; // the keyboard moved, not the user
           const el = e.currentTarget;
           stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
