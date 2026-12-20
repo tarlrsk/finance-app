@@ -58,6 +58,8 @@ export const TABS = {
     "Created at",
   ],
   Memory: ["Key", "Value", "Updated at"],
+  // Names on statements: as banks print them, separated by ";". Who: me | partner | family | friend | other.
+  People: ["Name", "Names on statements", "Who", "Category", "Subcategory", "Note", "Updated at"],
   Imported: [
     "Account",
     "Month",

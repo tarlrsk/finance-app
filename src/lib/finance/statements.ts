@@ -9,17 +9,22 @@
 //   2. possible matches: notes/slips not yet confirmed, same direction, within ±7 days and a close amount
 //      (any account) → "match": the AI decides same / different / unsure (see Session.decideMatches)
 //   3. a saved rule matches the description → add with the rule's category
-//   4. the AI was sure of the category → add
-//   5. otherwise → To review, with the AI's question
+//   4. a person from the People tab (by statement name): named as the user calls them; the user's own
+//      name → Transfer; a person with a usual category → add with it
+//   5. the AI was sure of the category → add
+//   6. otherwise → To review, with the AI's question
 // After the lines: notes for this account in the statement's dates that no line touched are reported.
 import { daysBetween } from "@/lib/finance/dates";
-import type { Categories } from "@/lib/finance/categories";
+import { TRANSFER, type Categories } from "@/lib/finance/categories";
 import type { Rule, Snapshot, Transaction, TxType } from "@/lib/finance/model";
 import { findMatchingRule } from "@/lib/finance/notes";
+import { People, personQuestion } from "@/lib/finance/people";
 
 /** Possible matches: up to this many days apart (cards can post a few days late). */
 export const CANDIDATE_DAYS = 7;
 const MAX_CANDIDATES = 3;
+/** Subcategory of Transfer for money between the user's own accounts. */
+const OWN_ACCOUNTS = "Own accounts";
 
 export type StatementLine = {
   date: string;
@@ -34,7 +39,7 @@ export type StatementLine = {
 };
 
 export type Categorized =
-  | { action: "add"; line: StatementLine; category: string; subcategory: string; merchant: string; type: TxType; by: "rule" | "ai" }
+  | { action: "add"; line: StatementLine; category: string; subcategory: string; merchant: string; type: TxType; by: "rule" | "person" | "ai" }
   | { action: "review"; line: StatementLine; question: string };
 
 export type PlannedLine =
@@ -107,6 +112,15 @@ export function categorize(data: Snapshot, line: StatementLine, categories: Cate
       by: "rule",
     };
   }
+  const person = new People(data.people ?? []).onLine(line.description, line.merchant);
+  const merchant = person?.name ?? line.merchant;
+  if (person?.who === "me") {
+    return { action: "add", line, category: TRANSFER, subcategory: categories.findSub(TRANSFER, OWN_ACCOUNTS) ?? "", merchant, type: line.type, by: "person" };
+  }
+  const usual = person?.category ? categories.find(person.category) : undefined;
+  if (usual && categories.fits(line.type, usual) && !categories.isHidden(usual)) {
+    return { action: "add", line, category: usual, subcategory: categories.findSub(usual, person!.subcategory) ?? "", merchant, type: line.type, by: "person" };
+  }
   // Money coming in must use an income or transfer category (refunds are asked about).
   const sure = line.category ? categories.find(line.category) : undefined;
   if (sure && categories.fits(line.type, sure)) {
@@ -115,12 +129,13 @@ export function categorize(data: Snapshot, line: StatementLine, categories: Cate
       line,
       category: sure,
       subcategory: categories.findSub(sure, line.subcategory) ?? "",
-      merchant: line.merchant,
+      merchant,
       type: line.type,
       by: "ai",
     };
   }
-  return { action: "review", line, question: line.question.trim() || "What was this?" };
+  const question = line.question.trim() || (person ? personQuestion(person, line.type) : "What was this?");
+  return { action: "review", line, question: person && !question.includes(person.name) ? `${person.name}: ${question}` : question };
 }
 
 /** How far apart two amounts may be and still be a possible match (typos, tips, fees, exchange rates). */

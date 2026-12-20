@@ -63,6 +63,8 @@ export function describeStep(name: string, rawInput: unknown, result: ToolResult
         return `${r.created ? "Added" : "Updated"} account ${str(r.name)}`;
       case "delete_rows":
         return `Deleted ${Array.isArray(r.deleted) ? r.deleted.join("; ") : ""}`;
+      case "save_person":
+        return str(r.done).replace(/^added/, "Remembered").replace(/^./, (c) => c.toUpperCase());
       case "edit_category":
       case "switch_rule":
       case "rename_account":
@@ -92,6 +94,7 @@ const LABELS: Record<string, string> = {
   record_shared: "Shared money",
   settle_shared: "Settle up",
   save_account: "Save account",
+  save_person: "People",
   edit_category: "Categories",
   switch_rule: "Rule",
   rename_account: "Rename account",

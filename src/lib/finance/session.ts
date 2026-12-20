@@ -27,6 +27,7 @@ import { Categories, DEFAULT_CATEGORIES, TRANSFER, type CategoryKind, type Categ
 import { normalizeLabel } from "@/lib/finance/notes";
 import { Accounts, guessType, type AccountRow } from "@/lib/finance/accounts";
 import type { Card } from "@/lib/finance/cards";
+import { People, normalizeName, type Person, type PersonWho } from "@/lib/finance/people";
 import { duplicateModeOf, type DuplicateMode } from "@/lib/finance/settings";
 import {
   monthsOf,
@@ -127,6 +128,7 @@ export class Session {
     keep("Budgets", data.budgets, (x: BudgetRow) => [x.category]);
     keep("Shared", data.shared, (x: SharedItem) => [x.id]);
     keep("Memory", data.memory, (x: MemoryEntry) => [x.key]);
+    keep("People", data.people, (x: Person) => [x.name]);
     // An existing sheet gets its Accounts tab filled with the accounts it already uses.
     if (!data.accounts.length) {
       const used = [this.defaultAccount ?? "", ...data.transactions.filter((t) => t.status === "active").map((t) => t.account)];
@@ -184,6 +186,94 @@ export class Session {
 
   get accounts(): Accounts {
     return new Accounts(this.data.accounts);
+  }
+
+  get people(): People {
+    return new People(this.data.people);
+  }
+
+  /**
+   * Adds a person, or changes the one with this name (or statement name): rename, add or remove statement
+   * names, who they are, their usual category. null leaves a field as it is. A rename also renames past
+   * transactions that name them.
+   */
+  savePerson(input: {
+    name: string;
+    newName: string;
+    addNames: string[];
+    removeNames: string[];
+    who: PersonWho | null;
+    category: string | null;
+    subcategory: string | null;
+    note: string | null;
+  }): { ok: string; created: boolean } | { error: string } {
+    const people = this.people;
+    const existing = people.find(input.name);
+    const name = (input.newName || existing?.name || input.name).trim().replace(/\s+/g, " ");
+    const clash = people.find(name);
+    if (clash && clash !== existing) return { error: `'${clash.name}' is already in the People list${clash.name !== name ? ` ('${name}' is one of their statement names)` : ""}. Use that person.` };
+    for (const a of input.addNames) {
+      const owner = people.find(a);
+      if (owner && owner !== existing) return { error: `'${a}' is already a statement name of ${owner.name}. Remove it there first if it is really someone else.` };
+    }
+    const drop = new Set(input.removeNames.map(normalizeName));
+    const aliases: string[] = [];
+    for (const a of [...(existing?.aliases ?? []), ...input.addNames]) {
+      const n = normalizeName(a);
+      if (!n || drop.has(n) || n === normalizeName(name) || aliases.some((x) => normalizeName(x) === n)) continue;
+      aliases.push(a.trim().replace(/\s+/g, " "));
+    }
+    const person: Person = {
+      name,
+      aliases,
+      who: input.who ?? existing?.who ?? "other",
+      category: input.category ?? existing?.category ?? "",
+      subcategory: input.category === "" ? "" : (input.subcategory ?? existing?.subcategory ?? ""),
+      note: (input.note ?? existing?.note ?? "").trim(),
+      updatedAt: this.now(),
+      row: existing?.row,
+    };
+    if (person.who === "me") {
+      const me = this.data.people.find((p) => p.who === "me" && p !== existing);
+      if (me) return { error: `${me.name} is already the user. Add these as statement names of ${me.name} instead.` };
+    }
+    if (!existing) {
+      this.data.people.push(person);
+      this.ops.push({ kind: "add-person", person });
+      return { ok: `added ${name}`, created: true };
+    }
+    const was = existing.name;
+    Object.assign(existing, person);
+    const lower = (s: string) => s.trim().toLowerCase();
+    const queued = this.ops.findIndex((o) => (o.kind === "add-person" || o.kind === "update-person") && lower(o.person.name) === lower(was));
+    const op = this.ops[queued];
+    if (op?.kind === "add-person") this.ops[queued] = { kind: "add-person", person: { ...existing } };
+    else if (op?.kind === "update-person") this.ops[queued] = { kind: "update-person", person: { ...existing }, was: op.was };
+    else this.ops.push({ kind: "update-person", person: { ...existing }, was });
+    let renamed = 0;
+    if (lower(was) !== lower(name)) {
+      for (const t of this.data.transactions) if (lower(t.merchant) === lower(was)) renamed += this.patchQuietly(t.id, { merchant: name });
+      if (renamed) this.notes.push(`Renamed ${was} → ${name} on ${count(renamed, "transaction")}`);
+    }
+    return { ok: `updated ${name}${renamed ? `; ${count(renamed, "transaction")} renamed` : ""}`, created: false };
+  }
+
+  /** Changes a person quietly (when a category they use is renamed). */
+  private patchPerson(person: Person, patch: Partial<Person>) {
+    Object.assign(person, patch);
+    const i = this.ops.findIndex((o) => (o.kind === "add-person" || o.kind === "update-person") && o.person.name === person.name);
+    const op = this.ops[i];
+    if (op?.kind === "add-person") this.ops[i] = { kind: "add-person", person: { ...person } };
+    else if (op?.kind === "update-person") this.ops[i] = { kind: "update-person", person: { ...person }, was: op.was };
+    else this.ops.push({ kind: "update-person", person: { ...person }, was: person.name });
+  }
+
+  deletePerson(name: string): Person | undefined {
+    const found = this.people.find(name);
+    if (!found) return undefined;
+    const lower = found.name.toLowerCase();
+    this.removeRow("People", this.data.people, found, [found.name], (o) => (o.kind === "add-person" || o.kind === "update-person") && o.person.name.toLowerCase() === lower);
+    return found;
   }
 
   /**
@@ -501,6 +591,7 @@ export class Session {
       for (const r of this.data.rules) if (r.category.trim().toLowerCase() === name.toLowerCase()) rules += this.patchRule(r, { category: newName });
       const budget = this.data.budgets.find((b) => b.category.trim().toLowerCase() === name.toLowerCase());
       if (budget) this.renameBudget(budget, newName);
+      for (const p of this.data.people) if (p.category.trim().toLowerCase() === name.toLowerCase()) this.patchPerson(p, { category: newName });
       const also = [txs && count(txs, "transaction"), rules && count(rules, "rule"), budget && "its budget"].filter(Boolean).join(", ");
       this.notes.push(`Renamed ${name} → ${newName}${also ? ` (${also} updated)` : ""}`);
       return { ok: `renamed ${name} to ${newName}; updated ${also || "no past entries"}. It can be used now` };
@@ -513,6 +604,7 @@ export class Session {
     for (const t of this.data.transactions) if (same(t.category, t.subcategory)) txs += this.patchQuietly(t.id, { subcategory: newName });
     let rules = 0;
     for (const r of this.data.rules) if (same(r.category, r.subcategory)) rules += this.patchRule(r, { subcategory: newName });
+    for (const p of this.data.people) if (same(p.category, p.subcategory)) this.patchPerson(p, { subcategory: newName });
     const also = [txs && count(txs, "transaction"), rules && count(rules, "rule")].filter(Boolean).join(", ");
     this.notes.push(`Renamed ${name} > ${subName} → ${newName}${also ? ` (${also} updated)` : ""}`);
     return { ok: `renamed ${name} > ${subName} to ${newName}; updated ${also || "no past entries"}. It can be used now` };

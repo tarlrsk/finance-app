@@ -38,6 +38,7 @@ export class MemoryStore implements FinanceStore {
     else if (tab === "To review") drop(d.reviews, (x) => [x.id]);
     else if (tab === "Budgets") drop(d.budgets, (x) => [x.category]);
     else if (tab === "Shared") drop(d.shared, (x) => [x.id]);
+    else if (tab === "People") drop(d.people, (x) => [x.name]);
     else drop(d.memory, (x) => [x.key]);
   }
 
@@ -82,6 +83,12 @@ export class MemoryStore implements FinanceStore {
           break;
         case "update-shared":
           this.data.shared = this.data.shared.map((x) => (x.id === op.item.id ? op.item : x));
+          break;
+        case "add-person":
+          this.data.people.push(op.person);
+          break;
+        case "update-person":
+          this.data.people = this.data.people.map((x) => (x.name.toLowerCase() === op.was.toLowerCase() ? op.person : x));
           break;
         case "add-budget":
           this.data.budgets.push(op.budget);

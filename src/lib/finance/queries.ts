@@ -77,7 +77,7 @@ export type SearchQuery = {
   limit?: number | null;
 };
 
-/** Newest first. Text matches merchant, note, category or account. */
+/** Newest first. Text matches merchant, note, category, account or the statement/slip text. */
 export function searchTransactions(transactions: Transaction[], q: SearchQuery): Transaction[] {
   const text = q.text ? normalizeLabel(q.text) : "";
   const matches = transactions.filter((t) => {
@@ -88,7 +88,7 @@ export function searchTransactions(transactions: Transaction[], q: SearchQuery):
     if (q.minAmount != null && t.amount < q.minAmount) return false;
     if (q.maxAmount != null && t.amount > q.maxAmount) return false;
     if (text) {
-      const hay = normalizeLabel(`${t.merchant} ${t.note} ${t.category} ${t.account}`);
+      const hay = normalizeLabel(`${t.merchant} ${t.note} ${t.category} ${t.account} ${t.description}`);
       if (!hay.includes(text)) return false;
     }
     return true;

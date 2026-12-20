@@ -10,7 +10,7 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 
 ## Users & data
 - Each user signs in with Google. The app creates their own Google Sheet with tabs:
-  Transactions, Rules, To review, Summary, Memory, Imported.
+  Transactions, Rules, Categories, Accounts, To review, Budgets, Shared, Memory, People, Imported.
 - All money data lives only in their sheet. Chat history is stored on the phone (localStorage).
 - Delete rows only when the user asks (older ones after their yes).
 
@@ -125,6 +125,12 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Monthly budget and totals; budget cards in chat (Budgets tab; set by chat; per-day amount left)
 - [x] Charts in chat: by category, trend per month, this month vs last (numbers computed by code)
 - [x] `npm run ai-check` passes with budgets and charts (38 checks)
+
+## Extra — people
+- [x] People tab: name the user uses, names banks print, who (me / partner / family / friend / other), usual category; edited by chat
+- [x] Statement lines name the person; the user's own name → Transfer; usual category used; else asked, naming them
+- [x] "What was this?": the AI looks the record up (also by the printed text) and says what is known, never guesses
+- [ ] AI checks for people (tests-ai/people.ai.ts): blocked by the API spend limit on 2026-12-20, run when raised
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)

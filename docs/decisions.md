@@ -206,3 +206,14 @@ and the new no-false-claims rule made it re-check old replies. Now the context s
 unchanged value writes nothing, and the prompt says the context is the current truth: don't revisit or apologise
 for earlier replies unless asked. The prompt also lists everything the user can do by chat, after the AI wrongly
 said categories can't be added or deleted.
+
+**2026-12-20 · People list** — by: user
+Like a Claude Project that remembers "this name on my statement is Ize", a People tab lists who the user sends money
+to: the name they use, the names banks print (several, ";"-separated), who they are (me / partner / family / friend /
+other) and, only when the user says so, the usual category of money sent to them. Saved by chat (save_person),
+deleted with delete_rows. On statements code names the person (merchant), sends lines to the user's own name to
+Transfer > Own accounts and uses a person's usual category; otherwise the line goes to To review with a question
+naming them. Saved rules still come first. Printed names shorter than 4 characters are only matched exactly, not
+inside descriptions. A tab rather than Memory "name_…" keys: one row per person, editable in the sheet, and code can
+match on it. Shop names keep using Memory "name_…". search_transactions now also searches the printed text, so the
+AI can answer "what was this?" from what the bank wrote.

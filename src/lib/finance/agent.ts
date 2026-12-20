@@ -242,6 +242,8 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
     if (o.kind === "add-budget" || o.kind === "update-budget")
       return [o.budget.amount > 0 ? `Budget: ${o.budget.category} ฿${o.budget.amount.toLocaleString("en-US")}/month` : `Budget removed: ${o.budget.category}`];
     if (o.kind === "add-account") return [`Account added: ${o.account.name}`];
+    if (o.kind === "add-person") return [`Remembered: ${o.person.name}${o.person.who === "me" ? " (you)" : ` (${o.person.who})`}`];
+    if (o.kind === "update-person") return [`Updated: ${o.person.name}`];
     if (o.kind === "update-account") return o.quiet ? [] : [`Account updated: ${o.account.name}`];
     return [];
   })];
@@ -251,6 +253,7 @@ export function friendlyError(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError) return "The AI key is not set up correctly.";
   if (err instanceof Anthropic.RateLimitError) return "Too many requests right now. Try again in a minute.";
   if (err instanceof Anthropic.APIError && err.status === 529) return "The AI is busy. Try again in a moment.";
+  if (err instanceof Anthropic.APIError && /usage limit/i.test(err.message)) return "The app's monthly AI spending limit is reached. Raise it in the Anthropic Console (Settings → Limits).";
   if (err instanceof Anthropic.APIError) return `The AI request failed (${err.status ?? "network"}).`;
   return "Something went wrong.";
 }

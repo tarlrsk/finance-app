@@ -3,6 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { addDays, isIsoDate } from "@/lib/finance/dates";
 import { ACCOUNT_TYPES } from "@/lib/finance/accounts";
+import { PERSON_WHO } from "@/lib/finance/people";
 import { CardMaker, type Card } from "@/lib/finance/cards";
 import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
@@ -18,7 +19,7 @@ const CONFIRMS = /ใช่|โอเค|ตกลง|ได้เลย|เอ�
 const REFUSES = /ไม่ใช่|ไม่เอา|ไม่ต้อง|อย่า|ยังไม่|เดี๋ยว|\b(no|nope|don'?t|cancel|wait)\b/i;
 export const confirmsDelete = (text: string) => CONFIRMS.test(text) && !REFUSES.test(text);
 
-const DELETABLE = ["transaction", "rule", "category", "account", "budget", "memory", "review", "shared"] as const;
+const DELETABLE = ["transaction", "rule", "category", "account", "budget", "memory", "review", "shared", "person"] as const;
 
 type Tool = Anthropic.Beta.BetaTool;
 
@@ -138,7 +139,7 @@ export function buildTools(): Tool[] {
   ),
   plainTool(
     "decide_matches",
-    "After import_statement: decide every possible match in its 'toDecide' list, in one call. For each, is the statement line the same payment as one of its candidate notes? Judge by merchant names and descriptions (use the statement names the user taught you, saved in Memory as name_…), dates (cards often post 1-5 days later) and amounts (tips, fees, typos, exchange rates). 'unsure' when in doubt: the user is asked.",
+    "After import_statement: decide every possible match in its 'toDecide' list, in one call. For each, is the statement line the same payment as one of its candidate notes? Judge by merchant names and descriptions (use the statement names the user taught you: People, and Memory's name_…), dates (cards often post 1-5 days later) and amounts (tips, fees, typos, exchange rates). 'unsure' when in doubt: the user is asked.",
     {
       decisions: {
         type: "array",
@@ -178,7 +179,7 @@ export function buildTools(): Tool[] {
     "search_transactions",
     "Find saved transactions (newest first). Use for questions about older or specific spending. Leave out unused filters.",
     {
-      text: { ...str, description: "Matches merchant, note, category or account." },
+      text: { ...str, description: "Matches merchant, note, category, account or the statement/slip text (e.g. a name as the bank printed it)." },
       from: { ...str, description: "YYYY-MM-DD inclusive" },
       to: { ...str, description: "YYYY-MM-DD inclusive" },
       category: categoryEnum,
@@ -265,6 +266,20 @@ export function buildTools(): Tool[] {
     },
   ),
   plainTool(
+    "save_person",
+    "Remember someone the user sends money to or gets money from (their People tab), or change what is saved: the name the user calls them, the names banks print for them on statements and slips, who they are, and the usual category of money sent to them. Use when the user tells you (\"Guitar is my girlfriend\", \"NATTHAPAT K is Guitar\", \"that name is me\") or says yes to remembering. Statement lines naming them are then labelled with their name, and sorted by their usual category.",
+    {
+      name: { ...str, description: "The name the user calls them (or a statement name already saved for them)." },
+      new_name: { ...str, description: "To rename them, the new name. Else ''." },
+      add_names: { type: "array", items: str, description: "Names as printed on statements or slips to add (e.g. 'NATTHAPAT K', 'นาย ธนกร ส'), or []." },
+      remove_names: { type: "array", items: str, description: "Statement names to take off them, or []." },
+      who: nullable({ type: "string", enum: [...PERSON_WHO], description: "me = the user's own name (money between their own accounts at different banks is Transfer). null = unchanged (new people: 'other')." }),
+      category: nullable({ ...str, description: "Usual category for money sent to them, only when the user said so (e.g. their partner: 'Family & partner'). '' = none, null = unchanged." }),
+      subcategory: nullable({ ...str, description: "A subcategory of that category, '' or null." }),
+      note: nullable({ ...str, description: "Anything useful, '' or null." }),
+    },
+  ),
+  plainTool(
     "edit_category",
     "Change the user's own category list (their Categories tab), only when they ask: add a category or subcategory, rename one (past transactions, rules and budgets follow), hide one they don't use (old entries keep it), or unhide it. A new or renamed one can be used straight away in this reply.",
     {
@@ -284,7 +299,7 @@ export function buildTools(): Tool[] {
         type: "array",
         items: str,
         description:
-          "What to delete: transaction ids (t_…), rule patterns, category names ('Food', or 'Food > Coffee' for a subcategory), account names, budget categories, memory keys, review ids (r_…) or shared ids (s_…).",
+          "What to delete: transaction ids (t_…), rule patterns, category names ('Food', or 'Food > Coffee' for a subcategory), account names, budget categories, memory keys, review ids (r_…), shared ids (s_…) or people's names.",
       },
       move_to: { ...str, description: "For a category or account in use: where its transactions go (a category, 'Food > Coffee'-style subcategory of the same category, or an account). Else ''." },
       with_transactions: { type: "boolean", description: "For a category or account: delete its transactions too. Else false." },
@@ -456,6 +471,16 @@ const schemas = {
     statement_day: z.number().int().min(0).max(31),
     note: z.string().max(200),
   }),
+  save_person: z.object({
+    name: z.string().trim().min(1).max(60),
+    new_name: z.string().trim().max(60),
+    add_names: z.array(z.string().trim().min(1).max(80)).max(10),
+    remove_names: z.array(z.string().trim().min(1).max(80)).max(10),
+    who: z.enum(PERSON_WHO).nullable(),
+    category: z.string().trim().max(40).nullable(),
+    subcategory: z.string().trim().max(40).nullable(),
+    note: z.string().trim().max(200).nullable(),
+  }),
   edit_category: z.object({
     action: z.enum(["add", "rename", "hide", "unhide"]),
     category: z.string().trim().min(1).max(40),
@@ -551,6 +576,7 @@ function deleteRows(session: Session, i: z.infer<typeof schemas.delete_rows>): T
         : i.what === "budget" ? d.budgets.find((b) => b.category.toLowerCase() === lower) && { label: `budget ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-budget" && o.budget.category.toLowerCase() === lower)) }
         : i.what === "memory" ? d.memory.find((m) => m.key.toLowerCase() === lower) && { label: `memory ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-memory" && o.entry.key.toLowerCase() === lower)) }
         : i.what === "review" ? d.reviews.find((r) => r.id === item) && { label: `review item ${item}`, fresh: false }
+        : i.what === "person" ? session.people.find(item) && { label: `${session.people.find(item)!.name} from People`, fresh: session.ops.some((o) => made(o, o.kind === "add-person" && o.person.name.toLowerCase() === session.people.find(item)!.name.toLowerCase())) }
         : d.shared.find((x) => x.id === item) && { label: `shared item ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-shared" && o.item.id === item)) };
       if (!hit) missing.push(item);
       else found.push({ item, ...hit });
@@ -576,6 +602,7 @@ function deleteRows(session: Session, i: z.infer<typeof schemas.delete_rows>): T
       else if (i.what === "budget") session.deleteBudget(f.item);
       else if (i.what === "memory") session.deleteMemory(f.item);
       else if (i.what === "review") session.deleteReview(f.item);
+      else if (i.what === "person") session.deletePerson(f.item);
       else session.deleteShared(f.item);
       session.notes.push(`Deleted ${f.label}`);
     }
@@ -931,6 +958,27 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         note: i.note,
       });
       return ok({ saved: true, created, name: account.name });
+    }
+    case "save_person": {
+      const i = input as z.infer<typeof schemas.save_person>;
+      let category: string | null = i.category;
+      let subcategory: string | null = i.subcategory;
+      if (i.category) {
+        const c = checkCategory(session, "expense", i.category, i.subcategory ?? "");
+        if (isFail(c)) return c;
+        ({ category, subcategory } = c);
+      }
+      const r = session.savePerson({
+        name: i.name,
+        newName: i.new_name,
+        addNames: i.add_names,
+        removeNames: i.remove_names,
+        who: i.who,
+        category,
+        subcategory,
+        note: i.note,
+      });
+      return "error" in r ? fail(r.error) : ok({ done: r.ok });
     }
     case "edit_category": {
       const i = input as z.infer<typeof schemas.edit_category>;
