@@ -18,6 +18,7 @@ export type ChatMessage = {
   saveError?: string;
   route?: "rule" | "haiku" | "sonnet";
   files?: SentFile[]; // photos or a statement sent with this message (names only; the files aren't kept)
+  part?: { index: number; count: number }; // a statement sent in parts: which part this message carried
   status?: string; // a tool running right now (not kept after the reply)
   steps?: Step[]; // what the AI thought and did, in order (shown folded under the reply; not sent back to the AI)
   cost?: number; // what the AI part of the reply cost, US dollars

@@ -273,3 +273,9 @@ tokens of its AI calls and prices them at list prices (usage.ts): the phone show
 reply ("Thought · 3 steps · $0.04"), and the server logs one `ai-usage` line (sizes and cost, no text). Also the
 whole request is now cached (top-level cache_control), so each tool step of a reply reads the context, statement
 and earlier steps at a tenth of the price instead of paying again.
+
+**2026-12-20 · A statement in parts takes two places in the history** — by: user
+Each part was a message and a reply, so a 4-part statement used 8 of the 10 messages sent to the AI and pushed out
+what was said just before it. Now the history folds a statement's later parts away: their messages are left out and
+their one-line replies are joined to the first part's reply (chat-protocol.ts foldParts). The part being sent stays
+as the newest message. The "older messages" divider counts the same way.

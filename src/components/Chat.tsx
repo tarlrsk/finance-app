@@ -193,6 +193,7 @@ export function Chat({
             statement: job.parts[i],
           },
           files,
+          part: { index: i + 1, count },
         },
         (userId) =>
           setPartJobs((m) => new Map(m).set(userId, { ...job, next: i })),
@@ -204,7 +205,11 @@ export function Chat({
   /** Returns whether the reply finished without an error. */
   async function send(
     text: string,
-    extra?: { attachments: Attachments; files: SentFile[] },
+    extra?: {
+      attachments: Attachments;
+      files: SentFile[];
+      part?: { index: number; count: number };
+    },
     onUserMessage?: (id: string) => void,
   ): Promise<boolean> {
     const content = text.trim();
@@ -216,6 +221,7 @@ export function Chat({
       content: content || defaultFileText(extra?.files ?? []),
       createdAt: Date.now(),
       files: extra?.files,
+      part: extra?.part,
     };
     const reply: ChatMessage = {
       id: newId(),
@@ -1297,10 +1303,16 @@ function MenuIcon() {
 function forHistory(m: ChatMessage): {
   role: ChatMessage["role"];
   content: string;
+  laterPart: boolean;
 } {
   return {
     role: m.role,
     content: !m.error || m.receipts?.length ? contentForHistory(m) : "",
+    // A later part of a statement: folded into the first part's reply (chats from before `part` by its text).
+    laterPart:
+      m.role === "user" &&
+      ((m.part?.index ?? 0) > 1 ||
+        /^Statement part \d+ of \d+$/.test(m.content)),
   };
 }
 

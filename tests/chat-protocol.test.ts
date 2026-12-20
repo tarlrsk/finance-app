@@ -36,3 +36,40 @@ describe("chat history sent to the server", () => {
     expect(chatRequestSchema.safeParse({ messages: [] }).success).toBe(false);
   });
 });
+
+describe("a statement sent in parts in the history", () => {
+  const later = (content: string) => ({ role: "user" as const, content, laterPart: true });
+  const chat = [
+    msg("user", "Guitar is my girlfriend"),
+    msg("assistant", "Noted."),
+    msg("user", "Import this statement (4 parts)"),
+    msg("assistant", "Part 1 of 4: 100 added"),
+    later("Statement part 2 of 4"),
+    msg("assistant", "Part 2 of 4: 98 added, 2 to review"),
+    later("Statement part 3 of 4"),
+    msg("assistant", "Part 3 of 4: 101 added"),
+    later("Statement part 4 of 4"),
+    msg("assistant", "All done: 380 added. 1) What was ฿500 to K. Somchai?"),
+  ];
+
+  it("takes two places however many parts: the replies are joined", () => {
+    const sent = historyToSend([...chat, msg("user", "เพื่อน")]);
+    expect(sent).toHaveLength(5);
+    expect(sent[0].content).toBe("Guitar is my girlfriend"); // still in: the parts didn't push it out
+    expect(sent[3].content).toBe("Part 1 of 4: 100 added\n\nPart 2 of 4: 98 added, 2 to review\n\nPart 3 of 4: 101 added\n\nAll done: 380 added. 1) What was ฿500 to K. Somchai?");
+  });
+
+  it("keeps the part being sent now as the newest message", () => {
+    const sent = historyToSend(chat.slice(0, 7)); // part 3 is being sent
+    expect(sent.at(-1)).toEqual({ role: "user", content: "Statement part 3 of 4" });
+    expect(sent.at(-2)?.content).toBe("Part 1 of 4: 100 added\n\nPart 2 of 4: 98 added, 2 to review");
+  });
+
+  it("the divider counts the same way", () => {
+    const filler = Array.from({ length: 8 }, (_, i) => msg(i % 2 ? "assistant" : "user", `m${i}`));
+    const all = [...filler, ...chat, msg("user", "next")];
+    // After folding: 8 filler + 4 (two messages, the statement's two places) + "next" = 13. The last 10 start
+    // at m3 (an assistant message), so the history starts at m4. Unfolded, it would start inside the parts.
+    expect(historyStart(all)).toBe(4);
+  });
+});

@@ -71,7 +71,33 @@ export type ChatEvent =
   | { type: "error"; message: string }
   | { type: "done" };
 
-type HistoryMessage = { role: "user" | "assistant"; content: string };
+/** laterPart: "Statement part 2 of 4" (any part after the first) of a statement sent in parts. */
+type HistoryMessage = { role: "user" | "assistant"; content: string; laterPart?: boolean };
+type Folded = { role: "user" | "assistant"; content: string; from: number };
+
+/**
+ * A statement sent in parts takes two places in the history, however many parts: each later part's message
+ * is left out and its reply ("Part 2 of 4: 52 added") is added to the first part's reply. A later part that is
+ * the newest message (being sent now) stays. `from` is the index of the message each one starts at.
+ */
+function foldParts(messages: HistoryMessage[]): Folded[] {
+  const out: Folded[] = [];
+  let joinNext = false;
+  messages.forEach((m, i) => {
+    if (m.role === "user" && m.laterPart && i < messages.length - 1) {
+      joinNext = true;
+      return;
+    }
+    const last = out[out.length - 1];
+    if (m.role === "assistant" && joinNext && last?.role === "assistant") {
+      last.content = [last.content.trim(), m.content.trim()].filter(Boolean).join("\n\n");
+    } else {
+      out.push({ role: m.role, content: m.content, from: i });
+    }
+    if (m.role === "assistant") joinNext = false;
+  });
+  return out;
+}
 
 /**
  * Where the history sent to the AI starts (an index into `messages`): the last MAX_HISTORY messages with
@@ -79,17 +105,16 @@ type HistoryMessage = { role: "user" | "assistant"; content: string };
  * "older messages" divider uses this too, so the two never disagree.
  */
 export function historyStart(messages: HistoryMessage[]): number {
-  const recent = messages
-    .map((m, i) => ({ m, i }))
-    .filter(({ m }) => m.content.trim().length > 0)
+  const recent = foldParts(messages)
+    .filter((m) => m.content.trim().length > 0)
     .slice(-MAX_HISTORY);
-  return recent.find(({ m }) => m.role === "user")?.i ?? messages.length;
+  return recent.find((m) => m.role === "user")?.from ?? messages.length;
 }
 
 /** Takes the last messages to send, starting with a user message. */
-export function historyToSend(messages: HistoryMessage[]): HistoryMessage[] {
-  return messages
-    .slice(historyStart(messages))
-    .filter((m) => m.content.trim().length > 0)
+export function historyToSend(messages: HistoryMessage[]): { role: "user" | "assistant"; content: string }[] {
+  const start = historyStart(messages);
+  return foldParts(messages)
+    .filter((m) => m.from >= start && m.content.trim().length > 0)
     .map(({ role, content }) => ({ role, content: content.slice(0, MAX_MESSAGE_CHARS) }));
 }
