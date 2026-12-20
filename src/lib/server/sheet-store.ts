@@ -278,30 +278,38 @@ export class SheetStore implements FinanceStore {
     }
 
     const base = `${SHEETS}/${this.spreadsheetId}`;
-    const calls: Promise<unknown>[] = [];
+    // Changes to existing rows first, by the row numbers read at the start; new rows after them, so a
+    // new row can never move a row before it is changed.
     if (updates.length) {
-      calls.push(
-        google(this.accessToken, `${base}/values:batchUpdate`, {
-          method: "POST",
-          body: JSON.stringify({
-            valueInputOption: "USER_ENTERED",
-            data: updates,
-          }),
+      await google(this.accessToken, `${base}/values:batchUpdate`, {
+        method: "POST",
+        body: JSON.stringify({
+          valueInputOption: "USER_ENTERED",
+          data: updates,
         }),
-      );
+      });
     }
-    for (const [tab, rows] of Object.entries(adds)) {
-      if (!rows.length) continue;
-      const range = encodeURIComponent(`'${tab}'!A1`);
-      calls.push(
-        google(
-          this.accessToken,
-          `${base}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-          { method: "POST", body: JSON.stringify({ values: rows }) },
-        ),
-      );
-    }
-    await Promise.all(calls);
+    await Promise.all(
+      Object.entries(adds)
+        .filter(([, rows]) => rows.length)
+        .map(async ([tab, rows]) => {
+          const range = encodeURIComponent(`'${tab}'!A1`);
+          const res = await google<{ updates?: { updatedRange?: string } }>(
+            this.accessToken,
+            `${base}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+            { method: "POST", body: JSON.stringify({ values: rows }) },
+          );
+          // New rows belong under the header. In row 1 they went above it: Google didn't see the tab's
+          // rows (this happened while column A was hidden). Logged so it is noticed at once.
+          const first = Number(
+            res.updates?.updatedRange?.match(/![A-Z]+(\d+)/)?.[1],
+          );
+          if (first === 1)
+            console.error(
+              `rows added above the header in ${tab}: ${res.updates?.updatedRange}`,
+            );
+        }),
+    );
 
     // Deletes last, bottom row first, so the row numbers used above (and below) stay right.
     if (deletes.length && sheetIds) {

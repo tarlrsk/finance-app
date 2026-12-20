@@ -343,9 +343,16 @@ async function moveHeadersBack(
   return fixed;
 }
 
+/** More frozen rows than this in an app tab is the bug above, not the user's choice: back to 1. */
+const MAX_FROZEN = 3;
+
 type SheetMeta = {
   sheets: {
-    properties: { title: string; sheetId: number };
+    properties: {
+      title: string;
+      sheetId: number;
+      gridProperties?: { frozenRowCount?: number };
+    };
     bandedRanges?: unknown[];
     data?: { columnMetadata?: { hiddenByUser?: boolean }[] }[];
     conditionalFormats?: Parameters<typeof lookFixRequests>[2];
@@ -357,7 +364,7 @@ function sheetMeta(
   spreadsheetId: string,
 ): Promise<SheetMeta> {
   const fields =
-    "sheets.properties.title,sheets.properties.sheetId,sheets.bandedRanges.bandedRangeId,sheets.conditionalFormats,sheets.data.columnMetadata.hiddenByUser";
+    "sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties.frozenRowCount,sheets.bandedRanges.bandedRangeId,sheets.conditionalFormats,sheets.data.columnMetadata.hiddenByUser";
   return google<SheetMeta>(
     accessToken,
     `${SHEETS}/${spreadsheetId}?fields=${encodeURIComponent(fields)}`,
@@ -385,6 +392,20 @@ async function styleTabs(
         // Column A hidden by the first version: show it (new rows went above the header).
         ...(s.data?.[0]?.columnMetadata?.[0]?.hiddenByUser
           ? [showFirstColumn(s.properties.sheetId)]
+          : []),
+        // Rows added above the header joined the frozen rows: the tab can't scroll ("window too small").
+        ...((s.properties.gridProperties?.frozenRowCount ?? 0) > MAX_FROZEN
+          ? [
+              {
+                updateSheetProperties: {
+                  properties: {
+                    sheetId: s.properties.sheetId,
+                    gridProperties: { frozenRowCount: 1 },
+                  },
+                  fields: "gridProperties.frozenRowCount",
+                },
+              },
+            ]
           : []),
       ];
     });

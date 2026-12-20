@@ -153,7 +153,7 @@ Answer them → "review items settled". Import the same PDF again → "already i
       listed as a guess; no rule for it unless the user says "always"; a correction against a rule → asked
       one-off or turn the rule off
 - [x] AI checks (tests-ai/shops.ai.ts, 2 checks) pass
-- [ ] Remove the one-time sheet repairs (lookFixRequests, showFirstColumn, moveHeadersBack) once both
+- [ ] Remove the one-time sheet repairs (lookFixRequests, showFirstColumn, moveHeadersBack, MAX_FROZEN reset) once both
       existing sheets have been opened and look right; keep the fixes (column A never hidden, row-1 header rule)
 
 ## Step 5 — reminders, then multi-user limits
