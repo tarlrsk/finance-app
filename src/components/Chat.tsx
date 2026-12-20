@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { signOutOfApp } from "@/app/actions";
@@ -10,6 +10,7 @@ import { APP_NAME } from "@/lib/app-name";
 import {
   MAX_BODY_BYTES,
   MAX_IMAGES,
+  historyStart,
   historyToSend,
   type Attachments,
   type ChatEvent,
@@ -64,6 +65,18 @@ export function Chat({
   useEffect(() => {
     const el = scrollRef.current;
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
+  }, [messages]);
+
+  // The first message the AI will see with the next message (the same cut as historyToSend); the divider
+  // goes above it once older messages fall out. -1 = everything is still sent.
+  const contextFrom = useMemo(() => {
+    const start = historyStart([
+      ...messages.map(forHistory),
+      { role: "user", content: "next" },
+    ]);
+    return messages.slice(0, start).some((m) => forHistory(m).content.trim())
+      ? start
+      : -1;
   }, [messages]);
 
   // iPhone keyboard: iOS slides the page up by itself, smoothly; we don't resize or move anything (that
@@ -146,14 +159,7 @@ export function Chat({
       content: "",
       createdAt: Date.now(),
     };
-    const history = historyToSend(
-      [...messages.filter((m) => !m.error || m.receipts?.length), userMsg].map(
-        (m) => ({
-          role: m.role,
-          content: contentForHistory(m),
-        }),
-      ),
-    );
+    const history = historyToSend([...messages, userMsg].map(forHistory));
     update((m) => [...m, userMsg, reply], true);
     stickToBottom.current = true;
 
@@ -381,17 +387,19 @@ export function Chat({
             <EmptyState name={boot.user.name} onPick={send} />
           ) : (
             messages.map((m, i) => (
-              <Message
-                key={m.id}
-                message={m}
-                live={streaming && i === messages.length - 1}
-                streaming={streaming}
-                onRetry={() => retry(m.id)}
-                canRetry={
-                  !messages.slice(0, i).findLast((x) => x.role === "user")
-                    ?.files?.length
-                }
-              />
+              <Fragment key={m.id}>
+                {i === contextFrom && <ContextDivider />}
+                <Message
+                  message={m}
+                  live={streaming && i === messages.length - 1}
+                  streaming={streaming}
+                  onRetry={() => retry(m.id)}
+                  canRetry={
+                    !messages.slice(0, i).findLast((x) => x.role === "user")
+                      ?.files?.length
+                  }
+                />
+              </Fragment>
             ))
           )}
         </div>
@@ -1102,5 +1110,33 @@ function MenuIcon() {
       <circle cx="12" cy="12" r="1.8" />
       <circle cx="12" cy="19" r="1.8" />
     </svg>
+  );
+}
+
+/** What a message adds to the history sent to the AI ('' = nothing: a failed reply with nothing saved). */
+function forHistory(m: ChatMessage): {
+  role: ChatMessage["role"];
+  content: string;
+} {
+  return {
+    role: m.role,
+    content: !m.error || m.receipts?.length ? contentForHistory(m) : "",
+  };
+}
+
+/** Above it: messages no longer sent to the AI (the sheet still is). */
+function ContextDivider() {
+  return (
+    <div
+      className="my-4 flex items-center gap-2 text-xs text-subtle"
+      role="separator"
+    >
+      <span className="h-px flex-1 bg-border" />
+      <span className="max-w-[80%] text-center">
+        Older messages aren&apos;t sent to the AI · what&apos;s saved in your
+        sheet still counts
+      </span>
+      <span className="h-px flex-1 bg-border" />
+    </div>
   );
 }

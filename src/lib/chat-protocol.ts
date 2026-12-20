@@ -66,14 +66,25 @@ export type ChatEvent =
   | { type: "error"; message: string }
   | { type: "done" };
 
-/** Takes the last messages to send, starting with a user message. */
-export function historyToSend<T extends { role: "user" | "assistant"; content: string }>(
-  messages: T[],
-): { role: "user" | "assistant"; content: string }[] {
+type HistoryMessage = { role: "user" | "assistant"; content: string };
+
+/**
+ * Where the history sent to the AI starts (an index into `messages`): the last MAX_HISTORY messages with
+ * text, from the first user message among them. messages.length when nothing is sent. The chat's
+ * "older messages" divider uses this too, so the two never disagree.
+ */
+export function historyStart(messages: HistoryMessage[]): number {
   const recent = messages
+    .map((m, i) => ({ m, i }))
+    .filter(({ m }) => m.content.trim().length > 0)
+    .slice(-MAX_HISTORY);
+  return recent.find(({ m }) => m.role === "user")?.i ?? messages.length;
+}
+
+/** Takes the last messages to send, starting with a user message. */
+export function historyToSend(messages: HistoryMessage[]): HistoryMessage[] {
+  return messages
+    .slice(historyStart(messages))
     .filter((m) => m.content.trim().length > 0)
-    .slice(-MAX_HISTORY)
     .map(({ role, content }) => ({ role, content: content.slice(0, MAX_MESSAGE_CHARS) }));
-  const firstUser = recent.findIndex((m) => m.role === "user");
-  return firstUser === -1 ? [] : recent.slice(firstUser);
 }

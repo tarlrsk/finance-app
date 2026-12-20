@@ -233,3 +233,9 @@ Like a Claude Project that remembers the user and helps with lines neither of th
 - A note about the user (Memory "about_user", under 1,500 characters), written by the AI like Claude's memory:
   routines, work, commute, plans. Visible in the sheet, shown as a step when it changes, nothing sensitive unless
   asked, removed when the user says "forget that".
+
+**2026-12-20 · Show where the AI's memory of the chat ends** — by: user
+The AI gets the last 10 chat messages (from a user message) plus a fresh read of the sheet. Once a chat is
+longer, a thin divider sits above the oldest message the next send will include: "Older messages aren't sent to
+the AI · what's saved in your sheet still counts". The divider and the request use the same function
+(historyStart), so they can't disagree. Older messages are not greyed out (harder to read, and the line is enough).
