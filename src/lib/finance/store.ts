@@ -67,9 +67,17 @@ export class MemoryStore implements FinanceStore {
         case "add-budget":
           this.data.budgets.push(op.budget);
           break;
-        case "update-budget":
-          this.data.budgets = this.data.budgets.map((b) =>
-            b.category.toLowerCase() === op.budget.category.toLowerCase() ? op.budget : b,
+        case "update-budget": {
+          const key = (op.was ?? op.budget.category).toLowerCase();
+          this.data.budgets = this.data.budgets.map((b) => (b.category.toLowerCase() === key ? op.budget : b));
+          break;
+        }
+        case "add-category":
+          this.data.categories.push(op.row);
+          break;
+        case "update-category":
+          this.data.categories = this.data.categories.map((c) =>
+            c.category === op.was.category && c.subcategory === op.was.subcategory ? op.row : c,
           );
           break;
         case "update-account":

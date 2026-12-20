@@ -106,6 +106,9 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Shared money: Shared tab (person, amount, they owe / I owe), record and settle by chat, open items in
       the AI's context; the AI tracks only when the user says so
 - [x] `npm run ai-check` passes with shared money (43 checks)
+- [x] Everything editable by chat: categories and subcategories (add, rename with past entries following, hide,
+      unhide; usable in the same message), rules (turn off/on), accounts (close/reopen); nothing is deleted
+- [x] `npm run ai-check` passes with list editing (49 checks)
 - [ ] Import from my old sheet (later)
 
 ## Step 4 — Memory tab, budget, in-chat charts

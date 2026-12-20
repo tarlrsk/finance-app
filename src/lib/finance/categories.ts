@@ -4,7 +4,14 @@
 
 export type CategoryKind = "expense" | "income" | "transfer";
 
-export type CategoryRow = { category: string; subcategory: string; kind: CategoryKind; note: string; row?: number };
+export type CategoryRow = {
+  category: string;
+  subcategory: string;
+  kind: CategoryKind;
+  note: string;
+  hidden?: boolean; // hidden by the user: old entries keep it, new ones can't use it
+  row?: number;
+};
 
 export const TRANSFER = "Transfer"; // always available: card bill payments and moves between own accounts
 
@@ -33,28 +40,47 @@ export const DEFAULT_CATEGORIES: CategoryRow[] = [
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
 /** A user's category list, read from their Categories tab (defaults when the tab is empty). */
+type Entry = { name: string; kind: CategoryKind; subs: string[]; hiddenSubs: string[]; hidden: boolean };
+
 export class Categories {
-  private byName = new Map<string, { name: string; kind: CategoryKind; subs: string[] }>();
+  private byName = new Map<string, Entry>();
 
   constructor(rows: CategoryRow[]) {
     const source = rows.some((r) => r.category.trim()) ? rows : DEFAULT_CATEGORIES;
     for (const r of [...source, ...d("transfer", TRANSFER, [])]) {
       const name = r.category.trim();
       if (!name) continue;
-      const entry = this.byName.get(norm(name)) ?? { name, kind: r.kind, subs: [] };
+      // A category is hidden only when all its rows are (Transfer never is).
+      const entry = this.byName.get(norm(name)) ?? { name, kind: r.kind, subs: [], hiddenSubs: [], hidden: true };
+      const hidden = Boolean(r.hidden) && norm(name) !== norm(TRANSFER);
+      if (!hidden) entry.hidden = false;
       const sub = r.subcategory.trim();
-      if (sub && !entry.subs.some((s) => norm(s) === norm(sub))) entry.subs.push(sub);
+      if (sub) {
+        const list = hidden ? entry.hiddenSubs : entry.subs;
+        if (!list.some((s) => norm(s) === norm(sub))) list.push(sub);
+      }
       this.byName.set(norm(name), entry);
     }
+    for (const e of this.byName.values()) e.hiddenSubs = e.hiddenSubs.filter((h) => !e.subs.some((s) => norm(s) === norm(h)));
   }
 
+  /** Categories that can be used for new entries. */
   get names(): string[] {
-    return [...this.byName.values()].map((c) => c.name);
+    return [...this.byName.values()].filter((c) => !c.hidden).map((c) => c.name);
   }
 
-  /** The category's name as written in the tab (case and spacing ignored), or undefined. */
+  /** The category's name as written in the tab (case and spacing ignored), or undefined. Hidden ones too. */
   find(name: string): string | undefined {
     return this.byName.get(norm(name))?.name;
+  }
+
+  isHidden(name: string): boolean {
+    return this.byName.get(norm(name))?.hidden ?? false;
+  }
+
+  /** A hidden subcategory's name as written, or undefined. */
+  findHiddenSub(category: string, sub: string): string | undefined {
+    return this.byName.get(norm(category))?.hiddenSubs.find((s) => norm(s) === norm(sub));
   }
 
   kindOf(name: string): CategoryKind | undefined {
@@ -71,20 +97,28 @@ export class Categories {
     return this.subcategories(category).find((s) => norm(s) === norm(sub));
   }
 
-  /** Whether money of this type may use this category: income only in income or transfer categories. */
+  /** Whether new money of this type may use this category: not hidden, income only in income or transfer categories. */
   fits(type: "expense" | "income", category: string): boolean {
     const kind = this.kindOf(category);
-    if (!kind) return false;
+    if (!kind || this.isHidden(category)) return false;
     return kind === "transfer" || (type === "income" ? kind === "income" : kind === "expense");
   }
 
   /** For the AI's context: one line per kind, subcategories in brackets. */
   describe(): string {
+    const all = [...this.byName.values()];
     const line = (kind: CategoryKind) =>
-      [...this.byName.values()]
-        .filter((c) => c.kind === kind)
+      all
+        .filter((c) => c.kind === kind && !c.hidden)
         .map((c) => (c.subs.length ? `${c.name} (${c.subs.join(", ")})` : c.name))
         .join("; ");
-    return `Spending: ${line("expense")}\nIncome: ${line("income")}\nNeither (not spending or income): ${line("transfer")}`;
+    const hidden = [
+      ...all.filter((c) => c.hidden).map((c) => c.name),
+      ...all.filter((c) => !c.hidden).flatMap((c) => c.hiddenSubs.map((s) => `${c.name} > ${s}`)),
+    ];
+    return (
+      `Spending: ${line("expense")}\nIncome: ${line("income")}\nNeither (not spending or income): ${line("transfer")}` +
+      (hidden.length ? `\nHidden by the user (old entries only, not for new ones): ${hidden.join("; ")}` : "")
+    );
   }
 }

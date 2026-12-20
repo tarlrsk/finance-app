@@ -36,11 +36,10 @@ describe("categories from the user's tab", () => {
     expect(c.fits("income", "Transfer")).toBe(true);
   });
 
-  it("the AI can only pick from the user's list", () => {
-    const tools = buildTools(new Categories([row("Food"), row("Cat")]));
-    const add = tools.find((t) => t.name === "add_transaction")!;
+  it("the category is plain text checked by code, so the tools don't change with the list", () => {
+    const add = buildTools().find((t) => t.name === "add_transaction")!;
     const props = add.input_schema.properties as Record<string, { enum?: string[] }>;
-    expect(props.category.enum).toEqual(["Food", "Cat", "Transfer"]);
+    expect(props.category.enum).toBeUndefined();
   });
 
   it("rejects categories and subcategories that aren't in the list", () => {

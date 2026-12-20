@@ -46,10 +46,10 @@ export function normalizeLabel(s: string): string {
   return s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-/** A rule whose pattern is exactly this label (any match type). Used to log notes without AI. */
+/** A rule (not turned off) whose pattern is exactly this label (any match type). Used to log notes without AI. */
 export function findExactRule(label: string, rules: Rule[]): Rule | undefined {
   const key = normalizeLabel(label);
-  return rules.find((r) => normalizeLabel(r.pattern) === key);
+  return rules.find((r) => !r.off && normalizeLabel(r.pattern) === key);
 }
 
 /** The rule that matches a description: exact rules first, then the longest "contains" pattern. */
@@ -58,7 +58,7 @@ export function findMatchingRule(text: string, rules: Rule[]): Rule | undefined 
   if (exact) return exact;
   const t = normalizeLabel(text);
   return rules
-    .filter((r) => r.match === "contains" && normalizeLabel(r.pattern) && t.includes(normalizeLabel(r.pattern)))
+    .filter((r) => !r.off && r.match === "contains" && normalizeLabel(r.pattern) && t.includes(normalizeLabel(r.pattern)))
     .sort((a, b) => b.pattern.length - a.pattern.length)[0];
 }
 

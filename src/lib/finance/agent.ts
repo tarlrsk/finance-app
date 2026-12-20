@@ -89,7 +89,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
   // conversation (system prompt included), so it must not change mid-reply. Tool results carry the updates.
   const context = buildContext(session.data, today);
-  const tools = [...buildTools(session.categories), WEB_SEARCH_TOOL]; // also fixed for the whole reply
+  const tools = [...buildTools(), WEB_SEARCH_TOOL]; // also fixed for the whole reply
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const stream = client.beta.messages.stream(
@@ -179,7 +179,7 @@ async function commit(session: Session, store: FinanceStore, send: (e: ChatEvent
   }
   try {
     await store.commit(session.ops);
-    send({ type: "saved", receipts: session.receipts, notes: [...describeImports(session), ...describeOtherWrites(session.ops)] });
+    send({ type: "saved", receipts: session.receipts, notes: [...describeImports(session), ...describeOtherWrites(session.ops), ...session.notes] });
   } catch (err) {
     console.error("sheet write failed", err);
     send({
@@ -212,7 +212,7 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
   const settled = ops.filter((o) => o.kind === "update-review" || (o.kind === "add-review" && o.item.status === "resolved")).length;
   return [...(settled ? [`${settled} review item${settled > 1 ? "s" : ""} settled`] : []), ...ops.flatMap((o) => {
     if (o.kind === "add-rule" || o.kind === "update-rule")
-      return [`Rule: “${o.rule.pattern}” → ${o.rule.category}`];
+      return o.kind === "update-rule" && o.quiet ? [] : [`Rule: “${o.rule.pattern}” → ${o.rule.category}`]; // else in session.notes
     if (o.kind === "add-memory" || o.kind === "update-memory") {
       const key = o.entry.key.toLowerCase();
       if (key === DEFAULT_ACCOUNT_KEY) return [`Default account: ${o.entry.value}`];
@@ -228,7 +228,7 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
     if (o.kind === "add-budget" || o.kind === "update-budget")
       return [o.budget.amount > 0 ? `Budget: ${o.budget.category} ฿${o.budget.amount.toLocaleString("en-US")}/month` : `Budget removed: ${o.budget.category}`];
     if (o.kind === "add-account") return [`Account added: ${o.account.name}`];
-    if (o.kind === "update-account") return [`Account updated: ${o.account.name}`];
+    if (o.kind === "update-account") return o.quiet ? [] : [`Account updated: ${o.account.name}`];
     return [];
   })];
 }

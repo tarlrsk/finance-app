@@ -38,6 +38,7 @@ export type Rule = {
   type: TxType;
   createdAt: string;
   note: string;
+  off?: boolean; // turned off by the user: kept in the sheet, not used
   row?: number;
 };
 
@@ -120,18 +121,21 @@ export type WriteOp =
   | { kind: "add-transaction"; tx: Transaction }
   | { kind: "update-transaction"; tx: Transaction }
   | { kind: "add-rule"; rule: Rule }
-  | { kind: "update-rule"; rule: Rule }
+  | { kind: "update-rule"; rule: Rule; quiet?: boolean } // quiet: described by a session note instead
   | { kind: "add-memory"; entry: MemoryEntry }
   | { kind: "update-memory"; entry: MemoryEntry }
   | { kind: "add-review"; item: ReviewItem }
   | { kind: "update-review"; item: ReviewItem }
   | { kind: "add-import"; record: ImportRecord }
   | { kind: "add-account"; account: AccountRow }
-  | { kind: "update-account"; account: AccountRow }
+  | { kind: "update-account"; account: AccountRow; quiet?: boolean }
   | { kind: "add-budget"; budget: BudgetRow }
-  | { kind: "update-budget"; budget: BudgetRow }
+  | { kind: "update-budget"; budget: BudgetRow; was?: string } // was: the category before a rename
   | { kind: "add-shared"; item: SharedItem }
-  | { kind: "update-shared"; item: SharedItem };
+  | { kind: "update-shared"; item: SharedItem }
+  // Category rows have no id: an update says which row it was (category + subcategory when loaded).
+  | { kind: "add-category"; row: CategoryRow }
+  | { kind: "update-category"; row: CategoryRow; was: { category: string; subcategory: string } };
 
 /** What the chat shows under a reply after a transaction was saved or changed. */
 export type Receipt = {

@@ -4,7 +4,6 @@ import { z } from "zod";
 import { addDays, isIsoDate } from "@/lib/finance/dates";
 import { ACCOUNT_TYPES } from "@/lib/finance/accounts";
 import { CardMaker, type Card } from "@/lib/finance/cards";
-import { Categories } from "@/lib/finance/categories";
 import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
@@ -58,9 +57,12 @@ function plainTool(name: string, description: string, properties: Record<string,
   return { ...tool(name, description, properties), strict: undefined };
 }
 
-/** The tools for one user: categories come from their Categories tab. */
-export function buildTools(categories: Categories): Tool[] {
-  const categoryEnum = { type: "string", enum: categories.names };
+/**
+ * The tools. The category is plain text checked by code against the user's list as it is at that moment, so
+ * a category added earlier in the same reply can be used at once (the tool list can't change mid-reply).
+ */
+export function buildTools(): Tool[] {
+  const categoryEnum = { type: "string", description: "A category from the user's list in the context, exactly as written (or one added in this reply)." };
   const sub = { ...str, description: "A subcategory of that category from the list in the context, or ''." };
   return [
   tool(
@@ -255,11 +257,38 @@ export function buildTools(categories: Categories): Tool[] {
       note: { ...str, description: "Anything useful, e.g. 'salary account', 'shared with partner', or ''." },
     },
   ),
+  plainTool(
+    "edit_category",
+    "Change the user's own category list (their Categories tab), only when they ask: add a category or subcategory, rename one (past transactions, rules and budgets follow), hide one they don't use (old entries keep it), or unhide it. A new or renamed one can be used straight away in this reply.",
+    {
+      action: { type: "string", enum: ["add", "rename", "hide", "unhide"] },
+      category: { ...str, description: "The category (for 'add': the new one, or the existing one a subcategory goes under)." },
+      subcategory: { ...str, description: "A subcategory of it, or '' for the whole category." },
+      new_name: { ...str, description: "For 'rename': the new name. Else ''." },
+      kind: { type: "string", enum: ["expense", "income", "transfer", ""], description: "For adding a new category: expense (spending), income, or transfer (neither). Else ''." },
+    },
+  ),
+  plainTool(
+    "switch_rule",
+    "Turn a saved rule off (it stays in the Rules tab but is no longer used) or back on, when the user asks. To change what a rule does, use save_rule with the same pattern instead.",
+    {
+      pattern: { ...str, description: "The rule's pattern, as in the context." },
+      on: { type: "boolean", description: "false = turn off, true = turn back on." },
+    },
+  ),
+  plainTool(
+    "close_account",
+    "Mark an account closed when the user stops using it (kept for old entries and statements; new entries can't use it), or reopen it.",
+    {
+      name: { ...str, description: "The account, as in the context." },
+      closed: { type: "boolean", description: "true = close, false = reopen." },
+    },
+  ),
 ];
 }
 
 /** The tools with the default categories (tests). */
-export const TOOLS = buildTools(new Categories([]));
+export const TOOLS = buildTools();
 
 export const WEB_SEARCH_TOOL: Anthropic.Beta.BetaWebSearchTool20260318 = {
   type: "web_search_20260318",
@@ -397,6 +426,15 @@ const schemas = {
     statement_day: z.number().int().min(0).max(31),
     note: z.string().max(200),
   }),
+  edit_category: z.object({
+    action: z.enum(["add", "rename", "hide", "unhide"]),
+    category: z.string().trim().min(1).max(40),
+    subcategory: z.string().trim().max(40),
+    new_name: z.string().trim().max(40),
+    kind: z.enum(["expense", "income", "transfer", ""]),
+  }),
+  switch_rule: z.object({ pattern: z.string().trim().min(1).max(60), on: z.boolean() }),
+  close_account: z.object({ name: z.string().trim().min(1).max(60), closed: z.boolean() }),
 } as const;
 
 export type ToolName = keyof typeof schemas;
@@ -415,12 +453,18 @@ function checkCategory(
 ): { category: string; subcategory: string } | ToolResult {
   const cats = session.categories;
   const name = cats.find(category);
-  if (!name) return fail(`Unknown category '${category}'. Use one from the list in the context.`);
+  if (!name) {
+    return fail(
+      `Unknown category '${category}'. Use one from the user's list: ${cats.names.join(", ")}. If the user wants a new one, add it with edit_category first.`,
+    );
+  }
+  if (cats.isHidden(name)) return fail(`The user hid '${name}'. Use another category, or ask whether to unhide it (edit_category).`);
   // Money in under a spending category is a payback or refund (it lowers that spending).
   const payback = type === "income" && cats.kindOf(name) === "expense";
   if (!payback && !cats.fits(type, name)) return fail(`'${name}' is not a spending category.`);
   const subcategory = cats.findSub(name, sub ?? "");
   if (subcategory === undefined) {
+    if (cats.findHiddenSub(name, sub ?? "")) return fail(`The user hid '${name} > ${sub}'. Use another subcategory or ''.`);
     const options = cats.subcategories(name);
     return fail(`'${sub}' is not a subcategory of ${name}. Use one of: ${options.join(", ") || "(none)"}, or ''.`);
   }
@@ -428,6 +472,12 @@ function checkCategory(
 }
 
 const isFail = (x: object): x is ToolResult => "isError" in x;
+
+/** New money can't go to an account the user closed. */
+function closedError(session: Session, name: string): ToolResult | undefined {
+  if (!session.accounts.find(name)?.closed) return undefined;
+  return fail(`The user closed ${name}. Ask which account it was; if they still use ${name}, reopen it with close_account (closed false).`);
+}
 
 /** Runs one tool call against this message's session. */
 export function runTool(session: Session, name: string, rawInput: unknown, today: string): ToolResult {
@@ -449,6 +499,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       }
       const checked = session.resolveAccount(named, { check: true });
       if ("error" in checked) return fail(checked.error);
+      const closed = closedError(session, checked.name);
+      if (closed) return closed;
       const cat = checkCategory(session, i.type, i.category, i.subcategory);
       if (isFail(cat)) return cat;
       // A photo of a payment that is already in the sheet (as a note or an earlier photo): ask first.
@@ -647,6 +699,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (key === DEFAULT_ACCOUNT_KEY) {
         const acc = session.resolveAccount(value);
         if ("error" in acc) return fail(acc.error);
+        const closed = closedError(session, acc.name);
+        if (closed) return closed;
         value = acc.name;
       }
       session.saveMemory(i.key, value);
@@ -725,6 +779,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         if (type === "income" && session.categories.kindOf(cat.category) !== "expense") return fail("A payback needs a spending category (e.g. Food).");
         const acc = session.resolveAccount(i.account || session.defaultAccount || "");
         if ("error" in acc) return fail(acc.error);
+        const closed = closedError(session, acc.name);
+        if (closed) return closed;
         const tx = session.addTransaction({
           date,
           amount: paid,
@@ -762,6 +818,21 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         note: i.note,
       });
       return ok({ saved: true, created, name: account.name });
+    }
+    case "edit_category": {
+      const i = input as z.infer<typeof schemas.edit_category>;
+      const r = session.editCategory({ action: i.action, category: i.category, subcategory: i.subcategory, newName: i.new_name, kind: i.kind });
+      return "error" in r ? fail(r.error) : ok({ done: r.ok });
+    }
+    case "switch_rule": {
+      const i = input as z.infer<typeof schemas.switch_rule>;
+      const r = session.switchRule(i.pattern, i.on);
+      return "error" in r ? fail(r.error) : ok({ done: r.ok });
+    }
+    case "close_account": {
+      const i = input as z.infer<typeof schemas.close_account>;
+      const r = session.closeAccount(i.name, i.closed);
+      return "error" in r ? fail(r.error) : ok({ done: r.ok });
     }
   }
 }

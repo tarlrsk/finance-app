@@ -27,9 +27,9 @@ export const TABS = {
     "Subcategory",
     "Description", // raw statement/slip text
   ],
-  Rules: ["Pattern", "Match", "Category", "Merchant", "Type", "Created at", "Note", "Subcategory"],
-  Categories: ["Category", "Subcategory", "Kind", "Note"], // kind: expense | income | transfer
-  Accounts: ["Name", "Type", "Last 4", "Statement day", "Note"], // type: bank | card | wallet | cash | other
+  Rules: ["Pattern", "Match", "Category", "Merchant", "Type", "Created at", "Note", "Subcategory", "Status"], // status: on | off
+  Categories: ["Category", "Subcategory", "Kind", "Note", "Status"], // kind: expense | income | transfer; status: active | hidden
+  Accounts: ["Name", "Type", "Last 4", "Statement day", "Note", "Status"], // type: bank | card | wallet | cash | other; status: open | closed
   "To review": [
     "ID",
     "Date",

@@ -129,6 +129,16 @@ export class SheetStore implements FinanceStore {
         case "add-account":
           adds.Accounts.push(accountCells(op.account));
           break;
+        case "add-category":
+          adds.Categories.push(categoryCells(op.row));
+          break;
+        case "update-category":
+          if (!op.row.row) throw new Error(`category ${op.was.category} has no row`);
+          updates.push({
+            range: `'Categories'!A${op.row.row}:${LAST.Categories}${op.row.row}`,
+            values: [categoryCells(op.row)],
+          });
+          break;
         case "update-account":
           if (!op.account.row) throw new Error(`account ${op.account.name} has no row`);
           updates.push({
@@ -226,6 +236,7 @@ function toRule(c: Cell[], row: number): Rule {
     createdAt: dateTimeOf(c[5]),
     note: text(c[6]),
     subcategory: text(c[7]),
+    off: text(c[8]).toLowerCase() === "off",
     row,
   };
 }
@@ -237,6 +248,7 @@ function toCategory(c: Cell[], row: number): CategoryRow {
     subcategory: text(c[1]),
     kind: (["income", "transfer"].includes(kind) ? kind : "expense") as CategoryKind,
     note: text(c[3]),
+    hidden: text(c[4]).toLowerCase() === "hidden",
     row,
   };
 }
@@ -250,6 +262,7 @@ function toAccount(c: Cell[], row: number): AccountRow {
     last4: text(c[2]).replace(/\D/g, "").slice(-4),
     statementDay: Number.isInteger(day) && day >= 1 && day <= 31 ? day : 0,
     note: text(c[4]),
+    closed: text(c[5]).toLowerCase() === "closed",
     row,
   };
 }
@@ -264,7 +277,11 @@ function budgetCells(b: BudgetRow): Cell[] {
 }
 
 function accountCells(a: AccountRow): Cell[] {
-  return [asText(a.name), a.type, asText(a.last4), a.statementDay || "", asText(a.note)];
+  return [asText(a.name), a.type, asText(a.last4), a.statementDay || "", asText(a.note), a.closed ? "closed" : "open"];
+}
+
+function categoryCells(c: CategoryRow): Cell[] {
+  return [asText(c.category), asText(c.subcategory), c.kind, asText(c.note), c.hidden ? "hidden" : "active"];
 }
 
 function toMemory(c: Cell[], row: number): MemoryEntry {
@@ -341,6 +358,7 @@ function ruleCells(r: Rule): Cell[] {
     r.createdAt,
     asText(r.note),
     asText(r.subcategory),
+    r.off ? "off" : "on",
   ];
 }
 

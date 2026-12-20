@@ -166,3 +166,12 @@ Push reminders and the per-user monthly AI limit are put off until after the pho
 small key-value store on our side (Upstash Redis via Vercel) holding only usage counts and push subscriptions,
 never money data; the reminder carries no amounts, so no Google sign-in is kept on the server. The Google file
 picker is skipped for now (it would put a Google token in the browser).
+
+**2026-12-20 · Categories, rules and accounts editable by chat** — by: user
+Everything the user sets can be changed in chat, as in a Claude Project. Tools now take the category as plain text
+and code checks it against the list as it is at that moment (it was a fixed list in the tool schema, which can't
+change mid-reply), so "add Pets and log cat food 500" works in one message; typos are still refused. Nothing is
+deleted: Categories, Rules and Accounts got a Status column (hidden / off / closed). A hidden category or closed
+account keeps its old entries (totals unchanged) but can't take new ones; an off rule is ignored. Renaming a
+category updates past transactions, rules and its budget; merging two categories is refused for now; Transfer
+can't be renamed or hidden; the default account can't be closed until another is the default.

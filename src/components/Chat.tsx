@@ -293,6 +293,9 @@ const STATUS_TEXT: Record<string, string> = {
   settle_shared: "Settling up…",
   show_chart: "Adding up…",
   save_account: "Saving the account…",
+  edit_category: "Updating your categories…",
+  switch_rule: "Updating the rule…",
+  close_account: "Updating the account…",
 };
 
 function Message({

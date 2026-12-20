@@ -11,6 +11,7 @@ export type AccountRow = {
   last4: string; // '' when unknown
   statementDay: number; // day the card/bank statement closes, 0 when unknown
   note: string;
+  closed?: boolean; // closed by the user: kept for old entries and statements, not used for new ones
   row?: number;
 };
 
@@ -33,6 +34,8 @@ export class Accounts {
     if (exact) return exact;
     const digits: string[] = name.match(/\d{4}/g) ?? [];
     const byLast4 = this.rows.filter((r) => r.last4 && digits.includes(r.last4));
+    const openByLast4 = byLast4.filter((r) => !r.closed);
+    if (openByLast4.length === 1) return openByLast4[0];
     if (byLast4.length === 1) return byLast4[0];
     if (digits.length) return undefined;
     const same = this.sameInstitution(name);
@@ -42,12 +45,13 @@ export class Accounts {
   /**
    * Accounts at the same bank or wallet ("กสิกร", "Kasikorn" and "KBank" are one bank), and of the same
    * kind: a name with "card"/"บัตร" only matches cards, so "บัตรกสิกร" is not the KBank savings account.
+   * Closed accounts are left out: a new account at the same bank may replace one.
    */
   sameInstitution(name: string): AccountRow[] {
     const family = familyOf(name);
     if (!family) return [];
     const card = isCardName(name);
-    return this.rows.filter((r) => familyOf(r.name) === family && (!card || r.type === "card" || isCardName(r.name)));
+    return this.rows.filter((r) => !r.closed && familyOf(r.name) === family && (!card || r.type === "card" || isCardName(r.name)));
   }
 
   /** Lines for the AI's context: name, type, last 4, statement day, and statements imported so far. */
@@ -61,6 +65,7 @@ export class Accounts {
           r.statementDay ? `statement closes on day ${r.statementDay}` : "",
           months.length ? `statements imported up to ${months[months.length - 1]}` : "",
           r.note,
+          r.closed ? "CLOSED: not for new entries" : "",
         ].filter(Boolean);
         return `- ${r.name} (${bits.join(", ")})`;
       })

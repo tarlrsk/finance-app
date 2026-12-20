@@ -21,7 +21,7 @@ import {
   type TxType,
   type WriteOp,
 } from "@/lib/finance/model";
-import { Categories } from "@/lib/finance/categories";
+import { Categories, DEFAULT_CATEGORIES, TRANSFER, type CategoryKind, type CategoryRow } from "@/lib/finance/categories";
 import { normalizeLabel } from "@/lib/finance/notes";
 import { Accounts, guessType, type AccountRow } from "@/lib/finance/accounts";
 import type { Card } from "@/lib/finance/cards";
@@ -113,7 +113,6 @@ export class Session {
     readonly data: Snapshot,
     private now: () => string = () => nowBangkok(),
   ) {
-    this.categories = new Categories(data.categories);
     // An existing sheet gets its Accounts tab filled with the accounts it already uses.
     if (!data.accounts.length) {
       const used = [this.defaultAccount ?? "", ...data.transactions.filter((t) => t.status === "active").map((t) => t.account)];
@@ -194,7 +193,7 @@ export class Session {
   saveAccount(input: Omit<AccountRow, "row">): { account: AccountRow; created: boolean } {
     const existing = this.data.accounts.find((a) => a.name.trim().toLowerCase() === input.name.trim().toLowerCase());
     if (!existing) return { account: this.addAccount(input), created: true };
-    const account: AccountRow = { ...input, name: existing.name, note: input.note.trim(), row: existing.row };
+    const account: AccountRow = { ...input, name: existing.name, note: input.note.trim(), closed: input.closed ?? existing.closed, row: existing.row };
     Object.assign(existing, account);
     const queued = this.ops.findIndex((o) => o.kind === "add-account" && o.account.name === existing.name);
     if (queued !== -1) this.ops[queued] = { kind: "add-account", account };
@@ -209,7 +208,173 @@ export class Session {
     return account;
   }
 
-  readonly categories: Categories;
+  /** The user's categories as they are now (changes made earlier in this reply included). */
+  get categories(): Categories {
+    return new Categories(this.data.categories);
+  }
+
+  /** Lines shown under the reply for changes that have no receipt (e.g. "Renamed Food → Meals"). */
+  readonly notes: string[] = [];
+
+  /**
+   * Adds, renames, hides or unhides a category (subcategory '' = the whole category) or one subcategory.
+   * A rename also updates past transactions, rules and budgets. Rows are never deleted: hiding marks them.
+   */
+  editCategory(input: {
+    action: "add" | "rename" | "hide" | "unhide";
+    category: string;
+    subcategory: string;
+    newName: string;
+    kind: CategoryKind | "";
+  }): { ok: string } | { error: string } {
+    const cats = this.categories;
+    const clean = (s: string) => s.trim().replace(/\s+/g, " ");
+    const category = clean(input.category);
+    const sub = clean(input.subcategory);
+    const newName = clean(input.newName);
+    const name = cats.find(category);
+    const reserved = (n: string) => n.toLowerCase() === "total" || n.toLowerCase() === TRANSFER.toLowerCase();
+    this.materializeCategories();
+    const rows = (cat: string) => this.data.categories.filter((r) => r.category.trim().toLowerCase() === cat.toLowerCase());
+    const subRows = (cat: string, s: string) => rows(cat).filter((r) => r.subcategory.trim().toLowerCase() === s.toLowerCase());
+
+    if (input.action === "add") {
+      if (!name) {
+        if (reserved(category)) return { error: `'${category}' is a reserved name. Pick another.` };
+        if (cats.names.length >= 40) return { error: "There are already 40 categories. Suggest using a subcategory, or hiding one first." };
+        const kind = input.kind || "expense";
+        this.addCategoryRow({ category, subcategory: sub, kind, note: "" });
+        this.notes.push(`Category added: ${sub ? `${category} > ${sub}` : category}`);
+        return { ok: `added ${category}${sub ? ` > ${sub}` : ""} (${kind}); it can be used now` };
+      }
+      if (!sub) {
+        if (!cats.isHidden(name)) return { error: `'${name}' already exists.` };
+        return this.editCategory({ ...input, action: "unhide", category: name });
+      }
+      if (cats.findSub(name, sub)) return { error: `'${name} > ${sub}' already exists.` };
+      if (cats.findHiddenSub(name, sub)) return this.editCategory({ ...input, action: "unhide", category: name });
+      if (cats.isHidden(name)) return { error: `'${name}' is hidden. Unhide it first (action 'unhide').` };
+      this.addCategoryRow({ category: name, subcategory: sub, kind: cats.kindOf(name)!, note: "" });
+      this.notes.push(`Subcategory added: ${name} > ${sub}`);
+      return { ok: `added ${name} > ${sub}; it can be used now` };
+    }
+
+    if (!name) return { error: `Unknown category '${category}'. The user's categories: ${cats.names.join(", ")}.` };
+    const subName = sub ? (cats.findSub(name, sub) ?? cats.findHiddenSub(name, sub)) : "";
+    if (sub && !subName) return { error: `'${name}' has no subcategory '${sub}'. Its subcategories: ${cats.subcategories(name).join(", ") || "(none)"}.` };
+
+    if (input.action === "hide" || input.action === "unhide") {
+      const hidden = input.action === "hide";
+      if (!sub && name.toLowerCase() === TRANSFER.toLowerCase()) return { error: `${TRANSFER} is always there (card bills, own accounts); it can't be hidden.` };
+      if (hidden && !sub && cats.names.filter((n) => cats.kindOf(n) === "expense").length <= 1 && cats.kindOf(name) === "expense") {
+        return { error: "That is the last spending category; it can't be hidden." };
+      }
+      for (const r of subName ? subRows(name, subName) : rows(name)) this.patchCategoryRow(r, { hidden });
+      const label = subName ? `${name} > ${subName}` : name;
+      this.notes.push(`${hidden ? "Hidden" : "Shown again"}: ${label}`);
+      return { ok: hidden ? `hid ${label}: past entries keep it, new ones can't use it` : `${label} can be used again` };
+    }
+
+    // rename
+    if (!newName) return { error: "new_name is required for 'rename'." };
+    if (!subName) {
+      if (name.toLowerCase() === TRANSFER.toLowerCase()) return { error: `${TRANSFER} can't be renamed (the app relies on it).` };
+      if (reserved(newName)) return { error: `'${newName}' is a reserved name. Pick another.` };
+      const clash = cats.find(newName);
+      if (clash && clash.toLowerCase() !== name.toLowerCase()) {
+        return { error: `'${clash}' already exists. Merging two categories isn't supported: pick a new name, or hide '${name}'.` };
+      }
+      for (const r of rows(name)) this.patchCategoryRow(r, { category: newName });
+      let txs = 0;
+      for (const t of this.data.transactions) if (t.category.trim().toLowerCase() === name.toLowerCase()) txs += this.patchQuietly(t.id, { category: newName });
+      let rules = 0;
+      for (const r of this.data.rules) if (r.category.trim().toLowerCase() === name.toLowerCase()) rules += this.patchRule(r, { category: newName });
+      const budget = this.data.budgets.find((b) => b.category.trim().toLowerCase() === name.toLowerCase());
+      if (budget) this.renameBudget(budget, newName);
+      const also = [txs && count(txs, "transaction"), rules && count(rules, "rule"), budget && "its budget"].filter(Boolean).join(", ");
+      this.notes.push(`Renamed ${name} → ${newName}${also ? ` (${also} updated)` : ""}`);
+      return { ok: `renamed ${name} to ${newName}; updated ${also || "no past entries"}. It can be used now` };
+    }
+    const subClash = cats.findSub(name, newName) ?? cats.findHiddenSub(name, newName);
+    if (subClash && subClash.toLowerCase() !== subName.toLowerCase()) return { error: `'${name} > ${subClash}' already exists.` };
+    for (const r of subRows(name, subName)) this.patchCategoryRow(r, { subcategory: newName });
+    const same = (cat: string, s: string) => cat.trim().toLowerCase() === name.toLowerCase() && s.trim().toLowerCase() === subName.toLowerCase();
+    let txs = 0;
+    for (const t of this.data.transactions) if (same(t.category, t.subcategory)) txs += this.patchQuietly(t.id, { subcategory: newName });
+    let rules = 0;
+    for (const r of this.data.rules) if (same(r.category, r.subcategory)) rules += this.patchRule(r, { subcategory: newName });
+    const also = [txs && count(txs, "transaction"), rules && count(rules, "rule")].filter(Boolean).join(", ");
+    this.notes.push(`Renamed ${name} > ${subName} → ${newName}${also ? ` (${also} updated)` : ""}`);
+    return { ok: `renamed ${name} > ${subName} to ${newName}; updated ${also || "no past entries"}. It can be used now` };
+  }
+
+  /** An empty Categories tab means the default list: write it out before the first change. */
+  private materializeCategories() {
+    if (this.data.categories.some((r) => r.category.trim())) return;
+    for (const r of DEFAULT_CATEGORIES) this.addCategoryRow({ ...r });
+  }
+
+  private addCategoryRow(row: CategoryRow) {
+    this.data.categories.push(row);
+    this.ops.push({ kind: "add-category", row });
+  }
+
+  /** Changes a category row in place; the queued add or update (which holds the same row) writes it. */
+  private patchCategoryRow(row: CategoryRow, patch: Partial<CategoryRow>) {
+    const queued = this.ops.some((o) => (o.kind === "add-category" || o.kind === "update-category") && o.row === row);
+    const was = { category: row.category, subcategory: row.subcategory };
+    Object.assign(row, patch);
+    if (!queued) this.ops.push({ kind: "update-category", row, was });
+  }
+
+  private patchRule(rule: Rule, patch: Partial<Rule>): number {
+    Object.assign(rule, patch);
+    const key = normalizeLabel(rule.pattern);
+    const i = this.ops.findIndex((o) => (o.kind === "add-rule" || o.kind === "update-rule") && normalizeLabel(o.rule.pattern) === key);
+    const op = this.ops[i];
+    if (i === -1) this.ops.push({ kind: "update-rule", rule: { ...rule }, quiet: true });
+    else if (op.kind === "add-rule") this.ops[i] = { kind: "add-rule", rule: { ...rule } };
+    else if (op.kind === "update-rule") this.ops[i] = { kind: "update-rule", rule: { ...rule }, quiet: op.quiet };
+    return 1;
+  }
+
+  private renameBudget(budget: BudgetRow, category: string) {
+    const was = budget.category;
+    budget.category = category;
+    const queued = this.ops.findIndex((o) => (o.kind === "add-budget" || o.kind === "update-budget") && o.budget.category === was);
+    const op = this.ops[queued];
+    if (op?.kind === "add-budget") this.ops[queued] = { kind: "add-budget", budget };
+    else if (op?.kind === "update-budget") this.ops[queued] = { kind: "update-budget", budget, was: op.was ?? was };
+    else this.ops.push({ kind: "update-budget", budget, was });
+  }
+
+  /** Turns a rule off (kept in the sheet, not used) or back on. */
+  switchRule(pattern: string, on: boolean): { ok: string } | { error: string } {
+    const key = normalizeLabel(pattern);
+    const rule = this.data.rules.find((r) => normalizeLabel(r.pattern) === key);
+    if (!rule) return { error: `No rule '${pattern}'. Rules: ${this.data.rules.map((r) => r.pattern).slice(-30).join(", ") || "(none)"}.` };
+    if (Boolean(rule.off) === !on) return { ok: `rule '${rule.pattern}' is already ${on ? "on" : "off"}` };
+    this.patchRule(rule, { off: !on });
+    this.notes.push(`Rule ${on ? "on" : "off"}: “${rule.pattern}”`);
+    return { ok: `rule '${rule.pattern}' is now ${on ? "on" : "off"}` };
+  }
+
+  /** Closes an account (kept for old entries and statements, not used for new ones) or reopens it. */
+  closeAccount(name: string, closed: boolean): { ok: string } | { error: string } {
+    const found = this.accounts.find(name);
+    if (!found) return { error: `Unknown account '${name}'. The user's accounts: ${this.accounts.names.join(", ")}.` };
+    const account = this.data.accounts.find((a) => a.name === found.name)!;
+    if (closed && this.defaultAccount?.trim().toLowerCase() === account.name.toLowerCase()) {
+      return { error: `${account.name} is the default account. Ask which account should be the default now, save it (save_memory '${DEFAULT_ACCOUNT_KEY}'), then close ${account.name}.` };
+    }
+    if (Boolean(account.closed) === closed) return { ok: `${account.name} is already ${closed ? "closed" : "open"}` };
+    account.closed = closed;
+    const queued = this.ops.findIndex((o) => o.kind === "add-account" && o.account.name === account.name);
+    if (queued !== -1) this.ops[queued] = { kind: "add-account", account: { ...account } };
+    else this.ops.push({ kind: "update-account", account: { ...account }, quiet: true });
+    this.notes.push(`${closed ? "Account closed" : "Account reopened"}: ${account.name}`);
+    return { ok: `${account.name} is now ${closed ? "closed: old entries keep it, new ones can't use it" : "open again"}` };
+  }
 
   get defaultAccount(): string | undefined {
     return memoryValue(this.data, DEFAULT_ACCOUNT_KEY);
@@ -241,19 +406,30 @@ export class Session {
   }
 
   updateTransaction(id: string, patch: TransactionPatch): Transaction | undefined {
-    const i = this.data.transactions.findIndex((t) => t.id === id);
-    if (i === -1) return undefined;
-    const tx: Transaction = { ...this.data.transactions[i], ...patch, updatedAt: this.now() };
-    this.data.transactions[i] = tx;
-    // A row added earlier in this same reply is still queued: replace its add instead of updating.
-    const queued = this.ops.findIndex((o) => o.kind === "add-transaction" && o.tx.id === id);
-    if (queued !== -1) this.ops[queued] = { kind: "add-transaction", tx };
-    else this.ops.push({ kind: "update-transaction", tx });
+    const tx = this.writeTransaction(id, patch);
+    if (!tx) return undefined;
     const action = patch.status === "void" ? "voided" : "updated";
     const r = this.receipts.findIndex((x) => x.id === id);
     const receipt = receiptOf(tx, r !== -1 && this.receipts[r].action === "added" && action !== "voided" ? "added" : action);
     if (r !== -1) this.receipts[r] = receipt;
     else this.receipts.push(receipt);
+    return tx;
+  }
+
+  /** Changes a transaction without a receipt in the chat (e.g. renaming a category). Returns 1 if changed. */
+  private patchQuietly(id: string, patch: TransactionPatch): number {
+    return this.writeTransaction(id, patch) ? 1 : 0;
+  }
+
+  private writeTransaction(id: string, patch: TransactionPatch): Transaction | undefined {
+    const i = this.data.transactions.findIndex((t) => t.id === id);
+    if (i === -1) return undefined;
+    const tx: Transaction = { ...this.data.transactions[i], ...patch, updatedAt: this.now() };
+    this.data.transactions[i] = tx;
+    // A row added (or updated) earlier in this same reply is still queued: replace that op.
+    const queued = this.ops.findIndex((o) => (o.kind === "add-transaction" || o.kind === "update-transaction") && o.tx.id === id);
+    if (queued !== -1) this.ops[queued] = this.ops[queued].kind === "add-transaction" ? { kind: "add-transaction", tx } : { kind: "update-transaction", tx };
+    else this.ops.push({ kind: "update-transaction", tx });
     return tx;
   }
 
@@ -503,6 +679,7 @@ export class Session {
       type: input.type,
       createdAt: existing?.createdAt ?? this.now(),
       note: input.note.trim(),
+      off: false, // saving a rule again turns it back on
       row: existing?.row,
     };
     if (existing) {
@@ -538,6 +715,8 @@ export class Session {
     else this.ops[i] = op.kind === "update-rule" ? { kind: "add-rule", rule: op.rule } : { kind: "add-memory", entry: op.entry };
   }
 }
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const labelOf = (t: Transaction) => t.merchant || t.note || t.category;
 
