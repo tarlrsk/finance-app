@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Card } from "@/lib/finance/cards";
 import type { Receipt } from "@/lib/finance/model";
 
 // What the phone sends to /api/chat, and what streams back.
@@ -57,6 +58,7 @@ export type ChatEvent =
   | { type: "route"; route: "rule" | "haiku" | "sonnet" } // who answered: a saved rule (no AI) or a model
   | { type: "status"; text: string } // a tool is running (tool name, or "web")
   | { type: "saved"; receipts: Receipt[]; notes: string[] } // written to the sheet
+  | { type: "card"; card: Card } // a budget card or chart, computed from the sheet
   | { type: "save_failed"; message: string }
   | { type: "error"; message: string }
   | { type: "done" };

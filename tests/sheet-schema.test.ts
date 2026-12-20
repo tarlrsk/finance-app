@@ -3,7 +3,7 @@ import { TABS, TAB_NAMES, checkTabs, columnLetter } from "@/lib/sheet-schema";
 
 describe("sheet layout", () => {
   it("has exactly the tabs in the spec", () => {
-    expect(TAB_NAMES).toEqual(["Transactions", "Rules", "Categories", "Accounts", "To review", "Summary", "Memory", "Imported"]);
+    expect(TAB_NAMES).toEqual(["Transactions", "Rules", "Categories", "Accounts", "To review", "Budgets", "Memory", "Imported"]);
   });
 
   it("reports missing, empty, wrong and ok tabs", () => {
@@ -11,7 +11,7 @@ describe("sheet layout", () => {
       ["Transactions", [...TABS.Transactions]],
       ["Rules", []],
       ["To review", ["ID", "Something else"]],
-      ["Summary", [...TABS.Summary, "My extra column"]],
+      ["Budgets", [...TABS.Budgets, "My extra column"]],
       ["Memory", [...TABS.Memory]],
     ]);
     const states = Object.fromEntries(checkTabs(found).map((c) => [c.tab, c.state]));
@@ -21,7 +21,7 @@ describe("sheet layout", () => {
       Categories: "missing",
       Accounts: "missing",
       "To review": "header-mismatch",
-      Summary: "ok", // extra columns added by the user to the right are fine
+      Budgets: "ok", // extra columns added by the user to the right are fine
       Memory: "ok",
       Imported: "missing",
     });

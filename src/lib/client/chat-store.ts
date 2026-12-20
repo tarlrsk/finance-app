@@ -2,6 +2,7 @@
 
 export type SentFile = { kind: "photo" | "statement"; name: string };
 
+import type { Card } from "@/lib/finance/cards";
 import type { Receipt } from "@/lib/finance/model";
 
 export type ChatMessage = {
@@ -12,6 +13,7 @@ export type ChatMessage = {
   error?: string;
   receipts?: Receipt[]; // transactions saved or changed by this reply
   notes?: string[]; // other things saved (rules, memory)
+  cards?: Card[]; // budget cards and charts shown with this reply
   saveError?: string;
   route?: "rule" | "haiku" | "sonnet";
   files?: SentFile[]; // photos or a statement sent with this message (names only; the files aren't kept)
@@ -27,7 +29,8 @@ export function contentForHistory(m: ChatMessage): string {
     (r) => `[${r.action === "voided" ? "voided" : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})]`,
   );
   const files = (m.files ?? []).map((f) => (f.kind === "photo" ? `[photo sent: ${f.name}]` : `[statement sent: ${f.name}]`));
-  return [...files, m.content, ...lines].filter(Boolean).join("\n");
+  const cards = (m.cards ?? []).map((c) => `[${c.kind === "budget" ? "budget card" : `${c.kind} chart`} shown${"month" in c ? ` for ${c.month}` : ""}]`);
+  return [...files, m.content, ...cards, ...lines].filter(Boolean).join("\n");
 }
 
 const KEEP = 300; // older messages are dropped from the phone; the sheet keeps the money data

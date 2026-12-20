@@ -34,6 +34,7 @@ export async function runChat(input: ChatInput) {
   const { messages, attachments, store, send, signal, today = todayBangkok() } = input;
   const session = new Session(await store.load());
   const last = messages[messages.length - 1].content;
+  session.userText = last;
   const previous = messages.length > 1 ? messages[messages.length - 2] : undefined;
   const hasFiles = Boolean(attachments?.images?.length || attachments?.statement);
   if (attachments?.images?.length) session.source = "slip";
@@ -84,6 +85,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
   }));
   const isStatement = Boolean(input.attachments?.statement);
   let wroteText = false;
+  let cardsSent = 0;
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
   // conversation (system prompt included), so it must not change mid-reply. Tool results carry the updates.
   const context = buildContext(session.data, today);
@@ -130,6 +132,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
         if (block.type !== "tool_use") continue;
         send({ type: "status", text: block.name });
         const r = runTool(session, block.name, block.input, today);
+        while (cardsSent < session.cards.length) send({ type: "card", card: session.cards[cardsSent++] });
         results.push({ type: "tool_result", tool_use_id: block.id, content: r.content, is_error: r.isError });
       }
       conversation.push({ role: "user", content: results });
@@ -218,6 +221,8 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
       if (key === DUPLICATE_MODE_KEY) return [`Duplicates: ${o.entry.value === "ask" ? "you decide" : "AI decides"}`];
       return [`Remembered: ${o.entry.key}`];
     }
+    if (o.kind === "add-budget" || o.kind === "update-budget")
+      return [o.budget.amount > 0 ? `Budget: ${o.budget.category} ฿${o.budget.amount.toLocaleString("en-US")}/month` : `Budget removed: ${o.budget.category}`];
     if (o.kind === "add-account") return [`Account added: ${o.account.name}`];
     if (o.kind === "update-account") return [`Account updated: ${o.account.name}`];
     return [];

@@ -132,3 +132,16 @@ instructions; they can't override the rules about recording money, duplicates or
 Strict tools: with save_account added, the API rejected every request ("compiled grammar is too large", an
 unpublished limit on all strict schemas together). save_account, save_memory and decide_matches are now
 non-strict (zod still checks them); a unit test pins the list of strict tools.
+
+**2026-12-20 · Budgets and charts** — by: Claude (user approved building step 4)
+Budgets live in a Budgets tab (Category, Monthly budget, Note), one standing amount per spending category
+plus "Total" for all spending; set by chat (set_budget) or in the sheet; 0 = none. The planned Summary tab
+(Month, Category, Budget, Spent, Left) is dropped for new sheets: stored "spent" numbers would go stale.
+Existing sheets keep theirs (tabs are never deleted). Cards (budget, categories, trend, compare) are computed
+by code from the sheet; the AI only picks which card to show, so a chart can't show a made-up number. Up to 3
+cards per reply. Charts use the validated palette slots 1-2; over budget / near budget use status colors with
+an icon and text, and every bar has its amount written beside it.
+Two prompt-only rules failed some AI runs, so code now enforces them: Thai bank nicknames ("กสิกร",
+"Kasikorn" = KBank) map to the one account and a second name for it is refused unless the last 4 digits
+differ; with auto_rules off, save_rule is refused unless the user's message asks for or agrees to a rule.
+

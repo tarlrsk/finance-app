@@ -15,7 +15,7 @@ export class MemoryStore implements FinanceStore {
   data: Snapshot;
 
   constructor(data: Partial<Snapshot> = {}) {
-    this.data = { ...emptySnapshot(), ...data };
+    this.data = structuredClone({ ...emptySnapshot(), ...data }); // never share a caller's arrays
   }
 
   async load(): Promise<Snapshot> {
@@ -57,6 +57,14 @@ export class MemoryStore implements FinanceStore {
           break;
         case "add-account":
           this.data.accounts.push(op.account);
+          break;
+        case "add-budget":
+          this.data.budgets.push(op.budget);
+          break;
+        case "update-budget":
+          this.data.budgets = this.data.budgets.map((b) =>
+            b.category.toLowerCase() === op.budget.category.toLowerCase() ? op.budget : b,
+          );
           break;
         case "update-account":
           this.data.accounts = this.data.accounts.map((a) =>

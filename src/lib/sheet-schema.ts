@@ -44,7 +44,7 @@ export const TABS = {
     "Ref",
     "Source",
   ],
-  Summary: ["Month", "Category", "Budget", "Spent", "Left"],
+  Budgets: ["Category", "Monthly budget", "Note"], // category "Total" = all spending
   Memory: ["Key", "Value", "Updated at"],
   Imported: [
     "Account",

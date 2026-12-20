@@ -42,7 +42,27 @@ describe("Accounts tab", () => {
     expect(list.find(" kbank ")?.name).toBe("KBank");
     expect(list.find("KTC 1111")?.name).toBe("KTC card");
     expect(list.find("xxxx-xxxx-xxxx-1111")?.name).toBe("KTC card");
-    expect(list.find("Kasikorn")).toBeUndefined(); // the AI maps nicknames using the list in its context
+    expect(list.find("Kasikorn")?.name).toBe("KBank"); // a nickname of the same bank
+    expect(list.find("SCB")).toBeUndefined();
+  });
+
+  it("knows Thai bank nicknames, and keeps cards apart from bank accounts", () => {
+    const one = new Accounts([acct("KBank", { type: "bank" }), acct("KTC card", { type: "card" })]);
+    expect(["กสิกร", "Kasikorn", "ธนาคารกสิกรไทย"].map((n) => one.find(n)?.name)).toEqual(["KBank", "KBank", "KBank"]);
+    expect(one.find("บัตรกสิกร")).toBeUndefined(); // a card, not the savings account
+    expect(one.find("เคทีซี")?.name).toBe("KTC card");
+    expect(one.find("กรุงไทย")).toBeUndefined();
+    const two = new Accounts([acct("KBank", { type: "bank" }), acct("KBank savings", { type: "bank" })]);
+    expect(two.find("กสิกร")).toBeUndefined(); // ambiguous: the AI asks
+  });
+
+  it("refuses a second name for the same bank account, unless the last 4 digits differ", () => {
+    const s = new Session(snap({ accounts: [acct("KBank", { type: "bank", last4: "1234" })] }));
+    const add = (name: string, last4 = "") => runTool(s, "save_account", { name, type: "bank", last4, statement_day: 0, note: "" }, TODAY);
+    expect(add("Kasikorn").isError).toBe(true);
+    expect(add("กสิกร", "1234").isError).toBe(true);
+    expect(add("KBank savings", "5678").isError).toBe(false);
+    expect(add("SCB").isError).toBe(false);
   });
 
   it("guesses the type of accounts that were only used by name", () => {
@@ -64,7 +84,7 @@ describe("Accounts tab", () => {
     const s = new Session(snap({ accounts: [acct("KBank", { last4: "1234" }), acct("Cash")] }));
     expect(runTool(s, "add_transaction", { ...add, account: "kbank 1234" }, TODAY).isError).toBe(false);
     expect(s.data.transactions[0].account).toBe("KBank");
-    const r = runTool(s, "add_transaction", { ...add, account: "Kasikorn" }, TODAY);
+    const r = runTool(s, "add_transaction", { ...add, account: "SCB" }, TODAY);
     expect(r.isError).toBe(true);
     expect(r.content).toContain("KBank, Cash");
   });
@@ -99,7 +119,7 @@ describe("Accounts tab", () => {
 
   it("the default account must be one of the accounts", () => {
     const s = new Session(snap({ accounts: [acct("KBank")] }));
-    expect(runTool(s, "save_memory", { key: "default_account", value: "Kasikorn" }, TODAY).isError).toBe(true);
+    expect(runTool(s, "save_memory", { key: "default_account", value: "SCB" }, TODAY).isError).toBe(true);
     runTool(s, "save_memory", { key: "default_account", value: "kbank" }, TODAY);
     expect(s.defaultAccount).toBe("KBank");
   });
@@ -120,6 +140,15 @@ describe("Accounts tab", () => {
 });
 
 describe("settings by chat", () => {
+  it("with auto-save rules off, code refuses a rule the user didn't ask for", () => {
+    const s = new Session(snap({ memory: [{ key: "auto_rules", value: "off", updatedAt: "" }] }));
+    const rule = { pattern: "กาแฟ", match: "exact", category: "Food", subcategory: "", merchant: "", type: "expense" };
+    s.userText = "กาแฟ 45";
+    expect(runTool(s, "save_rule", rule, TODAY).isError).toBe(true);
+    s.userText = "ใช่ เซฟเป็นกฎเลย";
+    expect(runTool(s, "save_rule", rule, TODAY).isError).toBe(false);
+  });
+
   it("auto-save rules: on by default, off makes the AI ask first", () => {
     expect(buildContext(snap(), TODAY)).toContain("Auto-save rules: on.");
     const s = new Session(snap());

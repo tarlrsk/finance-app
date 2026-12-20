@@ -106,9 +106,10 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [ ] Import from my old sheet (later)
 
 ## Step 4 — Memory tab, budget, in-chat charts
-- [ ] Memory tab used in context (payday, goals, debts)
-- [ ] Monthly budget and totals; budget cards in chat
-- [ ] Charts in chat
+- [x] Memory tab used in context (payday, goals, debts)
+- [x] Monthly budget and totals; budget cards in chat (Budgets tab; set by chat; per-day amount left)
+- [x] Charts in chat: by category, trend per month, this month vs last (numbers computed by code)
+- [x] `npm run ai-check` passes with budgets and charts (38 checks)
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left

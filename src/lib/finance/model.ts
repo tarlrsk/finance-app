@@ -79,7 +79,12 @@ export type Snapshot = {
   imports: ImportRecord[];
   categories: CategoryRow[]; // empty = the default list
   accounts: AccountRow[];
+  budgets: BudgetRow[];
 };
+
+/** A monthly budget (Budgets tab). Category "Total" is a budget for all spending. 0 = no budget. */
+export type BudgetRow = { category: string; amount: number; note: string; row?: number };
+export const TOTAL_BUDGET = "Total";
 
 export const emptySnapshot = (): Snapshot => ({
   transactions: [],
@@ -89,6 +94,7 @@ export const emptySnapshot = (): Snapshot => ({
   imports: [],
   categories: [],
   accounts: [],
+  budgets: [],
 });
 
 /** A change to write back after the reply. Rows are only ever added or updated, never deleted. */
@@ -103,7 +109,9 @@ export type WriteOp =
   | { kind: "update-review"; item: ReviewItem }
   | { kind: "add-import"; record: ImportRecord }
   | { kind: "add-account"; account: AccountRow }
-  | { kind: "update-account"; account: AccountRow };
+  | { kind: "update-account"; account: AccountRow }
+  | { kind: "add-budget"; budget: BudgetRow }
+  | { kind: "update-budget"; budget: BudgetRow };
 
 /** What the chat shows under a reply after a transaction was saved or changed. */
 export type Receipt = {

@@ -33,7 +33,21 @@ export class Accounts {
     if (exact) return exact;
     const digits: string[] = name.match(/\d{4}/g) ?? [];
     const byLast4 = this.rows.filter((r) => r.last4 && digits.includes(r.last4));
-    return byLast4.length === 1 ? byLast4[0] : undefined;
+    if (byLast4.length === 1) return byLast4[0];
+    if (digits.length) return undefined;
+    const same = this.sameInstitution(name);
+    return same.length === 1 ? same[0] : undefined;
+  }
+
+  /**
+   * Accounts at the same bank or wallet ("กสิกร", "Kasikorn" and "KBank" are one bank), and of the same
+   * kind: a name with "card"/"บัตร" only matches cards, so "บัตรกสิกร" is not the KBank savings account.
+   */
+  sameInstitution(name: string): AccountRow[] {
+    const family = familyOf(name);
+    if (!family) return [];
+    const card = isCardName(name);
+    return this.rows.filter((r) => familyOf(r.name) === family && (!card || r.type === "card" || isCardName(r.name)));
   }
 
   /** Lines for the AI's context: name, type, last 4, statement day, and statements imported so far. */
@@ -63,3 +77,31 @@ export function guessType(name: string): AccountType {
   if (/bank|ธนาคาร|kbank|kasikorn|กสิกร|scb|ไทยพาณิชย์|ktb|กรุงไทย|bbl|bangkok bank|กรุงเทพ|krungsri|กรุงศรี|ttb|gsb|ออมสิน|kkp|cimb|lh/.test(n)) return "bank";
   return "other";
 }
+
+/** Thai banks, cards and wallets by their usual names, in English and Thai. */
+const FAMILIES: [string, RegExp][] = [
+  ["kbank", /k-?bank|kasikorn|กสิกร/],
+  ["scb", /\bscb\b|siam commercial|ไทยพาณิชย์/],
+  ["ktb", /\bktb\b|krung ?thai|กรุงไทย/],
+  ["bbl", /\bbbl\b|bangkok bank|bualuang|ธนาคารกรุงเทพ|บัวหลวง|^กรุงเทพ/],
+  ["bay", /krungsri|\bbay\b|กรุงศรี/],
+  ["ttb", /\bttb\b|\btmb\b|thanachart|ทีทีบี|ทหารไทย|ธนชาต/],
+  ["gsb", /\bgsb\b|government savings|ออมสิน/],
+  ["kkp", /\bkkp\b|kiatnakin|เกียรตินาคิน/],
+  ["cimb", /\bcimb\b|ซีไอเอ็มบี/],
+  ["uob", /\buob\b|ยูโอบี/],
+  ["ktc", /\bktc\b|เคทีซี/],
+  ["citi", /\bciti/],
+  ["truemoney", /true ?money|ทรู ?มันนี่|\btmn\b/],
+  ["shopeepay", /shopee ?pay|ช้อปปี้ ?เพย์/],
+  ["rabbit", /rabbit|แรบบิท/],
+  ["cash", /\bcash\b|เงินสด/],
+];
+
+function familyOf(name: string): string | undefined {
+  const n = norm(name);
+  return FAMILIES.find(([, re]) => re.test(n))?.[0];
+}
+
+const isCardName = (name: string) => /card|บัตร|credit|เครดิต/.test(norm(name));
+

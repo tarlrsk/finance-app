@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { signOutOfApp } from "@/app/actions";
 import { forgetCachedBoot, type Boot } from "@/components/App";
+import { ChatCard } from "@/components/Cards";
 import { APP_NAME } from "@/lib/app-name";
 import { MAX_BODY_BYTES, MAX_IMAGES, historyToSend, type Attachments, type ChatEvent } from "@/lib/chat-protocol";
 import { PdfPasswordError, readStatement, shrinkImage, type Statement } from "@/lib/client/files";
@@ -111,6 +112,7 @@ export function Chat({
           if (event.type === "text") setReply((r) => ({ ...r, content: r.content + event.text, status: undefined }));
           else if (event.type === "route") setReply((r) => ({ ...r, route: event.route }));
           else if (event.type === "status") setReply((r) => ({ ...r, status: event.text }));
+          else if (event.type === "card") setReply((r) => ({ ...r, cards: [...(r.cards ?? []), event.card] }));
           else if (event.type === "saved")
             setReply((r) => ({ ...r, receipts: event.receipts, notes: event.notes, status: undefined }), true);
           else if (event.type === "save_failed") setReply((r) => ({ ...r, saveError: event.message, status: undefined }));
@@ -286,6 +288,8 @@ const STATUS_TEXT: Record<string, string> = {
   import_statement: "Checking for duplicates and saving…",
   resolve_review: "Saving your answer…",
   decide_matches: "Comparing with your notes…",
+  set_budget: "Saving the budget…",
+  show_chart: "Adding up…",
   save_account: "Saving the account…",
 };
 
@@ -339,6 +343,9 @@ function Message({
           {message.status && <span>{STATUS_TEXT[message.status] ?? "Working…"}</span>}
         </div>
       )}
+      {message.cards?.map((c, i) => (
+        <ChatCard key={i} card={c} />
+      ))}
       {saved && (
         <div className="flex flex-col gap-1.5">
           {shown.map((r) => (

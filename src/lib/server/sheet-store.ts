@@ -2,7 +2,7 @@ import "server-only";
 import { fromSheetDateTime, fromSheetSerial, isIsoDate } from "@/lib/finance/dates";
 import { ACCOUNT_TYPES, type AccountRow, type AccountType } from "@/lib/finance/accounts";
 import type { CategoryKind, CategoryRow } from "@/lib/finance/categories";
-import type { ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
+import type { BudgetRow, ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
 import type { FinanceStore } from "@/lib/finance/store";
 import { columnLetter, TABS } from "@/lib/sheet-schema";
 import { SHEETS, google } from "@/lib/server/sheets";
@@ -17,6 +17,7 @@ const LAST = {
   Imported: columnLetter(TABS.Imported.length),
   Categories: columnLetter(TABS.Categories.length),
   Accounts: columnLetter(TABS.Accounts.length),
+  Budgets: columnLetter(TABS.Budgets.length),
 };
 
 type WritableTab = keyof typeof LAST;
@@ -37,6 +38,7 @@ export class SheetStore implements FinanceStore {
       `'Imported'!A2:${LAST.Imported}`,
       `'Categories'!A2:${LAST.Categories}`,
       `'Accounts'!A2:${LAST.Accounts}`,
+      `'Budgets'!A2:${LAST.Budgets}`,
     ];
     const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
     for (const r of ranges) params.append("ranges", r);
@@ -44,7 +46,7 @@ export class SheetStore implements FinanceStore {
       this.accessToken,
       `${SHEETS}/${this.spreadsheetId}/values:batchGet?${params}`,
     );
-    const [tx, rules, memory, reviews, imports, categories, accounts] = res.valueRanges.map((v) => v.values ?? []);
+    const [tx, rules, memory, reviews, imports, categories, accounts, budgets] = res.valueRanges.map((v) => v.values ?? []);
     return {
       transactions: rowsOf(tx).map(([cells, row]) => toTransaction(cells, row)).filter((t) => t.id),
       rules: rowsOf(rules).map(([cells, row]) => toRule(cells, row)).filter((r) => r.pattern),
@@ -53,6 +55,7 @@ export class SheetStore implements FinanceStore {
       imports: rowsOf(imports).map(([cells]) => toImport(cells)).filter((r) => r.account || r.fileHash),
       categories: rowsOf(categories).map(([cells, row]) => toCategory(cells, row)).filter((c) => c.category),
       accounts: rowsOf(accounts).map(([cells, row]) => toAccount(cells, row)).filter((a) => a.name),
+      budgets: rowsOf(budgets).map(([cells, row]) => toBudget(cells, row)).filter((b) => b.category),
     };
   }
 
@@ -66,6 +69,7 @@ export class SheetStore implements FinanceStore {
       Imported: [],
       Categories: [],
       Accounts: [],
+      Budgets: [],
     };
 
     for (const op of ops) {
@@ -103,6 +107,13 @@ export class SheetStore implements FinanceStore {
           break;
         case "add-import":
           adds.Imported.push(importCells(op.record));
+          break;
+        case "add-budget":
+          adds.Budgets.push(budgetCells(op.budget));
+          break;
+        case "update-budget":
+          if (!op.budget.row) throw new Error(`budget ${op.budget.category} has no row`);
+          updates.push({ range: `'Budgets'!A${op.budget.row}:${LAST.Budgets}${op.budget.row}`, values: [budgetCells(op.budget)] });
           break;
         case "add-account":
           adds.Accounts.push(accountCells(op.account));
@@ -230,6 +241,15 @@ function toAccount(c: Cell[], row: number): AccountRow {
     note: text(c[4]),
     row,
   };
+}
+
+function toBudget(c: Cell[], row: number): BudgetRow {
+  const amount = typeof c[1] === "number" ? c[1] : Number(String(c[1] ?? "").replace(/[,฿\s]/g, ""));
+  return { category: text(c[0]), amount: Number.isFinite(amount) && amount > 0 ? amount : 0, note: text(c[2]), row };
+}
+
+function budgetCells(b: BudgetRow): Cell[] {
+  return [asText(b.category), b.amount, asText(b.note)];
 }
 
 function accountCells(a: AccountRow): Cell[] {

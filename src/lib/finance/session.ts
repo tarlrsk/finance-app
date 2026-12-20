@@ -7,6 +7,7 @@ import {
   newReviewId,
   newTransactionId,
   receiptOf,
+  type BudgetRow,
   type ImportRecord,
   type Receipt,
   type ReviewItem,
@@ -21,6 +22,7 @@ import {
 import { Categories } from "@/lib/finance/categories";
 import { normalizeLabel } from "@/lib/finance/notes";
 import { Accounts, guessType, type AccountRow } from "@/lib/finance/accounts";
+import type { Card } from "@/lib/finance/cards";
 import { duplicateModeOf, type DuplicateMode } from "@/lib/finance/settings";
 import {
   monthsOf,
@@ -115,6 +117,28 @@ export class Session {
       const used = [this.defaultAccount ?? "", ...data.transactions.filter((t) => t.status === "active").map((t) => t.account)];
       for (const name of used) if (name.trim() && !this.accounts.find(name)) this.addAccount({ name, type: guessType(name), last4: "", statementDay: 0, note: "" });
     }
+  }
+
+  /** The user's message this reply answers (some checks depend on what they said). */
+  userText = "";
+
+  /** Cards (budget, charts) to show under this reply. */
+  readonly cards: Card[] = [];
+
+  /** Sets a monthly budget (0 = none). Updates the row for the same category. */
+  setBudget(category: string, amount: number, note = ""): { budget: BudgetRow; created: boolean } {
+    const existing = this.data.budgets.find((b) => b.category.trim().toLowerCase() === category.trim().toLowerCase());
+    const budget: BudgetRow = { category: existing?.category ?? category.trim(), amount, note: note.trim() || existing?.note || "", row: existing?.row };
+    if (!existing) {
+      this.data.budgets.push(budget);
+      this.ops.push({ kind: "add-budget", budget });
+      return { budget, created: true };
+    }
+    Object.assign(existing, budget);
+    const queued = this.ops.findIndex((o) => o.kind === "add-budget" && o.budget.category === budget.category);
+    if (queued !== -1) this.ops[queued] = { kind: "add-budget", budget };
+    else this.ops.push({ kind: "update-budget", budget });
+    return { budget, created: false };
   }
 
   get accounts(): Accounts {

@@ -3,12 +3,16 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { addDays, isIsoDate } from "@/lib/finance/dates";
 import { ACCOUNT_TYPES } from "@/lib/finance/accounts";
+import { CardMaker, type Card } from "@/lib/finance/cards";
 import { Categories } from "@/lib/finance/categories";
-import { DEFAULT_ACCOUNT_KEY } from "@/lib/finance/model";
+import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import type { Session } from "@/lib/finance/session";
-import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, MAX_INSTRUCTIONS } from "@/lib/finance/settings";
+import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, MAX_INSTRUCTIONS, autoRulesOf } from "@/lib/finance/settings";
+
+/** The user asked for a rule, or said yes to one. */
+const AGREES = /กฎ|rule|ใช่|โอเค|ตกลง|ได้เลย|เอาเลย|จำไว้|เซฟ|บันทึกเป็น|\b(yes|yep|ok|okay|sure|save|remember)\b/i;
 
 type Tool = Anthropic.Beta.BetaTool;
 
@@ -196,6 +200,24 @@ export function buildTools(categories: Categories): Tool[] {
     },
   ),
   plainTool(
+    "set_budget",
+    `Set a monthly budget for a spending category, or '${TOTAL_BUDGET}' for all spending. It applies every month until changed. amount 0 removes it.`,
+    {
+      category: { ...str, description: `A spending category from the list, or '${TOTAL_BUDGET}'.` },
+      amount: { type: "number", description: "Baht per month; 0 = no budget." },
+    },
+  ),
+  plainTool(
+    "show_chart",
+    "Show a card in the chat, computed from the sheet: 'budget' (spent vs budget per category, days left), 'categories' (spending by category for a month), 'trend' (spending per month for the last few months, all or one category), 'compare' (a month against the one before, by category). The card shows the numbers, so your reply only needs the takeaway.",
+    {
+      kind: { type: "string", enum: ["budget", "categories", "trend", "compare"] },
+      month: { ...str, description: "YYYY-MM (the period's name), or '' for this month." },
+      months: { type: "integer", description: "For 'trend': how many months, 2-12 (6 if unsure). Else 0." },
+      category: { ...str, description: "For 'trend': one category, or '' for all spending. Else ''." },
+    },
+  ),
+  plainTool(
     "save_account",
     "Add one of the user's accounts to their Accounts tab, or update it (same name). Use when the user names a new bank account, card or wallet, or a statement is for an account not in the list. Ask the user for a short name if unsure (e.g. 'KBank', 'KTC card').",
     {
@@ -314,6 +336,16 @@ const schemas = {
   save_memory: z.object({
     key: z.string().trim().min(1).max(60),
     value: z.string().max(MAX_INSTRUCTIONS),
+  }),
+  set_budget: z.object({
+    category: z.string().trim().min(1).max(40),
+    amount: z.number().min(0).max(100_000_000),
+  }),
+  show_chart: z.object({
+    kind: z.enum(["budget", "categories", "trend", "compare"]),
+    month: z.string().trim().max(7),
+    months: z.number().int().min(0).max(24),
+    category: z.string().trim().max(40),
   }),
   save_account: z.object({
     name: z.string().trim().min(1).max(40),
@@ -557,6 +589,10 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "save_rule": {
       const i = input as z.infer<typeof schemas.save_rule>;
+      // Auto-save rules off: only when the user asked for it or agreed in this message.
+      if (!autoRulesOf(session.data) && !AGREES.test(session.userText)) {
+        return fail("Auto-save rules is off: don't save rules by yourself. Ask the user whether to save it as a rule; save it when they agree.");
+      }
       const cat = checkCategory(session, i.type, i.category, i.subcategory);
       if (isFail(cat)) return cat;
       const { created } = session.saveRule({ ...i, ...cat, note: "" });
@@ -583,11 +619,56 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       session.saveMemory(i.key, value);
       return ok({ saved: true, ...(key === INSTRUCTIONS_KEY ? { note: "Follow these from the next message on." } : {}) });
     }
+    case "set_budget": {
+      const i = input as z.infer<typeof schemas.set_budget>;
+      const isTotal = i.category.toLowerCase() === TOTAL_BUDGET.toLowerCase();
+      const name = isTotal ? TOTAL_BUDGET : session.categories.find(i.category);
+      if (!name) return fail(`Unknown category '${i.category}'. Use a spending category from the list, or '${TOTAL_BUDGET}'.`);
+      if (!isTotal && session.categories.kindOf(name) !== "expense") return fail(`'${name}' is not a spending category.`);
+      const { created } = session.setBudget(name, Math.round(i.amount));
+      const maker = new CardMaker(session.data, today);
+      const card = maker.budget(maker.currentMonth);
+      session.cards.push(card);
+      return ok({ saved: true, created, category: name, amount: Math.round(i.amount), shown: "budget card", ...CardMaker.summary(card) });
+    }
+    case "show_chart": {
+      const i = input as z.infer<typeof schemas.show_chart>;
+      const maker = new CardMaker(session.data, today);
+      const month = maker.monthOf(i.month);
+      if (!month) return fail(`month must be YYYY-MM or ''.`);
+      if (month > maker.currentMonth) return fail(`${month} hasn't started yet; this month is ${maker.currentMonth}.`);
+      let card: Card;
+      if (i.kind === "budget") {
+        card = maker.budget(month);
+        if (!card.lines.length && !card.total) {
+          return fail("No budgets are set yet. Ask the user if they want to set some (e.g. a total per month, or Food), or show 'categories' instead.");
+        }
+      } else if (i.kind === "categories") card = maker.categories(month);
+      else if (i.kind === "compare") card = maker.compare(month);
+      else {
+        const category = i.category ? session.categories.find(i.category) : "";
+        if (category === undefined) return fail(`Unknown category '${i.category}'.`);
+        card = maker.trend(month, Math.min(12, Math.max(2, i.months || 6)), category);
+      }
+      if (session.cards.length >= 3) return fail("Already showing 3 cards in this reply; that's enough.");
+      session.cards.push(card);
+      return ok({ shown: true, ...CardMaker.summary(card) });
+    }
     case "save_account": {
       const i = input as z.infer<typeof schemas.save_account>;
       // Another name for an account already listed (same last 4) would split it in two.
       const same = i.last4 ? session.data.accounts.find((a) => a.last4 === i.last4 && a.name.toLowerCase() !== i.name.trim().toLowerCase()) : undefined;
       if (same) return fail(`'${same.name}' already has last 4 ${i.last4}. Use that name (update it with save_account name '${same.name}' if needed).`);
+      // A second name for the same bank account ("Kasikorn" next to "KBank"), unless the last 4 digits differ.
+      const isNew = !session.data.accounts.some((a) => a.name.toLowerCase() === i.name.trim().toLowerCase());
+      const twin = isNew
+        ? session.accounts.sameInstitution(i.name).find((a) => !(i.last4 && a.last4 && a.last4 !== i.last4))
+        : undefined;
+      if (twin) {
+        return fail(
+          `'${i.name}' looks like the existing account '${twin.name}'. Use '${twin.name}'. If it really is another account at the same bank, ask the user for the last 4 digits of both, save them on '${twin.name}' first (save_account), then add this one with its own.`,
+        );
+      }
       const { account, created } = session.saveAccount({
         name: i.name,
         type: i.type,

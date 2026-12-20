@@ -10,6 +10,11 @@
   --accent: #2f6f4f;
   --accent-foreground: #ffffff;
   --danger: #b3412e;
+  /* Charts (validated palette slots 1-2; status colors always come with an icon and a label) */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --status-warning: #fbb315;
+  --status-critical: #dc3c3d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -23,6 +28,8 @@
     --accent: #5fae86;
     --accent-foreground: #10241a;
     --danger: #e0806e;
+    --series-1: #338ced;
+    --series-2: #e76624;
   }
 }
 
@@ -36,6 +43,10 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-danger: var(--danger);
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-status-warning: var(--status-warning);
+  --color-status-critical: var(--status-critical);
   --font-sans: var(--font-app), system-ui, sans-serif;
 }
 
