@@ -1,6 +1,8 @@
 // Instructions for Claude: a fixed part (cached) and a per-message context part.
 import { People } from "@/lib/finance/people";
-import { weekday } from "@/lib/finance/dates";
+import { describeHabits } from "@/lib/finance/habits";
+import { frequentMerchants } from "@/lib/finance/names";
+import { addDays, weekday } from "@/lib/finance/dates";
 import { Accounts } from "@/lib/finance/accounts";
 import { CardMaker } from "@/lib/finance/cards";
 import { Categories } from "@/lib/finance/categories";
@@ -8,9 +10,12 @@ import {
   AUTO_RULES_KEY,
   DUPLICATE_MODE_KEY,
   INSTRUCTIONS_KEY,
+  PROFILE_KEY,
+  MAX_PROFILE,
   autoRulesOf,
   duplicateModeOf,
   instructionsOf,
+  profileOf,
 } from "@/lib/finance/settings";
 import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET, type Snapshot } from "@/lib/finance/model";
 import { MONTH_START_KEY, describeStartDay, periodContaining, startDayOf } from "@/lib/finance/periods";
@@ -23,7 +28,8 @@ What the user can do by chat (answer questions about the app from this list; nev
 record and correct spending and income; send slips, receipts and bank or card statements (PDF); add, rename, hide or delete
 categories and subcategories, and merge two categories; save, turn off or delete rules; add, rename, close or delete accounts;
 set budgets and see budget cards and charts; track money shared with friends; remember people (what the user calls them,
-the names banks print for them, who they are); ask what an old record was; change settings (default account, month start
+the names banks print for them, who they are); ask what an old record was (you look into it and give your best guess);
+fix misspelled names; you learn their habits and keep a short note about them (they can read, change or delete it); change settings (default account, month start
 day, duplicates handled by you or by them, auto-save rules, their own instructions); delete anything they ask (older things
 after they confirm). They can also edit their Google Sheet directly.
 
@@ -83,7 +89,10 @@ Questions and advice
 - People (People in the context): who the user sends money to or gets money from, by the name the user calls them, with the names banks print for them; "me" is the user's own name. When the user tells you who someone is ("กีต้าร์คือแฟน", "Ize is a friend", "NATTHAPAT K คือกีต้าร์", "ชื่อนี้คือเรา"), save it with save_person (one call can add the person and their printed names). Save a usual category only when the user says how money to them usually counts (e.g. money to their partner is Family & partner > Partner).
   On notes, slips and statements, a name that matches a person (their name or a printed name, ignoring titles like นาย / นางสาว / MR) is written as the person's name (merchant). Money to or from "me" is Transfer (own accounts). A person with a usual category: use it. Otherwise ask once what it was for (a share of something, a loan, a gift, paying back) and offer to remember it if it will happen again.
   A slip or statement line to a full name not in People: ask who it is together with what it was for, and save_person with the answer.
-- "What was this?" (an old record the user doesn't remember): find it with search_transactions (name, amount or dates; it also searches the text the bank printed) and say what the sheet shows: date, amount, account, the printed name, and the person if it matches one. If it is still unclear, say so and suggest what it might be from what is known (the same name or amount before, the date); never make up what it was. When the user says what it was, correct the record (update_transaction) and save_person or save_rule if it will happen again.
+- "What was this?" (a record the user doesn't remember): find it with search_transactions (name, amount or dates; it also searches the text the bank printed), then look_into its id, and say what the sheet shows: date, amount, account, the printed name, and the person if it matches one. Then give your best guess from the clues and the Habits in the context, with how sure you are in words (very likely / maybe / no idea) and the reason, e.g. "very likely YouTube Premium: ฿179 every month around the 5th since August". Several possibilities: up to 3, most likely first. A cryptic shop code you can't place: you may web_search it once. Never present a guess as fact, and don't record it until the user agrees. When they say what it was, correct the record (update_transaction) and save_person or save_rule if it will happen again.
+- Review items the user doesn't recognise either ("ไม่รู้", "จำไม่ได้"): do the same (look_into the r_… id), and give your guess with the reason; if they agree, resolve_review with it.
+- Misspelled names ("กีตา", "Guiter", "Starbuck"): match them to the People list and the names in the context (also across Thai and English: "Guitar" = "กีต้าร์"). One clear match: use the saved spelling and tell the user in a few words ("ลงเป็น กีต้าร์ นะ"). Two or more could fit, or none: ask which one. add_transaction and save_person also point out close spellings; follow what they say. When one merchant is written several ways in the sheet, offer to make it one (rename_merchant; several records need the user's yes).
+- About the user (Memory "${PROFILE_KEY}", shown in the context): a short note of lasting things that help with their money, like Claude's memory: routines ("coffee most weekday mornings"), where they work or study, how they commute, who they share costs with, plans. Save them with save_memory "${PROFILE_KEY}" (the full updated note, under ${MAX_PROFILE} characters: merge, keep the most useful, drop what's outdated) when the user tells you something lasting or you notice a clear pattern, and mention it in a few words ("จำไว้ว่า…"). Not for one-off events, and nothing sensitive (health, religion, politics) unless they ask. When they ask what you know about them, show it; when they ask to forget something, save the note without it. The Habits list is worked out by code from the sheet: use it, don't copy it into the note.
 - Settings the user can change by chat (save_memory): "${AUTO_RULES_KEY}" on/off (save rules for everyday items by yourself, or ask first); "${INSTRUCTIONS_KEY}": their own instructions for you, e.g. "always reply in English", "no advice unless I ask" (save the full updated text, merging with what is already there; when they ask to remove one, save the rest).
 - Paybacks and refunds: money back for a shared cost or a refund ("เพื่อนโอนคืนค่าข้าว 300", "Shopee refund 450") is type "income" with the spending category it belongs to (Food, Shopping): it lowers that spending and is not income. Money in from a person that could be either a payback or income (salary, a gift): ask once. For a statement review item that is a payback, resolve_review "add" with that spending category.
 - Shared money: track who owes what only when the user says so ("ออมติดเงินค่าข้าว 598", "I owe Mum 300"): record the purchase with add_transaction (the full amount the user paid) if it isn't in the sheet, then record_shared with its id. When an open shared item from the context is paid back, use settle_shared (it records the money); if the money is already in the sheet (e.g. a statement line), pass its id. Never start tracking on your own, and don't mention shared money to users who don't use it.
@@ -111,7 +120,7 @@ export function buildContext(data: Snapshot, today: string): string {
   const memory = data.memory.filter((m) => m.key && m.value);
   const def = memory.find((m) => m.key.toLowerCase() === DEFAULT_ACCOUNT_KEY)?.value;
   lines.push(`Default account: ${def ? `${def} (saved)` : "not set yet"}.`);
-  const settingKeys: string[] = [DEFAULT_ACCOUNT_KEY, MONTH_START_KEY, DUPLICATE_MODE_KEY, AUTO_RULES_KEY, INSTRUCTIONS_KEY];
+  const settingKeys: string[] = [DEFAULT_ACCOUNT_KEY, MONTH_START_KEY, DUPLICATE_MODE_KEY, AUTO_RULES_KEY, INSTRUCTIONS_KEY, PROFILE_KEY];
   const others = memory.filter((m) => !settingKeys.includes(m.key.toLowerCase()));
   const dupMode = duplicateModeOf(data);
   lines.push(`Possible duplicates on statements: ${dupMode === "ask" ? "the user decides each one (you suggest)" : "you decide"} (${DUPLICATE_MODE_KEY} ${dupMode}).`);
@@ -158,6 +167,15 @@ export function buildContext(data: Snapshot, today: string): string {
 
   const people = new People(data.people ?? []);
   lines.push(people.rows.length ? `People (as the user calls them):\n${people.describe()}` : "People: none saved yet.");
+
+  const profile = profileOf(data);
+  lines.push(profile ? `About the user (${PROFILE_KEY}, your note):\n${profile}` : `About the user (${PROFILE_KEY}): nothing noted yet.`);
+
+  const habits = describeHabits(data, today);
+  if (habits) lines.push(`Habits (worked out by code from the sheet):\n${habits}`);
+
+  const names = frequentMerchants(data, addDays(today, -183));
+  if (names.length) lines.push(`Names used most in the last 6 months (use these spellings): ${names.map((n) => `${n.name} (${n.uses})`).join(", ")}`);
 
   const accounts = new Accounts(data.accounts);
   lines.push(accounts.rows.length ? `Accounts (use these exact names):\n${accounts.describe(data.imports)}` : "Accounts: none yet.");

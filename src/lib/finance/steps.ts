@@ -65,6 +65,9 @@ export function describeStep(name: string, rawInput: unknown, result: ToolResult
         return `Deleted ${Array.isArray(r.deleted) ? r.deleted.join("; ") : ""}`;
       case "save_person":
         return str(r.done).replace(/^added/, "Remembered").replace(/^./, (c) => c.toUpperCase());
+      case "look_into":
+        return `Looked into ${str(i.id)}: ${Object.keys((r.clues as object) ?? {}).length ? "found clues in your sheet" : "no similar records"}`;
+      case "rename_merchant":
       case "edit_category":
       case "switch_rule":
       case "rename_account":
@@ -95,6 +98,8 @@ const LABELS: Record<string, string> = {
   settle_shared: "Settle up",
   save_account: "Save account",
   save_person: "People",
+  look_into: "Look into",
+  rename_merchant: "Rename",
   edit_category: "Categories",
   switch_rule: "Rule",
   rename_account: "Rename account",

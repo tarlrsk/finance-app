@@ -217,3 +217,19 @@ naming them. Saved rules still come first. Printed names shorter than 4 characte
 inside descriptions. A tab rather than Memory "name_…" keys: one row per person, editable in the sheet, and code can
 match on it. Shop names keep using Memory "name_…". search_transactions now also searches the printed text, so the
 AI can answer "what was this?" from what the bank wrote.
+
+**2026-12-20 · Habits, guesses, typo fixes, a note about the user** — by: user
+Like a Claude Project that remembers the user and helps with lines neither of them recognises.
+- Habits are worked out by code from the sheet (habits.ts), never by the AI: monthly payments (3+ months, or 2 in a
+  row, amount within 10%, day within 5) and things bought 4+ times in 90 days (how often, how much, weekdays or
+  weekends, time of day from notes logged the same day). Shown in the context.
+- Clues for an unknown line (look_into, and every To review item after an import): the same name or printed text
+  before, the same amount in the last year, a monthly payment it fits, that day's other spending. The AI turns them
+  into a guess with "very likely / maybe / no idea" and the reason, not percentages (a number would look more exact
+  than it is), and records nothing until the user agrees.
+- Typos: code finds close spellings of names already used (people, merchants, rules) in the same script, ignoring
+  case, spaces, titles and Thai tone marks; the AI matches across Thai and English. One clear match → use it and say
+  so; several or none → ask. rename_merchant makes one spelling; several records need the user's yes.
+- A note about the user (Memory "about_user", under 1,500 characters), written by the AI like Claude's memory:
+  routines, work, commute, plans. Visible in the sheet, shown as a step when it changes, nothing sensitive unless
+  asked, removed when the user says "forget that".

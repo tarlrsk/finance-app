@@ -268,6 +268,21 @@ export class Session {
     else this.ops.push({ kind: "update-person", person: { ...person }, was: person.name });
   }
 
+  /** Transactions written with this merchant name (any case or spacing). */
+  merchantUses(name: string): Transaction[] {
+    const k = normalizeLabel(name);
+    return this.data.transactions.filter((t) => t.status === "active" && normalizeLabel(t.merchant) === k);
+  }
+
+  /** Writes one spelling for a merchant on all its transactions ("Starbuck" → "Starbucks"). */
+  renameMerchant(from: string, to: string): number {
+    const name = to.trim().replace(/\s+/g, " ");
+    let n = 0;
+    for (const t of this.merchantUses(from)) if (t.merchant !== name) n += this.patchQuietly(t.id, { merchant: name });
+    if (n) this.notes.push(`Renamed ${from} → ${name} on ${count(n, "transaction")}`);
+    return n;
+  }
+
   deletePerson(name: string): Person | undefined {
     const found = this.people.find(name);
     if (!found) return undefined;

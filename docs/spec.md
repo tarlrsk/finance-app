@@ -132,6 +132,13 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] "What was this?": the AI looks the record up (also by the printed text) and says what is known, never guesses
 - [ ] AI checks for people (tests-ai/people.ai.ts): blocked by the API spend limit on 2026-12-20, run when raised
 
+## Extra — habits, guesses, typos, a note about the user
+- [x] Habits worked out by code (monthly payments, frequent buys with days and time of day), in the context
+- [x] Clues for unknown lines (look_into, review items after an import); the AI guesses with how sure and why
+- [x] Misspelled names: close spellings found by code, the AI fixes a clear one and asks otherwise; rename_merchant
+- [x] Short note about the user in Memory (about_user), kept by the AI, editable, nothing sensitive
+- [ ] AI checks (tests-ai/habits.ai.ts): blocked by the API spend limit, run when raised
+
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)
 - [x] Anthropic workspace spend cap documented (docs/setup.md)

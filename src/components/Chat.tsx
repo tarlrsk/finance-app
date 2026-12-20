@@ -473,6 +473,8 @@ const STATUS_TEXT: Record<string, string> = {
   show_chart: "Adding up…",
   save_account: "Saving the account…",
   save_person: "Remembering who that is…",
+  look_into: "Looking through your records…",
+  rename_merchant: "Fixing the name…",
   edit_category: "Updating your categories…",
   switch_rule: "Updating the rule…",
   close_account: "Updating the account…",

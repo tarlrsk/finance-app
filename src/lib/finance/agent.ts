@@ -8,7 +8,7 @@ import { findExactRule, parseQuickNote, routeMessage, type Route } from "@/lib/f
 import { SYSTEM_PROMPT, buildContext } from "@/lib/finance/prompt";
 import { Session } from "@/lib/finance/session";
 import type { FinanceStore } from "@/lib/finance/store";
-import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY } from "@/lib/finance/settings";
+import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, PROFILE_KEY } from "@/lib/finance/settings";
 import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
 import { describeStep, webStep } from "@/lib/finance/steps";
 
@@ -231,6 +231,7 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
       const key = o.entry.key.toLowerCase();
       if (key === DEFAULT_ACCOUNT_KEY) return [`Default account: ${o.entry.value}`];
       if (key === INSTRUCTIONS_KEY) return ["Your instructions updated"];
+      if (key === PROFILE_KEY) return ["Updated what I know about you"];
       if (key === AUTO_RULES_KEY) return [`Auto-save rules: ${o.entry.value}`];
       if (key === DUPLICATE_MODE_KEY) return [`Duplicates: ${o.entry.value === "ask" ? "you decide" : "AI decides"}`];
       return [`Remembered: ${o.entry.key}`];

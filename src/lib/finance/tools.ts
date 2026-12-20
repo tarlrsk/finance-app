@@ -1,15 +1,17 @@
 // The tools Claude can call. Every input is validated here before it touches the data.
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { addDays, isIsoDate } from "@/lib/finance/dates";
+import { addDays, isIsoDate, weekday as weekdayOf } from "@/lib/finance/dates";
 import { ACCOUNT_TYPES } from "@/lib/finance/accounts";
+import { cluesFor, labelOf } from "@/lib/finance/habits";
+import { knownNames, similarNames } from "@/lib/finance/names";
 import { PERSON_WHO } from "@/lib/finance/people";
 import { CardMaker, type Card } from "@/lib/finance/cards";
 import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import type { Session } from "@/lib/finance/session";
-import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, MAX_INSTRUCTIONS, autoRulesOf } from "@/lib/finance/settings";
+import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, MAX_INSTRUCTIONS, MAX_PROFILE, PROFILE_KEY, autoRulesOf } from "@/lib/finance/settings";
 
 /** The user asked for a rule, or said yes to one. */
 const AGREES = /กฎ|rule|ใช่|โอเค|ตกลง|ได้เลย|เอาเลย|จำไว้|เซฟ|บันทึกเป็น|\b(yes|yep|ok|okay|sure|save|remember)\b/i;
@@ -277,6 +279,20 @@ export function buildTools(): Tool[] {
       category: nullable({ ...str, description: "Usual category for money sent to them, only when the user said so (e.g. their partner: 'Family & partner'). '' = none, null = unchanged." }),
       subcategory: nullable({ ...str, description: "A subcategory of that category, '' or null." }),
       note: nullable({ ...str, description: "Anything useful, '' or null." }),
+      is_new: { type: "boolean", description: "true only when the user said this is a different person from a similar saved name. Else false." },
+    },
+  ),
+  plainTool(
+    "look_into",
+    "Gather what the sheet says about one record the user or you don't recognise: earlier records with the same name or printed text, records with the same amount in the last year, a monthly payment it fits (subscription, bill), and other spending that day. Use for 'what was this?' and for review items before asking the user. Facts only: you make the guess.",
+    { id: { ...str, description: "A transaction id (t_…) or review id (r_…)." } },
+  ),
+  plainTool(
+    "rename_merchant",
+    "Write one spelling for a merchant or person on all its transactions (e.g. 'Starbuck' → 'Starbucks', 'Ize' → 'ไอซ์'). More than one transaction needs the user's yes first: the tool says so.",
+    {
+      from: { ...str, description: "The merchant as written on the transactions." },
+      to: { ...str, description: "The spelling to use." },
     },
   ),
   plainTool(
@@ -436,7 +452,7 @@ const schemas = {
   }),
   save_memory: z.object({
     key: z.string().trim().min(1).max(60),
-    value: z.string().max(MAX_INSTRUCTIONS),
+    value: z.string().max(2000),
   }),
   set_budget: z.object({
     category: z.string().trim().min(1).max(40),
@@ -480,7 +496,10 @@ const schemas = {
     category: z.string().trim().max(40).nullable(),
     subcategory: z.string().trim().max(40).nullable(),
     note: z.string().trim().max(200).nullable(),
+    is_new: z.boolean().default(false),
   }),
+  look_into: z.object({ id: z.string().trim().min(1).max(40) }),
+  rename_merchant: z.object({ from: z.string().trim().min(1).max(100), to: z.string().trim().min(1).max(100) }),
   edit_category: z.object({
     action: z.enum(["add", "rename", "hide", "unhide"]),
     category: z.string().trim().min(1).max(40),
@@ -657,6 +676,7 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       }
       const acc = session.resolveAccount(named); // adds it for a brand-new user
       if ("error" in acc) return fail(acc.error);
+      const close = i.merchant.trim() ? similarNames(i.merchant, knownNames(session.data)) : [];
       const tx = session.addTransaction({
         date: i.date,
         amount: i.amount,
@@ -666,7 +686,19 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         note: i.note,
         account: acc.name,
       });
-      return ok({ saved: true, id: tx.id, date: tx.date, amount: tx.amount, category: tx.category, account: tx.account });
+      return ok({
+        saved: true,
+        id: tx.id,
+        date: tx.date,
+        amount: tx.amount,
+        category: tx.category,
+        account: tx.account,
+        ...(close.length
+          ? {
+              check_name: `'${i.merchant}' is new, but the user already uses ${close.map((k) => `'${k.name}' (${k.kind}, ${k.uses}×)`).join(", ")}. If it is clearly a typo of one, update_transaction merchant to it and tell the user in a few words; if it could be either, ask.`,
+            }
+          : {}),
+      });
     }
     case "import_statement": {
       const i = input as z.infer<typeof schemas.import_statement>;
@@ -688,12 +720,17 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       const acc = session.resolveAccount(i.account);
       if ("error" in acc) return fail(acc.error);
       const summary = session.importStatement(acc.name, lines, file);
+      const review = summary.review.map((r) => {
+        const clues = cluesFor(session.data, r, today);
+        return Object.keys(clues).length ? { ...r, clues } : r;
+      });
       return ok({
         imported: true,
         ...summary,
+        review,
         note:
           (summary.toDecide.length ? "First call decide_matches for every item in toDecide. " : "") +
-          "Then: receipts and matches are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly). If notOnStatement has items, list them briefly and ask: wrong account (update_transaction account), cancelled (void), or paid another way (leave as is)?",
+          "Then: receipts and matches are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly; where clues help, give your best guess with how sure you are and why). If notOnStatement has items, list them briefly and ask: wrong account (update_transaction account), cancelled (void), or paid another way (leave as is)?",
       });
     }
     case "decide_matches": {
@@ -843,6 +880,12 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         if (closed) return closed;
         value = acc.name;
       }
+      if (key === INSTRUCTIONS_KEY && value.trim().length > MAX_INSTRUCTIONS) {
+        return fail(`${INSTRUCTIONS_KEY} is ${value.trim().length} characters; keep it under ${MAX_INSTRUCTIONS}.`);
+      }
+      if (key === PROFILE_KEY && value.trim().length > MAX_PROFILE) {
+        return fail(`${PROFILE_KEY} is ${value.trim().length} characters; keep it under ${MAX_PROFILE}: merge, shorten, drop what no longer matters.`);
+      }
       session.saveMemory(i.key, value);
       return ok({ saved: true, ...(key === INSTRUCTIONS_KEY ? { note: "Follow these from the next message on." } : {}) });
     }
@@ -961,6 +1004,12 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "save_person": {
       const i = input as z.infer<typeof schemas.save_person>;
+      if (!session.people.find(i.name) && !i.is_new) {
+        const close = similarNames(i.name, knownNames(session.data).filter((k) => k.kind === "person"));
+        if (close.length) {
+          return fail(`'${i.name}' isn't saved, but ${close.map((k) => `'${k.name}'`).join(", ")} is. If the user means that person, use that name; if it is clearly a typo, just use it. If it could be someone else, ask; call again with is_new true only when they say it's a different person.`);
+        }
+      }
       let category: string | null = i.category;
       let subcategory: string | null = i.subcategory;
       if (i.category) {
@@ -979,6 +1028,32 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         note: i.note,
       });
       return "error" in r ? fail(r.error) : ok({ done: r.ok });
+    }
+    case "look_into": {
+      const i = input as z.infer<typeof schemas.look_into>;
+      const t = session.data.transactions.find((x) => x.id === i.id);
+      const r = session.data.reviews.find((x) => x.id === i.id);
+      if (!t && !r) return fail(`No transaction or review item ${i.id}. Use search_transactions to find it.`);
+      const record = t
+        ? { id: t.id, date: t.date, amount: t.amount, type: t.type, name: labelOf(t), printed: t.description, category: t.category, account: t.account, note: t.note }
+        : { id: r!.id, date: r!.date, amount: r!.amount, type: r!.type, printed: r!.description, account: r!.account };
+      const clues = cluesFor(session.data, { id: t?.id, date: record.date, amount: record.amount, description: record.printed, merchant: t?.merchant }, today);
+      return ok({
+        record,
+        weekday: weekdayOf(record.date),
+        clues,
+        note: "Say what the sheet shows, then your best guess with how sure you are (very likely / maybe / no idea) and why. Never present a guess as fact.",
+      });
+    }
+    case "rename_merchant": {
+      const i = input as z.infer<typeof schemas.rename_merchant>;
+      const uses = session.merchantUses(i.from);
+      if (!uses.length) return fail(`No transactions with merchant '${i.from}'. Use search_transactions to find how it is written.`);
+      if (uses.length > 1 && !confirmsDelete(session.userText)) {
+        return fail(`Not changed yet: ${uses.length} transactions use '${i.from}'. Ask the user one yes/no question: rename all ${uses.length} to '${i.to}'? Call again after they say yes.`);
+      }
+      const n = session.renameMerchant(i.from, i.to);
+      return ok({ done: `renamed ${i.from} to ${i.to} on ${n} transaction${n === 1 ? "" : "s"}` });
     }
     case "edit_category": {
       const i = input as z.infer<typeof schemas.edit_category>;
