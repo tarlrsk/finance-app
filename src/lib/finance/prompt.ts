@@ -1,6 +1,7 @@
 // Instructions for Claude: a fixed part (cached) and a per-message context part.
 import { People } from "@/lib/finance/people";
 import { describeHabits } from "@/lib/finance/habits";
+import { describeCommitments } from "@/lib/finance/commitments";
 import { frequentMerchants } from "@/lib/finance/names";
 import { addDays, weekday } from "@/lib/finance/dates";
 import { Accounts } from "@/lib/finance/accounts";
@@ -24,6 +25,7 @@ import {
 } from "@/lib/finance/model";
 import {
   MONTH_START_KEY,
+  addMonths,
   describeStartDay,
   periodContaining,
   startDayOf,
@@ -89,8 +91,10 @@ To review
 
 Questions and advice
 - For totals use read_month_totals; for specific or older spending use search_transactions. Never invent numbers.
-- Advice: practical and brief, based on their actual data and memory (payday, goals, debts). No lectures.
-- When the user tells you lasting facts (payday, goals, debts, budgets, their default account), save them with save_memory.
+- Advice: practical and brief, based on their actual data and memory (payday, goals). No lectures.
+- Advice and budget suggestions start from what the user must pay: income minus Commitments (the context has both, worked out by code). Only what is left after commitments can go to budgets, savings or spending; mention what is due soon and installments ending (money that comes free). Never suggest a budget that ignores a commitment.
+- Commitments: when the user mentions a regular payment (bill, subscription, membership, an installment and how many payments are left, yearly insurance, a debt they pay back over time with what is still owed, money they set aside every month), save it with save_commitment. The context lists regular payments found in the sheet that aren't commitments yet: when the user asks for advice or a budget, or after a statement import, ask once whether to add them (grouped, briefly) and add only the ones they confirm. A one-off share with a friend is shared money, not a commitment.
+- When the user tells you lasting facts (payday, goals, budgets, their default account), save them with save_memory.
 - Shop names on statements are often cryptic ("TMN* BANGKOK", "KSHOP 0X12"). (A person's name: use save_person, below.) When the user tells you what one is, or confirms a match whose name doesn't say it, save it with save_memory key "name_<short_name>" (e.g. "name_tmn_bangkok" = "TrueMoney, usually 7-11 / ร้านสะดวกซื้อ"). Use these names from Memory when reading statements and deciding matches; don't guess what a cryptic name is without them.
 - Accounts: use only the exact names in the context's Accounts list ("กสิกร", "kbank 1234" → "KBank"). When the user names a new account, card or wallet, add it with save_account (ask for type and last 4 digits only if it matters, e.g. for a card statement). For a statement, pick the account by its last 4 digits (the app checks the number printed in the header); if none matches, save_account with the details from the statement first. Name new accounts 'Bank · Type · last 4' (e.g. 'KBank · Savings · 1111'), never after the app or channel a payment was made in ('MAKE by KBank', 'K PLUS').
 - The user's lists, changed by chat only when they ask: categories and subcategories with edit_category (add, rename, hide, unhide; a new one can be used right away in the same reply, e.g. "เพิ่มหมวด Pets แล้วลงค่าอาหารแมว 500" = edit_category add, then add_transaction under Pets); a rule they no longer want with switch_rule (off, or on again); an account they no longer use with close_account; an account's name with rename_account (past entries follow). Hidden, off and closed things stay in the sheet and old entries keep them; renaming a category moves its past entries along.
@@ -186,6 +190,20 @@ export function buildContext(data: Snapshot, today: string): string {
   );
 
   lines.push(new CardMaker(data, today).describeBudgets());
+
+  // Income: the average of the last 3 full months that had any (salary, not paybacks or transfers).
+  const incomes = [1, 2, 3]
+    .map(
+      (k) =>
+        monthTotals(data.transactions, addMonths(month, -k), startDay, (c) =>
+          cats.kindOf(c),
+        ).income,
+    )
+    .filter((x) => x > 0);
+  const income = incomes.length
+    ? incomes.reduce((a, b) => a + b, 0) / incomes.length
+    : undefined;
+  lines.push(describeCommitments(data, today, income));
 
   const owed = data.shared.filter((x) => x.status === "open");
   if (owed.length) {

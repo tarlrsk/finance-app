@@ -1,8 +1,34 @@
 import "server-only";
-import { fromSheetDateTime, fromSheetSerial, isIsoDate } from "@/lib/finance/dates";
-import { ACCOUNT_TYPES, type AccountRow, type AccountType } from "@/lib/finance/accounts";
+import {
+  fromSheetDateTime,
+  fromSheetSerial,
+  isIsoDate,
+} from "@/lib/finance/dates";
+import {
+  ACCOUNT_TYPES,
+  type AccountRow,
+  type AccountType,
+} from "@/lib/finance/accounts";
 import type { CategoryKind, CategoryRow } from "@/lib/finance/categories";
-import type { BudgetRow, DeletableTab, SharedItem, ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
+import {
+  COMMITMENT_EVERY,
+  COMMITMENT_KINDS,
+  type Commitment,
+  type CommitmentEvery,
+  type CommitmentKind,
+} from "@/lib/finance/commitments";
+import type {
+  BudgetRow,
+  DeletableTab,
+  SharedItem,
+  ImportRecord,
+  MemoryEntry,
+  ReviewItem,
+  Rule,
+  Snapshot,
+  Transaction,
+  WriteOp,
+} from "@/lib/finance/model";
 import { PERSON_WHO, type Person, type PersonWho } from "@/lib/finance/people";
 import type { FinanceStore } from "@/lib/finance/store";
 import { columnLetter, TABS } from "@/lib/sheet-schema";
@@ -21,6 +47,7 @@ const LAST = {
   Budgets: columnLetter(TABS.Budgets.length),
   Shared: columnLetter(TABS.Shared.length),
   People: columnLetter(TABS.People.length),
+  Commitments: columnLetter(TABS.Commitments.length),
 };
 
 type WritableTab = keyof typeof LAST;
@@ -44,32 +71,75 @@ export class SheetStore implements FinanceStore {
       `'Budgets'!A2:${LAST.Budgets}`,
       `'Shared'!A2:${LAST.Shared}`,
       `'People'!A2:${LAST.People}`,
+      `'Commitments'!A2:${LAST.Commitments}`,
     ];
-    const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
+    const params = new URLSearchParams({
+      valueRenderOption: "UNFORMATTED_VALUE",
+      dateTimeRenderOption: "SERIAL_NUMBER",
+    });
     for (const r of ranges) params.append("ranges", r);
     const res = await google<{ valueRanges: { values?: Cell[][] }[] }>(
       this.accessToken,
       `${SHEETS}/${this.spreadsheetId}/values:batchGet?${params}`,
     );
-    const [tx, rules, memory, reviews, imports, categories, accounts, budgets, shared, people] = res.valueRanges.map((v) => v.values ?? []);
+    const [
+      tx,
+      rules,
+      memory,
+      reviews,
+      imports,
+      categories,
+      accounts,
+      budgets,
+      shared,
+      people,
+      commitments,
+    ] = res.valueRanges.map((v) => v.values ?? []);
     return {
-      transactions: rowsOf(tx).map(([cells, row]) => toTransaction(cells, row)).filter((t) => t.id),
-      rules: rowsOf(rules).map(([cells, row]) => toRule(cells, row)).filter((r) => r.pattern),
-      memory: rowsOf(memory).map(([cells, row]) => toMemory(cells, row)).filter((m) => m.key),
-      reviews: rowsOf(reviews).map(([cells, row]) => toReview(cells, row)).filter((r) => r.id),
-      imports: rowsOf(imports).map(([cells, row]) => toImport(cells, row)).filter((r) => r.account || r.fileHash),
-      categories: rowsOf(categories).map(([cells, row]) => toCategory(cells, row)).filter((c) => c.category),
-      accounts: rowsOf(accounts).map(([cells, row]) => toAccount(cells, row)).filter((a) => a.name),
-      budgets: rowsOf(budgets).map(([cells, row]) => toBudget(cells, row)).filter((b) => b.category),
-      shared: rowsOf(shared).map(([cells, row]) => toShared(cells, row)).filter((x) => x.id),
-      people: rowsOf(people).map(([cells, row]) => toPerson(cells, row)).filter((p) => p.name),
+      transactions: rowsOf(tx)
+        .map(([cells, row]) => toTransaction(cells, row))
+        .filter((t) => t.id),
+      rules: rowsOf(rules)
+        .map(([cells, row]) => toRule(cells, row))
+        .filter((r) => r.pattern),
+      memory: rowsOf(memory)
+        .map(([cells, row]) => toMemory(cells, row))
+        .filter((m) => m.key),
+      reviews: rowsOf(reviews)
+        .map(([cells, row]) => toReview(cells, row))
+        .filter((r) => r.id),
+      imports: rowsOf(imports)
+        .map(([cells, row]) => toImport(cells, row))
+        .filter((r) => r.account || r.fileHash),
+      categories: rowsOf(categories)
+        .map(([cells, row]) => toCategory(cells, row))
+        .filter((c) => c.category),
+      accounts: rowsOf(accounts)
+        .map(([cells, row]) => toAccount(cells, row))
+        .filter((a) => a.name),
+      budgets: rowsOf(budgets)
+        .map(([cells, row]) => toBudget(cells, row))
+        .filter((b) => b.category),
+      shared: rowsOf(shared)
+        .map(([cells, row]) => toShared(cells, row))
+        .filter((x) => x.id),
+      people: rowsOf(people)
+        .map(([cells, row]) => toPerson(cells, row))
+        .filter((p) => p.name),
+      commitments: rowsOf(commitments)
+        .map(([cells, row]) => toCommitment(cells, row))
+        .filter((c) => c.name),
     };
   }
 
   async commit(ops: WriteOp[]): Promise<void> {
-    const deletes = ops.filter((o): o is Extract<WriteOp, { kind: "delete" }> => o.kind === "delete");
+    const deletes = ops.filter(
+      (o): o is Extract<WriteOp, { kind: "delete" }> => o.kind === "delete",
+    );
     // Checked before anything is written: if a row to delete no longer holds what was loaded, nothing is written.
-    const sheetIds = deletes.length ? await this.checkDeletes(deletes) : undefined;
+    const sheetIds = deletes.length
+      ? await this.checkDeletes(deletes)
+      : undefined;
     const updates: { range: string; values: Cell[][] }[] = [];
     const adds: Record<WritableTab, Cell[][]> = {
       Transactions: [],
@@ -82,6 +152,7 @@ export class SheetStore implements FinanceStore {
       Budgets: [],
       Shared: [],
       People: [],
+      Commitments: [],
     };
 
     for (const op of ops) {
@@ -91,21 +162,32 @@ export class SheetStore implements FinanceStore {
           break;
         case "update-transaction":
           if (!op.tx.row) throw new Error(`transaction ${op.tx.id} has no row`);
-          updates.push({ range: `'Transactions'!A${op.tx.row}:${LAST.Transactions}${op.tx.row}`, values: [transactionCells(op.tx)] });
+          updates.push({
+            range: `'Transactions'!A${op.tx.row}:${LAST.Transactions}${op.tx.row}`,
+            values: [transactionCells(op.tx)],
+          });
           break;
         case "add-rule":
           adds.Rules.push(ruleCells(op.rule));
           break;
         case "update-rule":
-          if (!op.rule.row) throw new Error(`rule ${op.rule.pattern} has no row`);
-          updates.push({ range: `'Rules'!A${op.rule.row}:${LAST.Rules}${op.rule.row}`, values: [ruleCells(op.rule)] });
+          if (!op.rule.row)
+            throw new Error(`rule ${op.rule.pattern} has no row`);
+          updates.push({
+            range: `'Rules'!A${op.rule.row}:${LAST.Rules}${op.rule.row}`,
+            values: [ruleCells(op.rule)],
+          });
           break;
         case "add-memory":
           adds.Memory.push(memoryCells(op.entry));
           break;
         case "update-memory":
-          if (!op.entry.row) throw new Error(`memory ${op.entry.key} has no row`);
-          updates.push({ range: `'Memory'!A${op.entry.row}:${LAST.Memory}${op.entry.row}`, values: [memoryCells(op.entry)] });
+          if (!op.entry.row)
+            throw new Error(`memory ${op.entry.key} has no row`);
+          updates.push({
+            range: `'Memory'!A${op.entry.row}:${LAST.Memory}${op.entry.row}`,
+            values: [memoryCells(op.entry)],
+          });
           break;
         case "add-review":
           adds["To review"].push(reviewCells(op.item));
@@ -121,29 +203,54 @@ export class SheetStore implements FinanceStore {
           adds.Imported.push(importCells(op.record));
           break;
         case "update-import":
-          if (!op.record.row) throw new Error(`import ${op.record.fileName} has no row`);
-          updates.push({ range: `'Imported'!A${op.record.row}:${LAST.Imported}${op.record.row}`, values: [importCells(op.record)] });
+          if (!op.record.row)
+            throw new Error(`import ${op.record.fileName} has no row`);
+          updates.push({
+            range: `'Imported'!A${op.record.row}:${LAST.Imported}${op.record.row}`,
+            values: [importCells(op.record)],
+          });
           break;
         case "add-shared":
           adds.Shared.push(sharedCells(op.item));
           break;
         case "update-shared":
           if (!op.item.row) throw new Error(`shared ${op.item.id} has no row`);
-          updates.push({ range: `'Shared'!A${op.item.row}:${LAST.Shared}${op.item.row}`, values: [sharedCells(op.item)] });
+          updates.push({
+            range: `'Shared'!A${op.item.row}:${LAST.Shared}${op.item.row}`,
+            values: [sharedCells(op.item)],
+          });
+          break;
+        case "add-commitment":
+          adds.Commitments.push(commitmentCells(op.item));
+          break;
+        case "update-commitment":
+          if (!op.item.row)
+            throw new Error(`commitment ${op.item.name} has no row`);
+          updates.push({
+            range: `'Commitments'!A${op.item.row}:${LAST.Commitments}${op.item.row}`,
+            values: [commitmentCells(op.item)],
+          });
           break;
         case "add-person":
           adds.People.push(personCells(op.person));
           break;
         case "update-person":
           if (!op.person.row) throw new Error(`person ${op.was} has no row`);
-          updates.push({ range: `'People'!A${op.person.row}:${LAST.People}${op.person.row}`, values: [personCells(op.person)] });
+          updates.push({
+            range: `'People'!A${op.person.row}:${LAST.People}${op.person.row}`,
+            values: [personCells(op.person)],
+          });
           break;
         case "add-budget":
           adds.Budgets.push(budgetCells(op.budget));
           break;
         case "update-budget":
-          if (!op.budget.row) throw new Error(`budget ${op.budget.category} has no row`);
-          updates.push({ range: `'Budgets'!A${op.budget.row}:${LAST.Budgets}${op.budget.row}`, values: [budgetCells(op.budget)] });
+          if (!op.budget.row)
+            throw new Error(`budget ${op.budget.category} has no row`);
+          updates.push({
+            range: `'Budgets'!A${op.budget.row}:${LAST.Budgets}${op.budget.row}`,
+            values: [budgetCells(op.budget)],
+          });
           break;
         case "add-account":
           adds.Accounts.push(accountCells(op.account));
@@ -152,14 +259,16 @@ export class SheetStore implements FinanceStore {
           adds.Categories.push(categoryCells(op.row));
           break;
         case "update-category":
-          if (!op.row.row) throw new Error(`category ${op.was.category} has no row`);
+          if (!op.row.row)
+            throw new Error(`category ${op.was.category} has no row`);
           updates.push({
             range: `'Categories'!A${op.row.row}:${LAST.Categories}${op.row.row}`,
             values: [categoryCells(op.row)],
           });
           break;
         case "update-account":
-          if (!op.account.row) throw new Error(`account ${op.account.name} has no row`);
+          if (!op.account.row)
+            throw new Error(`account ${op.account.name} has no row`);
           updates.push({
             range: `'Accounts'!A${op.account.row}:${LAST.Accounts}${op.account.row}`,
             values: [accountCells(op.account)],
@@ -174,7 +283,10 @@ export class SheetStore implements FinanceStore {
       calls.push(
         google(this.accessToken, `${base}/values:batchUpdate`, {
           method: "POST",
-          body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: updates }),
+          body: JSON.stringify({
+            valueInputOption: "USER_ENTERED",
+            data: updates,
+          }),
         }),
       );
     }
@@ -197,33 +309,66 @@ export class SheetStore implements FinanceStore {
         .sort((a, b) => b.row! - a.row!)
         .map((d) => ({
           deleteDimension: {
-            range: { sheetId: sheetIds.get(d.tab), dimension: "ROWS", startIndex: d.row! - 1, endIndex: d.row! },
+            range: {
+              sheetId: sheetIds.get(d.tab),
+              dimension: "ROWS",
+              startIndex: d.row! - 1,
+              endIndex: d.row!,
+            },
           },
         }));
-      await google(this.accessToken, `${base}:batchUpdate`, { method: "POST", body: JSON.stringify({ requests }) });
+      await google(this.accessToken, `${base}:batchUpdate`, {
+        method: "POST",
+        body: JSON.stringify({ requests }),
+      });
     }
   }
 
   /** Reads each row to delete again and returns the tabs' sheet ids; throws if any row changed. */
-  private async checkDeletes(deletes: Extract<WriteOp, { kind: "delete" }>[]): Promise<Map<DeletableTab, number>> {
-    for (const d of deletes) if (!d.row) throw new Error(`row to delete in ${d.tab} has no row number`);
+  private async checkDeletes(
+    deletes: Extract<WriteOp, { kind: "delete" }>[],
+  ): Promise<Map<DeletableTab, number>> {
+    for (const d of deletes)
+      if (!d.row)
+        throw new Error(`row to delete in ${d.tab} has no row number`);
     const rows = new Set(deletes.map((d) => `${d.tab}:${d.row}`));
-    if (rows.size !== deletes.length) throw new Error("the same row is deleted twice");
-    const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
-    for (const d of deletes) params.append("ranges", `'${d.tab}'!A${d.row}:${columnLetter(d.key.length)}${d.row}`);
+    if (rows.size !== deletes.length)
+      throw new Error("the same row is deleted twice");
+    const params = new URLSearchParams({
+      valueRenderOption: "UNFORMATTED_VALUE",
+      dateTimeRenderOption: "SERIAL_NUMBER",
+    });
+    for (const d of deletes)
+      params.append(
+        "ranges",
+        `'${d.tab}'!A${d.row}:${columnLetter(d.key.length)}${d.row}`,
+      );
     const base = `${SHEETS}/${this.spreadsheetId}`;
     const [values, meta] = await Promise.all([
-      google<{ valueRanges: { values?: Cell[][] }[] }>(this.accessToken, `${base}/values:batchGet?${params}`),
-      google<{ sheets: { properties: { sheetId: number; title: string } }[] }>(this.accessToken, `${base}?fields=sheets.properties(sheetId,title)`),
+      google<{ valueRanges: { values?: Cell[][] }[] }>(
+        this.accessToken,
+        `${base}/values:batchGet?${params}`,
+      ),
+      google<{ sheets: { properties: { sheetId: number; title: string } }[] }>(
+        this.accessToken,
+        `${base}?fields=sheets.properties(sheetId,title)`,
+      ),
     ]);
     deletes.forEach((d, i) => {
       const cells = values.valueRanges[i]?.values?.[0] ?? [];
-      const same = d.key.every((k, j) => text(cells[j]).toLowerCase() === k.trim().toLowerCase());
-      if (!same) throw new Error(`row ${d.row} of ${d.tab} changed since it was read; nothing deleted`);
+      const same = d.key.every(
+        (k, j) => text(cells[j]).toLowerCase() === k.trim().toLowerCase(),
+      );
+      if (!same)
+        throw new Error(
+          `row ${d.row} of ${d.tab} changed since it was read; nothing deleted`,
+        );
     });
     const ids = new Map<DeletableTab, number>();
-    for (const s of meta.sheets) ids.set(s.properties.title as DeletableTab, s.properties.sheetId);
-    for (const d of deletes) if (!ids.has(d.tab)) throw new Error(`no ${d.tab} tab`);
+    for (const s of meta.sheets)
+      ids.set(s.properties.title as DeletableTab, s.properties.sheetId);
+    for (const d of deletes)
+      if (!ids.has(d.tab)) throw new Error(`no ${d.tab} tab`);
     return ids;
   }
 }
@@ -236,14 +381,16 @@ function rowsOf(values: Cell[][]): [Cell[], number][] {
     .filter(([cells]) => cells.some((c) => c !== "" && c !== undefined));
 }
 
-const text = (c: Cell) => (c === undefined || c === null ? "" : String(c).trim());
+const text = (c: Cell) =>
+  c === undefined || c === null ? "" : String(c).trim();
 
 function dateOf(c: Cell): string {
   if (typeof c === "number") return fromSheetSerial(c);
   const s = text(c);
   if (isIsoDate(s)) return s;
   const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); // en_GB display format
-  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+  if (dmy)
+    return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
   return s;
 }
 
@@ -300,7 +447,9 @@ function toCategory(c: Cell[], row: number): CategoryRow {
   return {
     category: text(c[0]),
     subcategory: text(c[1]),
-    kind: (["income", "transfer"].includes(kind) ? kind : "expense") as CategoryKind,
+    kind: (["income", "transfer"].includes(kind)
+      ? kind
+      : "expense") as CategoryKind,
     note: text(c[3]),
     hidden: text(c[4]).toLowerCase() === "hidden",
     row,
@@ -312,7 +461,9 @@ function toAccount(c: Cell[], row: number): AccountRow {
   const day = Number(c[3]);
   return {
     name: text(c[0]),
-    type: (ACCOUNT_TYPES as readonly string[]).includes(type) ? (type as AccountType) : "other",
+    type: (ACCOUNT_TYPES as readonly string[]).includes(type)
+      ? (type as AccountType)
+      : "other",
     last4: text(c[2]).replace(/\D/g, "").slice(-4),
     statementDay: Number.isInteger(day) && day >= 1 && day <= 31 ? day : 0,
     note: text(c[4]),
@@ -322,8 +473,16 @@ function toAccount(c: Cell[], row: number): AccountRow {
 }
 
 function toBudget(c: Cell[], row: number): BudgetRow {
-  const amount = typeof c[1] === "number" ? c[1] : Number(String(c[1] ?? "").replace(/[,฿\s]/g, ""));
-  return { category: text(c[0]), amount: Number.isFinite(amount) && amount > 0 ? amount : 0, note: text(c[2]), row };
+  const amount =
+    typeof c[1] === "number"
+      ? c[1]
+      : Number(String(c[1] ?? "").replace(/[,฿\s]/g, ""));
+  return {
+    category: text(c[0]),
+    amount: Number.isFinite(amount) && amount > 0 ? amount : 0,
+    note: text(c[2]),
+    row,
+  };
 }
 
 function budgetCells(b: BudgetRow): Cell[] {
@@ -331,15 +490,33 @@ function budgetCells(b: BudgetRow): Cell[] {
 }
 
 function accountCells(a: AccountRow): Cell[] {
-  return [asText(a.name), a.type, asText(a.last4), a.statementDay || "", asText(a.note), a.closed ? "closed" : "open"];
+  return [
+    asText(a.name),
+    a.type,
+    asText(a.last4),
+    a.statementDay || "",
+    asText(a.note),
+    a.closed ? "closed" : "open",
+  ];
 }
 
 function categoryCells(c: CategoryRow): Cell[] {
-  return [asText(c.category), asText(c.subcategory), c.kind, asText(c.note), c.hidden ? "hidden" : "active"];
+  return [
+    asText(c.category),
+    asText(c.subcategory),
+    c.kind,
+    asText(c.note),
+    c.hidden ? "hidden" : "active",
+  ];
 }
 
 function toMemory(c: Cell[], row: number): MemoryEntry {
-  return { key: text(c[0]), value: text(c[1]), updatedAt: dateTimeOf(c[2]), row };
+  return {
+    key: text(c[0]),
+    value: text(c[1]),
+    updatedAt: dateTimeOf(c[2]),
+    row,
+  };
 }
 
 function toReview(c: Cell[], row: number): ReviewItem {
@@ -362,7 +539,8 @@ function toReview(c: Cell[], row: number): ReviewItem {
 }
 
 function toImport(c: Cell[], row: number): ImportRecord {
-  const month = typeof c[1] === "number" ? fromSheetSerial(c[1]).slice(0, 7) : text(c[1]);
+  const month =
+    typeof c[1] === "number" ? fromSheetSerial(c[1]).slice(0, 7) : text(c[1]);
   return {
     account: text(c[0]),
     month,
@@ -471,15 +649,28 @@ function reviewCells(r: ReviewItem): Cell[] {
 
 function importCells(r: ImportRecord): Cell[] {
   // Month as text ('2026-11), so Sheets doesn't turn it into a date.
-  return [asText(r.account), asText(r.month), asText(r.fileName), asText(r.fileHash), r.rowsAdded, r.rowsSkipped, r.importedAt];
+  return [
+    asText(r.account),
+    asText(r.month),
+    asText(r.fileName),
+    asText(r.fileHash),
+    r.rowsAdded,
+    r.rowsSkipped,
+    r.importedAt,
+  ];
 }
 
 function toPerson(c: Cell[], row: number): Person {
   const who = text(c[2]).toLowerCase();
   return {
     name: text(c[0]),
-    aliases: text(c[1]).split(";").map((a) => a.trim()).filter(Boolean),
-    who: (PERSON_WHO as readonly string[]).includes(who) ? (who as PersonWho) : "other",
+    aliases: text(c[1])
+      .split(";")
+      .map((a) => a.trim())
+      .filter(Boolean),
+    who: (PERSON_WHO as readonly string[]).includes(who)
+      ? (who as PersonWho)
+      : "other",
     category: text(c[3]),
     subcategory: text(c[4]),
     note: text(c[5]),
@@ -489,5 +680,63 @@ function toPerson(c: Cell[], row: number): Person {
 }
 
 function personCells(p: Person): Cell[] {
-  return [asText(p.name), asText(p.aliases.join("; ")), p.who, asText(p.category), asText(p.subcategory), asText(p.note), p.updatedAt];
+  return [
+    asText(p.name),
+    asText(p.aliases.join("; ")),
+    p.who,
+    asText(p.category),
+    asText(p.subcategory),
+    asText(p.note),
+    p.updatedAt,
+  ];
+}
+
+function toCommitment(c: Cell[], row: number): Commitment {
+  const kind = text(c[1]).toLowerCase();
+  const every = text(c[3]).toLowerCase();
+  const int = (x: Cell, max: number) => {
+    const n = Math.round(Number(text(x)));
+    return Number.isFinite(n) && n >= 0 && n <= max ? n : 0;
+  };
+  // A month typed into the sheet by hand may have become a date.
+  const last =
+    typeof c[7] === "number"
+      ? fromSheetSerial(c[7]).slice(0, 7)
+      : text(c[7]).slice(0, 7);
+  return {
+    name: text(c[0]),
+    kind: (COMMITMENT_KINDS as readonly string[]).includes(kind)
+      ? (kind as CommitmentKind)
+      : "other",
+    amount: amountOf(c[2]),
+    every: (COMMITMENT_EVERY as readonly string[]).includes(every)
+      ? (every as CommitmentEvery)
+      : "month",
+    dueDay: int(c[4], 31),
+    dueMonth: int(c[5], 12),
+    account: text(c[6]),
+    lastPayment: /^\d{4}-\d{2}$/.test(last) ? last : "",
+    owedTotal: amountOf(c[8]),
+    status: text(c[9]).toLowerCase() === "ended" ? "ended" : "active",
+    note: text(c[10]),
+    updatedAt: dateTimeOf(c[11]),
+    row,
+  };
+}
+
+function commitmentCells(x: Commitment): Cell[] {
+  return [
+    asText(x.name),
+    x.kind,
+    x.amount,
+    x.every,
+    x.dueDay || "",
+    x.dueMonth || "",
+    asText(x.account),
+    asText(x.lastPayment),
+    x.owedTotal || "",
+    x.status,
+    asText(x.note),
+    x.updatedAt,
+  ];
 }

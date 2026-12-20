@@ -1,6 +1,7 @@
 // The money data the app works with, independent of where it is stored (Google Sheet, or memory in tests).
 
 // Categories are per user (Categories tab): see categories.ts.
+import type { Commitment } from "@/lib/finance/commitments";
 import type { AccountRow } from "@/lib/finance/accounts";
 import type { CategoryRow } from "@/lib/finance/categories";
 import type { Person } from "@/lib/finance/people";
@@ -83,8 +84,9 @@ export type Snapshot = {
   categories: CategoryRow[]; // empty = the default list
   accounts: AccountRow[];
   budgets: BudgetRow[];
-  shared: SharedItem[];
+    shared: SharedItem[];
   people: Person[];
+  commitments: Commitment[];
 };
 
 /** Money shared with someone (Shared tab): who owes whom, until it is paid back. */
@@ -116,12 +118,13 @@ export const emptySnapshot = (): Snapshot => ({
   categories: [],
   accounts: [],
   budgets: [],
-  shared: [],
+    shared: [],
   people: [],
+  commitments: [],
 });
 
 /** Tabs a row can be deleted from (only when the user asks: see the delete rules in tools.ts). */
-export type DeletableTab = "Transactions" | "Rules" | "Categories" | "Accounts" | "To review" | "Budgets" | "Shared" | "Memory" | "People";
+export type DeletableTab = "Transactions" | "Rules" | "Categories" | "Accounts" | "To review" | "Budgets" | "Shared" | "Memory" | "People" | "Commitments";
 
 /** A change to write back after the reply. A delete names the row and what its first cells must still be. */
 export type WriteOp =
@@ -141,6 +144,8 @@ export type WriteOp =
   | { kind: "update-budget"; budget: BudgetRow; was?: string } // was: the category before a rename
   | { kind: "add-shared"; item: SharedItem }
   | { kind: "update-shared"; item: SharedItem }
+    | { kind: "add-commitment"; item: Commitment }
+  | { kind: "update-commitment"; item: Commitment; was: string } // was: the name as loaded
   | { kind: "add-person"; person: Person }
   | { kind: "update-person"; person: Person; was: string } // was: the name as loaded
   // Category rows have no id: an update says which row it was (category + subcategory when loaded).

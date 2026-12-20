@@ -26,7 +26,7 @@ const HIDDEN = new Set([
   "File hash",
 ]);
 const DATES = new Set(["Date"]);
-const AMOUNTS = new Set(["Amount", "Monthly budget"]);
+const AMOUNTS = new Set(["Amount", "Monthly budget", "Owed total"]);
 const WIDE = new Set([
   "Description",
   "Question",
@@ -199,6 +199,10 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
   if (tab === "To review") {
     const status = col("Status");
     requests.push(rule(`=$${letter(status)}2="resolved"`, 0, n, text(GREY)));
+  }
+  if (tab === "Commitments") {
+    const status = col("Status");
+    requests.push(rule(`=$${letter(status)}2="ended"`, 0, n, text(GREY)));
   }
   if (tab === "Shared") {
     const status = col("Status");

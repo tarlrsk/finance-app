@@ -59,8 +59,10 @@ export function describeStep(name: string, rawInput: unknown, result: ToolResult
         return i.direction === "they_owe" ? `Noted ${str(i.person)} owes you ${baht(i.amount)}` : `Noted you owe ${str(i.person)} ${baht(i.amount)}`;
       case "settle_shared":
         return r.settled ? "Settled up" : `Part paid back, ${baht(r.stillOwed)} still owed`;
-      case "save_account":
+            case "save_account":
         return `${r.created ? "Added" : "Updated"} account ${str(r.name)}`;
+      case "save_commitment":
+        return `${r.created ? "Added" : "Updated"} ${str(r.name)} in commitments (${baht(r.monthly_total_now)}/month in all)`;
       case "delete_rows":
         return `Deleted ${Array.isArray(r.deleted) ? r.deleted.join("; ") : ""}`;
       case "save_person":
@@ -97,7 +99,8 @@ const LABELS: Record<string, string> = {
   record_shared: "Shared money",
   settle_shared: "Settle up",
   save_account: "Save account",
-  save_person: "People",
+    save_person: "People",
+  save_commitment: "Commitments",
   look_into: "Look into",
   rename_merchant: "Rename",
   edit_category: "Categories",

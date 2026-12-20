@@ -11,6 +11,13 @@ import { cluesFor, labelOf } from "@/lib/finance/habits";
 import { knownNames, similarNames } from "@/lib/finance/names";
 import { PERSON_WHO } from "@/lib/finance/people";
 import { CardMaker, type Card } from "@/lib/finance/cards";
+import {
+  COMMITMENT_EVERY,
+  COMMITMENT_KINDS,
+  lastPaymentFrom,
+  paymentsLeft,
+  summarize,
+} from "@/lib/finance/commitments";
 import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
@@ -48,6 +55,7 @@ const DELETABLE = [
   "review",
   "shared",
   "person",
+  "commitment",
 ] as const;
 
 type Tool = Anthropic.Beta.BetaTool;
@@ -456,6 +464,61 @@ export function buildTools(): Tool[] {
       },
     ),
     plainTool(
+      "save_commitment",
+      "Add or change one of the user's regular payments (Commitments tab): a bill, subscription, membership, installment, insurance, a debt they are paying back, or money they set aside every month. Use when the user tells you about one, or says yes to adding a regular payment you found in the sheet. To change one, use its exact name from the context; '' and 0 keep what is saved. To stop one, status 'ended' (keeps the history); delete_rows only when they ask to delete it.",
+      {
+        name: {
+          ...str,
+          description:
+            "Short name the user will recognise, e.g. 'Netflix', 'iPhone installment', 'AIA insurance', 'Pay back Dad'.",
+        },
+        new_name: {
+          ...str,
+          description: "To rename it: the new name. Else ''.",
+        },
+        kind: { type: "string", enum: [...COMMITMENT_KINDS] },
+        amount: {
+          type: "number",
+          description:
+            "Baht per payment (a yearly one: the yearly amount). A debt with no repayment plan: 0.",
+        },
+        every: { type: "string", enum: [...COMMITMENT_EVERY] },
+        due_day: {
+          type: "integer",
+          description: "Day of the month it is paid, or 0 if unknown.",
+        },
+        due_month: {
+          type: "integer",
+          description: "Yearly ones: month it is paid (1-12), else 0.",
+        },
+        account: {
+          ...str,
+          description:
+            "Account it is paid from (exact name from the Accounts list), or ''.",
+        },
+        payments_left: {
+          type: "integer",
+          description:
+            "Installments and plans: payments still to make, counting this month's if not paid yet. 0 = ongoing or use last_payment.",
+        },
+        last_payment: {
+          ...str,
+          description:
+            "Or the month of the last payment, YYYY-MM. '' = ongoing.",
+        },
+        owed_total: {
+          type: "number",
+          description: "Debts: how much is still owed in total, else 0.",
+        },
+        status: { type: "string", enum: ["active", "ended"] },
+        note: {
+          ...str,
+          description:
+            "Anything useful, e.g. 'paid on the KTC card', 'repay Dad in full in Apr 2027', or ''.",
+        },
+      },
+    ),
+    plainTool(
       "save_person",
       'Remember someone the user sends money to or gets money from (their People tab), or change what is saved: the name the user calls them, the names banks print for them on statements and slips, who they are, and the usual category of money sent to them. Use when the user tells you ("Guitar is my girlfriend", "NATTHAPAT K is Guitar", "that name is me") or says yes to remembering. Statement lines naming them are then labelled with their name, and sorted by their usual category.',
       {
@@ -558,7 +621,7 @@ export function buildTools(): Tool[] {
           type: "array",
           items: str,
           description:
-            "What to delete: transaction ids (t_…), rule patterns, category names ('Food', or 'Food > Coffee' for a subcategory), account names, budget categories, memory keys, review ids (r_…), shared ids (s_…) or people's names.",
+            "What to delete: transaction ids (t_…), rule patterns, category names ('Food', or 'Food > Coffee' for a subcategory), account names, budget categories, memory keys, review ids (r_…), shared ids (s_…), people's names or commitment names.",
         },
         move_to: {
           ...str,
@@ -759,6 +822,25 @@ const schemas = {
     statement_day: z.number().int().min(0).max(31),
     note: z.string().max(200),
   }),
+  save_commitment: z.object({
+    name: z.string().trim().min(1).max(60),
+    new_name: z.string().trim().max(60).default(""),
+    kind: z.enum(COMMITMENT_KINDS),
+    amount: z.number().min(0).max(100_000_000),
+    every: z.enum(COMMITMENT_EVERY),
+    due_day: z.number().int().min(0).max(31).default(0),
+    due_month: z.number().int().min(0).max(12).default(0),
+    account: z.string().trim().max(60).default(""),
+    payments_left: z.number().int().min(0).max(600).default(0),
+    last_payment: z
+      .string()
+      .trim()
+      .regex(/^(\d{4}-\d{2})?$/, "last_payment must be YYYY-MM or ''")
+      .default(""),
+    owed_total: z.number().min(0).max(100_000_000).default(0),
+    status: z.enum(["active", "ended"]).default("active"),
+    note: z.string().trim().max(300).default(""),
+  }),
   save_person: z.object({
     name: z.string().trim().min(1).max(60),
     new_name: z.string().trim().max(60),
@@ -940,29 +1022,45 @@ function deleteRows(
                     ),
                   ),
                 }
-              : i.what === "review"
-                ? d.reviews.find((r) => r.id === item) && {
-                    label: `review item ${item}`,
-                    fresh: false,
+              : i.what === "commitment"
+                ? session.data.commitments.find(
+                    (c) => c.name.toLowerCase() === item.toLowerCase(),
+                  ) && {
+                    label: `${session.data.commitments.find((c) => c.name.toLowerCase() === item.toLowerCase())!.name} from Commitments`,
+                    fresh: session.ops.some((o) =>
+                      made(
+                        o,
+                        o.kind === "add-commitment" &&
+                          o.item.name.toLowerCase() === item.toLowerCase(),
+                      ),
+                    ),
                   }
-                : i.what === "person"
-                  ? session.people.find(item) && {
-                      label: `${session.people.find(item)!.name} from People`,
-                      fresh: session.ops.some((o) =>
-                        made(
-                          o,
-                          o.kind === "add-person" &&
-                            o.person.name.toLowerCase() ===
-                              session.people.find(item)!.name.toLowerCase(),
-                        ),
-                      ),
+                : i.what === "review"
+                  ? d.reviews.find((r) => r.id === item) && {
+                      label: `review item ${item}`,
+                      fresh: false,
                     }
-                  : d.shared.find((x) => x.id === item) && {
-                      label: `shared item ${item}`,
-                      fresh: session.ops.some((o) =>
-                        made(o, o.kind === "add-shared" && o.item.id === item),
-                      ),
-                    };
+                  : i.what === "person"
+                    ? session.people.find(item) && {
+                        label: `${session.people.find(item)!.name} from People`,
+                        fresh: session.ops.some((o) =>
+                          made(
+                            o,
+                            o.kind === "add-person" &&
+                              o.person.name.toLowerCase() ===
+                                session.people.find(item)!.name.toLowerCase(),
+                          ),
+                        ),
+                      }
+                    : d.shared.find((x) => x.id === item) && {
+                        label: `shared item ${item}`,
+                        fresh: session.ops.some((o) =>
+                          made(
+                            o,
+                            o.kind === "add-shared" && o.item.id === item,
+                          ),
+                        ),
+                      };
       if (!hit) missing.push(item);
       else found.push({ item, ...hit });
     }
@@ -992,6 +1090,7 @@ function deleteRows(
       else if (i.what === "memory") session.deleteMemory(f.item);
       else if (i.what === "review") session.deleteReview(f.item);
       else if (i.what === "person") session.deletePerson(f.item);
+      else if (i.what === "commitment") session.deleteCommitment(f.item);
       else session.deleteShared(f.item);
       session.notes.push(`Deleted ${f.label}`);
     }
@@ -1571,6 +1670,60 @@ export function runTool(
         note: i.note,
       });
       return ok({ saved: true, created, name: account.name });
+    }
+    case "save_commitment": {
+      const i = input as z.infer<typeof schemas.save_commitment>;
+      const old = session.data.commitments.find(
+        (c) => c.name.toLowerCase() === i.name.toLowerCase(),
+      );
+      if (!i.amount && i.kind !== "debt")
+        return fail("amount is required (baht per payment).");
+      let account = "";
+      if (i.account) {
+        const acc = session.accounts.find(i.account);
+        if (!acc)
+          return fail(
+            `Unknown account '${i.account}'. The user's accounts: ${session.accounts.names.join(", ") || "none"}. Use one of these exactly, or ''.`,
+          );
+        account = acc.name;
+      }
+      if (
+        i.new_name &&
+        session.data.commitments.some(
+          (c) => c !== old && c.name.toLowerCase() === i.new_name.toLowerCase(),
+        )
+      )
+        return fail(`'${i.new_name}' is already a commitment.`);
+      const lastPayment = i.payments_left
+        ? lastPaymentFrom(i.payments_left, i.due_day || old?.dueDay || 0, today)
+        : i.last_payment || old?.lastPayment || "";
+      const { item, created } = session.saveCommitment(
+        {
+          name: i.new_name || old?.name || i.name,
+          kind: i.kind,
+          amount: Math.round(i.amount * 100) / 100,
+          every: i.every,
+          dueDay: i.due_day || old?.dueDay || 0,
+          dueMonth: i.every === "year" ? i.due_month || old?.dueMonth || 0 : 0,
+          account: account || old?.account || "",
+          lastPayment,
+          owedTotal:
+            i.owed_total || (i.status === "ended" ? 0 : (old?.owedTotal ?? 0)),
+          status: i.status,
+          note: i.note || old?.note || "",
+        },
+        old?.name,
+      );
+      const left = paymentsLeft(item, today);
+      return ok({
+        saved: true,
+        created,
+        name: item.name,
+        ...(item.lastPayment
+          ? { last_payment: item.lastPayment, payments_left: left }
+          : {}),
+        monthly_total_now: Math.round(summarize(session.data, today).monthly),
+      });
     }
     case "save_person": {
       const i = input as z.infer<typeof schemas.save_person>;

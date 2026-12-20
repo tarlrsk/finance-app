@@ -33,6 +33,7 @@ import {
 import { normalizeLabel } from "@/lib/finance/notes";
 import { Accounts, guessType, type AccountRow } from "@/lib/finance/accounts";
 import type { Card } from "@/lib/finance/cards";
+import type { Commitment } from "@/lib/finance/commitments";
 import {
   People,
   normalizeName,
@@ -190,6 +191,8 @@ export class Session {
     keep("Shared", data.shared, (x: SharedItem) => [x.id]);
     keep("Memory", data.memory, (x: MemoryEntry) => [x.key]);
     keep("People", data.people, (x: Person) => [x.name]);
+    data.commitments ??= [];
+    keep("Commitments", data.commitments, (x: Commitment) => [x.name]);
     // An existing sheet gets its Accounts tab filled with the accounts it already uses.
     if (!data.accounts.length) {
       const used = [
@@ -445,6 +448,57 @@ export class Session {
         `Renamed ${from} → ${name} on ${count(n, "transaction")}`,
       );
     return n;
+  }
+
+  /** Adds a commitment, or replaces the one with this name (case ignored); `was` renames one. */
+  saveCommitment(
+    input: Omit<Commitment, "row" | "updatedAt">,
+    was?: string,
+  ): { item: Commitment; created: boolean } {
+    const find = (n: string) =>
+      this.data.commitments.find(
+        (c) => c.name.toLowerCase() === n.trim().toLowerCase(),
+      );
+    const existing = find(was ?? input.name);
+    const item: Commitment = {
+      ...input,
+      name: input.name.trim(),
+      updatedAt: this.now(),
+      row: existing?.row,
+    };
+    if (!existing) {
+      this.data.commitments.push(item);
+      this.ops.push({ kind: "add-commitment", item });
+      return { item, created: true };
+    }
+    const loaded = existing.name;
+    Object.assign(existing, item);
+    // A write already queued for it (added or changed earlier in this reply) writes the latest values.
+    const queued = this.ops.some(
+      (o) =>
+        (o.kind === "add-commitment" || o.kind === "update-commitment") &&
+        o.item === existing,
+    );
+    if (!queued)
+      this.ops.push({ kind: "update-commitment", item: existing, was: loaded });
+    return { item: existing, created: false };
+  }
+
+  deleteCommitment(name: string): Commitment | undefined {
+    const found = this.data.commitments.find(
+      (c) => c.name.toLowerCase() === name.trim().toLowerCase(),
+    );
+    if (!found) return undefined;
+    this.removeRow(
+      "Commitments",
+      this.data.commitments,
+      found,
+      [found.name],
+      (o) =>
+        (o.kind === "add-commitment" || o.kind === "update-commitment") &&
+        o.item === found,
+    );
+    return found;
   }
 
   deletePerson(name: string): Person | undefined {

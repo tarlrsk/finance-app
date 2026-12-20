@@ -323,3 +323,10 @@ Coloured header, banded rows, no gridlines, dates "1 Sep 26", amounts "1,234.00"
 transfers and void rows grey, the app's own columns (ID, refs, timestamps) hidden. Applied once per tab when the
 app checks the sheet (a tab with banding is left alone). Only formatting: the app reads raw values by position,
 so columns are not reordered. No dashboard tab: totals and charts belong in the app.
+
+**2026-12-20 · Commitments: what the user must pay, in its own tab** — by: user ("insight or budget has to include
+everything I owe") Regular payments live in a Commitments tab (name, kind, amount, monthly or yearly, due day,
+account, last payment, still owed, status), not in free-text memory, so code can total them: yearly ones are spread
+over 12 months, installments end on their last payment (the money that comes free is shown), and income − commitments
+is in every context. Regular payments code finds in the sheet but that aren't listed are suggested, never added
+without the user's yes. A one-off share with a friend stays shared money. The unused Summary tab was removed.

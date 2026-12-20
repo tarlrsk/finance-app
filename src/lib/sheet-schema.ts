@@ -44,7 +44,9 @@ export const TABS = {
     "Ref",
     "Source",
   ],
-  Budgets: ["Category", "Monthly budget", "Note"], // category "Total" = all spending
+    Budgets: ["Category", "Monthly budget", "Note"], // category "Total" = all spending
+  // Regular payments. Every: month | year. Last payment: YYYY-MM ('' = ongoing). Status: active | ended.
+  Commitments: ["Name", "Kind", "Amount", "Every", "Due day", "Due month", "Account", "Last payment", "Owed total", "Status", "Note", "Updated at"],
   Shared: [
     "ID",
     "Date",

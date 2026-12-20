@@ -140,6 +140,15 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Short note about the user in Memory (about_user), kept by the AI, editable, nothing sensitive
 - [x] AI checks (tests-ai/habits.ai.ts, 4 checks) pass
 
+## Extra — commitments and a readable sheet
+- [x] Commitments tab: bills, subscriptions, memberships, installments (payments left), yearly insurance, debts
+      paid back (still owed), monthly savings; saved by chat (save_commitment), deleted only with a yes
+- [x] Code works out the monthly total (yearly ones / 12), income − commitments, what is due this month, what
+      ends soon, and regular payments in the sheet not listed yet; advice and budgets start from these
+- [ ] AI checks (tests-ai/commitments.ai.ts, 3 checks) pass (run when the API limit resets, about $0.05)
+- [x] Accounts named "Bank · Type · last 4"; a statement's printed account number decides its account
+- [x] The sheet's look (header, bands, formats, colours, technical columns hidden), applied once per tab
+
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)
 - [x] Anthropic workspace spend cap documented (docs/setup.md)
