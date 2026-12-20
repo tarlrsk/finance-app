@@ -949,6 +949,7 @@ export class Session {
   saveMemory(key: string, value: string): void {
     const k = key.trim();
     const existing = this.data.memory.find((m) => m.key.toLowerCase() === k.toLowerCase());
+    if (existing && existing.value === value.trim()) return; // already saved: nothing to write
     const entry = { key: existing?.key ?? k, value: value.trim(), updatedAt: this.now(), row: existing?.row };
     if (existing) {
       Object.assign(existing, entry);

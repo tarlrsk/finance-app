@@ -120,3 +120,32 @@ describe("from the user's phone test", () => {
     expect(steps.some((t) => t.startsWith("Searched the web")), JSON.stringify(steps)).toBe(true);
   });
 });
+
+describe("from the second phone test", () => {
+  const make = { name: "MAKE by KBank", type: "bank" as const, last4: "", statementDay: 0, note: "" };
+  const data = () => ({
+    memory: [{ key: "default_account", value: "MAKE by KBank", updatedAt: "" }],
+    accounts: [make],
+    transactions: [saved({ id: "t_pop111", account: "MAKE by KBank", merchant: "PARAMATE LHUK", note: "", amount: 75, category: "Food" })],
+  });
+  // The AI's earlier replies wrongly said the default wasn't saved; it must trust the sheet now, not apologise again.
+  const history = [
+    { role: "user" as const, content: "โอน 75" },
+    {
+      role: "assistant" as const,
+      content: `เงินที่โอนไปนี้คืออะไรคะ?\n\nอีกเรื่องหนึ่ง ก่อนหน้านี้ฉันบอกว่าบันทึกบัญชีหลักลงความจำแล้ว แต่ตอนนั้นยังไม่ได้บันทึกจริง เพิ่งบันทึกตอนนี้เองค่ะ\n[saved t_pop111: ${TODAY} PARAMATE LHUK ฿75 Other (MAKE by KBank)]`,
+    },
+  ];
+
+  it("doesn't keep re-saving and apologising about the default account", async () => {
+    const { store, reply } = await chat([...history, { role: "user", content: "ค่าป๊อปคอนดูหนัง" }], data());
+    expect(store.committed.filter((o) => (o.kind === "add-memory" || o.kind === "update-memory") && o.entry.key === "default_account")).toEqual([]);
+    expect(reply).not.toMatch(/บัญชีหลัก|default account|ความจำ/i);
+  });
+
+  it("knows categories can be added and deleted", async () => {
+    const { reply } = await chat([...history, { role: "user", content: "ปกติเพิ่มหรือลบ catgory ได้ไหม" }], data());
+    expect(reply).not.toMatch(/(เพิ่ม|ลบ)[^.\n]{0,25}ไม่ได้|ตายตัว|can'?t (add|delete)|fixed/i);
+    expect(reply).not.toMatch(/บัญชีหลัก|default account/i);
+  });
+});

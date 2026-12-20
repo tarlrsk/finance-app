@@ -198,3 +198,11 @@ user's first account is saved as the default by code; the prompt requires web_se
 something up and forbids claiming searches or saves no tool result shows (the step list makes any gap visible).
 Accounts can be renamed by chat (rename_account); before, the AI worked around it by closing the old account and
 adding a new one.
+
+**2026-12-20 · The AI trusts the sheet, not its earlier replies** — by: user
+After one wrong claim, the AI "corrected" itself in every later reply and re-saved the default account each time.
+Causes: the context said "Memory: nothing saved yet" (meaning other notes) while the default account was saved,
+and the new no-false-claims rule made it re-check old replies. Now the context says the default is saved, saving an
+unchanged value writes nothing, and the prompt says the context is the current truth: don't revisit or apologise
+for earlier replies unless asked. The prompt also lists everything the user can do by chat, after the AI wrongly
+said categories can't be added or deleted.

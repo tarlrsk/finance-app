@@ -162,6 +162,15 @@ describe("settings by chat", () => {
     runTool(s, "save_memory", { key: "instructions", value: "Always reply in English. No advice unless I ask." }, TODAY);
     const ctx = buildContext(s.data, TODAY);
     expect(ctx).toMatch(/The user's own instructions .*\nAlways reply in English\. No advice unless I ask\./);
-    expect(ctx).toContain("Memory: nothing saved yet.");
+    expect(ctx).toContain("Other memory (facts like goals or debts; the settings above are saved separately): none yet.");
+  });
+});
+
+describe("the context the AI reads", () => {
+  it("says the default account is saved, and saving the same value again writes nothing", () => {
+    const s = new Session(snap({ memory: [{ key: "default_account", value: "KBank", updatedAt: "", row: 2 }], accounts: [acct("KBank")] }));
+    expect(buildContext(s.data, TODAY)).toContain("Default account: KBank (saved).");
+    expect(runTool(s, "save_memory", { key: "default_account", value: "KBank" }, TODAY).isError).toBe(false);
+    expect(s.ops).toEqual([]);
   });
 });
