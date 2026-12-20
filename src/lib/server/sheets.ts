@@ -1,10 +1,6 @@
 import "server-only";
 import { DEFAULT_CATEGORIES } from "@/lib/finance/categories";
-import {
-  lookFixRequests,
-  lookRequests,
-  showFirstColumn,
-} from "@/lib/sheet-look";
+import { lookRequests } from "@/lib/sheet-look";
 import {
   SHEET_LOCALE,
   SHEET_TIME_ZONE,
@@ -13,7 +9,6 @@ import {
   TABS,
   TAB_NAMES,
   checkTabs,
-  misplacedHeader,
   columnLetter,
   type TabCheck,
   type TabName,
@@ -221,16 +216,6 @@ async function repairTabs(
     );
   }
 
-  // A header pushed down by rows added above it (while column A was hidden) goes back to row 1.
-  const movedBack = await moveHeadersBack(
-    accessToken,
-    spreadsheetId,
-    meta,
-    checkTabs(found)
-      .filter((c) => c.state === "header-mismatch")
-      .map((c) => c.tab),
-  );
-  for (const tab of movedBack) found.set(tab, [...TABS[tab]]);
   const checks = checkTabs(found);
   const missing = checks.filter((c) => c.state === "missing").map((c) => c.tab);
   const emptyHeader = checks
@@ -292,70 +277,10 @@ async function repairTabs(
   );
 }
 
-/**
- * Moves the app's own header row back to row 1 in tabs where rows were added above it. Only an exact
- * copy of the header is moved, and only rows move: nothing is deleted or overwritten. Returns the tabs fixed.
- */
-async function moveHeadersBack(
-  accessToken: string,
-  spreadsheetId: string,
-  meta: SheetMeta,
-  tabs: TabName[],
-): Promise<TabName[]> {
-  if (!tabs.length) return [];
-  const ranges = tabs
-    .map(
-      (t) =>
-        `ranges=${encodeURIComponent(`'${t}'!A:${columnLetter(TABS[t].length)}`)}`,
-    )
-    .join("&");
-  const values = await google<{ valueRanges: { values?: unknown[][] }[] }>(
-    accessToken,
-    `${SHEETS}/${spreadsheetId}/values:batchGet?${ranges}`,
-  );
-  const fixed: TabName[] = [];
-  const requests = tabs.flatMap((tab, i) => {
-    const at = misplacedHeader(tab, values.valueRanges[i]?.values ?? []);
-    const sheetId = meta.sheets.find((s) => s.properties.title === tab)
-      ?.properties.sheetId;
-    if (at < 1 || sheetId === undefined) return [];
-    fixed.push(tab);
-    return [
-      {
-        moveDimension: {
-          source: {
-            sheetId,
-            dimension: "ROWS",
-            startIndex: at,
-            endIndex: at + 1,
-          },
-          destinationIndex: 0,
-        },
-      },
-    ];
-  });
-  if (!requests.length) return [];
-  await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
-    method: "POST",
-    body: JSON.stringify({ requests }),
-  });
-  console.error(`header moved back to row 1: ${fixed.join(", ")}`);
-  return fixed;
-}
-
-/** More frozen rows than this in an app tab is the bug above, not the user's choice: back to 1. */
-const MAX_FROZEN = 3;
-
 type SheetMeta = {
   sheets: {
-    properties: {
-      title: string;
-      sheetId: number;
-      gridProperties?: { frozenRowCount?: number };
-    };
+    properties: { title: string; sheetId: number };
     bandedRanges?: unknown[];
-    data?: { columnMetadata?: { hiddenByUser?: boolean }[] }[];
-    conditionalFormats?: Parameters<typeof lookFixRequests>[2];
   }[];
 };
 
@@ -364,7 +289,7 @@ function sheetMeta(
   spreadsheetId: string,
 ): Promise<SheetMeta> {
   const fields =
-    "sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties.frozenRowCount,sheets.bandedRanges.bandedRangeId,sheets.conditionalFormats,sheets.data.columnMetadata.hiddenByUser";
+    "sheets.properties.title,sheets.properties.sheetId,sheets.bandedRanges.bandedRangeId";
   return google<SheetMeta>(
     accessToken,
     `${SHEETS}/${spreadsheetId}?fields=${encodeURIComponent(fields)}`,
@@ -381,34 +306,14 @@ async function styleTabs(
   meta: SheetMeta,
 ): Promise<void> {
   const requests = meta.sheets
-    .filter((s) => (TAB_NAMES as string[]).includes(s.properties.title))
-    .flatMap((s) => {
-      const tab = s.properties.title as TabName;
-      // Not styled yet: the whole look. Styled by the first version: its repair (usually nothing).
-      if (!s.bandedRanges?.length)
-        return lookRequests(tab, s.properties.sheetId);
-      return [
-        ...lookFixRequests(tab, s.properties.sheetId, s.conditionalFormats),
-        // Column A hidden by the first version: show it (new rows went above the header).
-        ...(s.data?.[0]?.columnMetadata?.[0]?.hiddenByUser
-          ? [showFirstColumn(s.properties.sheetId)]
-          : []),
-        // Rows added above the header joined the frozen rows: the tab can't scroll ("window too small").
-        ...((s.properties.gridProperties?.frozenRowCount ?? 0) > MAX_FROZEN
-          ? [
-              {
-                updateSheetProperties: {
-                  properties: {
-                    sheetId: s.properties.sheetId,
-                    gridProperties: { frozenRowCount: 1 },
-                  },
-                  fields: "gridProperties.frozenRowCount",
-                },
-              },
-            ]
-          : []),
-      ];
-    });
+    .filter(
+      (s) =>
+        (TAB_NAMES as string[]).includes(s.properties.title) &&
+        !s.bandedRanges?.length,
+    )
+    .flatMap((s) =>
+      lookRequests(s.properties.title as TabName, s.properties.sheetId),
+    );
   if (!requests.length) return;
   try {
     await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {

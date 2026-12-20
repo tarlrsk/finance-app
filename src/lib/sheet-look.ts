@@ -37,17 +37,6 @@ const WIDE = new Set([
 /** Width of a first column only the app needs (it can't be hidden, see below). */
 export const NARROW = 70;
 
-/** Shows column A again in a tab styled when it was hidden (rows were then added above the header). */
-export function showFirstColumn(sheetId: number): Request {
-  return {
-    updateDimensionProperties: {
-      range: { sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 1 },
-      properties: { hiddenByUser: false, pixelSize: NARROW },
-      fields: "hiddenByUser,pixelSize",
-    },
-  };
-}
-
 export const HEADER_FORMULA = "=ROW()=1";
 
 function headerRule(sheetId: number, n: number): Request {
@@ -71,68 +60,6 @@ function headerRule(sheetId: number, n: number): Request {
       },
     },
   };
-}
-
-type Rule = {
-  booleanRule?: { condition?: { values?: { userEnteredValue?: string }[] } };
-};
-
-/**
- * Repairs a tab styled by the first version of the look. Its header rule ("=TRUE", header cells bold)
- * spread over the rows inserted under the header of a new sheet (white, bold entries), and its colour
- * rules started at row 2, so those rows got pushed out of them. Its rules (row-2 formulas and "=TRUE")
- * are replaced by this version's, the stray bold is taken off the rows, and the column formats are put on
- * the header too. Nothing to do once repaired (no "=TRUE" rule left), so this runs once per tab.
- */
-export function lookFixRequests(
-  tab: TabName,
-  sheetId: number,
-  rules: Rule[] = [],
-): Request[] {
-  const formula = (r: Rule) =>
-    r.booleanRule?.condition?.values?.[0]?.userEnteredValue ?? "";
-  if (!rules.some((r) => formula(r) === "=TRUE")) return [];
-  const n = TABS[tab].length;
-  const fresh = lookRequests(tab, sheetId);
-  // Rules this app added: "=TRUE", and this version's formulas as they were written for row 2.
-  const ours = new Set([
-    "=TRUE",
-    ...fresh.flatMap((r) => {
-      const f = formula(
-        ((r as { addConditionalFormatRule?: { rule: Rule } })
-          .addConditionalFormatRule?.rule ?? {}) as Rule,
-      );
-      return f && f !== HEADER_FORMULA
-        ? [f.replace(/\$([A-Z])1\b/g, "$$$12")]
-        : [];
-    }),
-  ]);
-  return [
-    ...rules
-      .map((r, index) => ({ r, index }))
-      .filter(({ r }) => ours.has(formula(r)))
-      .reverse() // highest index first, so the others keep theirs
-      .map(({ index }) => ({
-        deleteConditionalFormatRule: { sheetId, index },
-      })),
-    {
-      repeatCell: {
-        range: {
-          sheetId,
-          startRowIndex: 1,
-          startColumnIndex: 0,
-          endColumnIndex: n,
-        },
-        cell: { userEnteredFormat: { textFormat: { bold: false } } },
-        fields: "userEnteredFormat.textFormat.bold",
-      },
-    },
-    ...fresh.filter(
-      (r) =>
-        (r as { repeatCell?: unknown }).repeatCell ||
-        (r as { addConditionalFormatRule?: unknown }).addConditionalFormatRule,
-    ),
-  ];
 }
 
 const letter = (i: number) => String.fromCharCode(65 + i); // tabs have fewer than 26 columns

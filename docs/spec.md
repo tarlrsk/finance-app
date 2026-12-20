@@ -153,8 +153,8 @@ Answer them → "review items settled". Import the same PDF again → "already i
       listed as a guess; no rule for it unless the user says "always"; a correction against a rule → asked
       one-off or turn the rule off
 - [x] AI checks (tests-ai/shops.ai.ts, 2 checks) pass
-- [ ] Remove the one-time sheet repairs (lookFixRequests, showFirstColumn, moveHeadersBack, MAX_FROZEN reset) once both
-      existing sheets have been opened and look right; keep the fixes (column A never hidden, row-1 header rule)
+- [x] One-time sheet repairs removed (users start a new sheet instead). A new sheet is right from the start: column A
+      never hidden, header styled only by a row-1 rule, 1 frozen row; checked on a real sheet, every tab, two saves each
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)

@@ -155,16 +155,3 @@ export function columnLetter(n: number): string {
   }
   return s;
 }
-
-/**
- * Where the app's own header row is when it isn't row 1 (0-based index into the tab's rows), else -1.
- * Rows added while column A was hidden went above the header, pushing it down; it is moved back.
- * Only an exact copy of the app's header counts, so a header the user changed is never moved.
- */
-export function misplacedHeader(tab: TabName, rows: unknown[][]): number {
-  const expected = TABS[tab];
-  const same = (row: unknown[]) =>
-    expected.every((h, i) => String(row[i] ?? "").trim() === h);
-  if (rows.length && same(rows[0])) return -1;
-  return rows.findIndex((row, i) => i > 0 && same(row));
-}
