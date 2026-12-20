@@ -118,3 +118,20 @@ body {
 [data-keyboard] .composer {
   padding-bottom: 0.5rem;
 }
+
+/* Follow the iPhone's text size (Settings → Display & Brightness → Text Size), like its own apps: sizes in
+   the app are in rem, so everything scales together. Elsewhere the browser's own setting applies. */
+@supports (font: -apple-system-body) {
+  html {
+    font: -apple-system-body;
+    font-family: var(--font-sans);
+  }
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+/* Under 16px, iPhone zooms the whole page in when a text box is tapped. */
+input,
+textarea {
+  font-size: max(16px, 1rem);
+}
