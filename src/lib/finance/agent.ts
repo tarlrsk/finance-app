@@ -4,11 +4,21 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
 import { todayBangkok } from "@/lib/finance/dates";
 import { DEFAULT_ACCOUNT_KEY, type WriteOp } from "@/lib/finance/model";
-import { findExactRule, parseQuickNote, routeMessage, type Route } from "@/lib/finance/notes";
+import {
+  findExactRule,
+  parseQuickNote,
+  routeMessage,
+  type Route,
+} from "@/lib/finance/notes";
 import { SYSTEM_PROMPT, buildContext } from "@/lib/finance/prompt";
 import { Session } from "@/lib/finance/session";
 import type { FinanceStore } from "@/lib/finance/store";
-import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, PROFILE_KEY } from "@/lib/finance/settings";
+import {
+  AUTO_RULES_KEY,
+  DUPLICATE_MODE_KEY,
+  INSTRUCTIONS_KEY,
+  PROFILE_KEY,
+} from "@/lib/finance/settings";
 import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
 import { describeStep, webStep } from "@/lib/finance/steps";
 import { addUsage, emptyUsage, type Usage } from "@/lib/finance/usage";
@@ -34,14 +44,26 @@ export type ChatInput = {
 const isThai = (s: string) => /[\u0E00-\u0E7F]/.test(s);
 
 export async function runChat(input: ChatInput) {
-  const { messages, attachments, store, send, signal, today = todayBangkok() } = input;
+  const {
+    messages,
+    attachments,
+    store,
+    send,
+    signal,
+    today = todayBangkok(),
+  } = input;
   const session = new Session(await store.load());
   const last = messages[messages.length - 1].content;
   session.userText = last;
-  const previous = messages.length > 1 ? messages[messages.length - 2] : undefined;
+  const previous =
+    messages.length > 1 ? messages[messages.length - 2] : undefined;
   // What the previous reply saved: "delete that" right after is an undo, done without asking.
-  if (previous?.role === "assistant") for (const m of previous.content.matchAll(/\[saved (t_[a-z0-9]+)/g)) session.justSaved.add(m[1]);
-  const hasFiles = Boolean(attachments?.images?.length || attachments?.statement);
+  if (previous?.role === "assistant")
+    for (const m of previous.content.matchAll(/\[saved (t_[a-z0-9]+)/g))
+      session.justSaved.add(m[1]);
+  const hasFiles = Boolean(
+    attachments?.images?.length || attachments?.statement,
+  );
   const usage: Usage = emptyUsage(); // added up over every AI call of this reply
   if (attachments?.images?.length) session.source = "slip";
   if (attachments?.statement) session.statement = attachments.statement;
@@ -51,7 +73,12 @@ export async function runChat(input: ChatInput) {
     const note = hasFiles ? null : parseQuickNote(last, today);
     const rule = note && findExactRule(note.label, session.data.rules);
     // (Skipped when the rule's category was removed from the Categories tab: then the AI asks.)
-    if (note && rule && session.defaultAccount && session.categories.fits(rule.type, rule.category)) {
+    if (
+      note &&
+      rule &&
+      session.defaultAccount &&
+      session.categories.fits(rule.type, rule.category)
+    ) {
       session.addTransaction({
         date: note.date,
         amount: note.amount,
@@ -68,7 +95,12 @@ export async function runChat(input: ChatInput) {
     }
 
     // 2. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
-    const route = hasFiles ? "sonnet" : routeMessage(last, previous?.role === "assistant" ? previous.content : undefined);
+    const route = hasFiles
+      ? "sonnet"
+      : routeMessage(
+          last,
+          previous?.role === "assistant" ? previous.content : undefined,
+        );
     send({ type: "route", route });
     await runModel(route, { ...input, today }, session, usage);
   } catch (err) {
@@ -82,20 +114,39 @@ export async function runChat(input: ChatInput) {
     if (usage.calls) {
       send({ type: "usage", usd: usage.usd });
       // One line per reply in the server log (no message text: just sizes and cost).
-      const kind = attachments?.statement ? "statement" : attachments?.images?.length ? "photo" : "chat";
-      console.log("ai-usage " + JSON.stringify({ kind, ...usage, usd: Number(usage.usd.toFixed(5)) }));
+      const kind = attachments?.statement
+        ? "statement"
+        : attachments?.images?.length
+          ? "photo"
+          : "chat";
+      console.log(
+        "ai-usage " +
+          JSON.stringify({ kind, ...usage, usd: Number(usage.usd.toFixed(5)) }),
+      );
     }
     await commit(session, store, send);
   }
 }
 
-async function runModel(route: Route, input: Omit<ChatInput, "store">, session: Session, usage: Usage) {
+async function runModel(
+  route: Route,
+  input: Omit<ChatInput, "store">,
+  session: Session,
+  usage: Usage,
+) {
   const { client, send, signal, today = todayBangkok() } = input;
-  const conversation: Anthropic.Beta.BetaMessageParam[] = input.messages.map((m, i) => ({
-    role: m.role,
-    content: i === input.messages.length - 1 && input.attachments ? withAttachments(m.content, input.attachments) : m.content,
-  }));
-  const isStatement = Boolean(input.attachments?.statement);
+  const conversation: Anthropic.Beta.BetaMessageParam[] = input.messages.map(
+    (m, i) => ({
+      role: m.role,
+      content:
+        i === input.messages.length - 1 && input.attachments
+          ? withAttachments(m.content, input.attachments)
+          : m.content,
+    }),
+  );
+  const hasFiles = Boolean(
+    input.attachments?.statement || input.attachments?.images?.length,
+  );
   let wroteText = false;
   let cardsSent = 0;
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
@@ -107,12 +158,17 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
     const stream = client.beta.messages.stream(
       {
         model: MODELS[route],
-        max_tokens: isStatement ? 32000 : 8000, // a statement's lines can be long
+        // A statement, a long receipt or a screenshot of a bank list can have many lines (only what is used is billed).
+        max_tokens: hasFiles ? 32000 : 8000,
         output_config: { effort: route === "haiku" ? "low" : "medium" },
         // A readable summary of the thinking, shown live under the reply (billed the same as hidden thinking).
         thinking: { type: "adaptive", display: "summarized" },
         system: [
-          { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
+          {
+            type: "text",
+            text: SYSTEM_PROMPT,
+            cache_control: { type: "ephemeral" },
+          },
           { type: "text", text: context },
         ],
         tools,
@@ -121,7 +177,12 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
         // context, statement and earlier steps from cache (a tenth of the price) instead of paying again.
         cache_control: { type: "ephemeral" },
         // Sonnet 5.5: if a safety check declines by mistake, the API retries on a fallback model.
-        ...(route === "sonnet" ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+        ...(route === "sonnet"
+          ? {
+              betas: ["server-side-fallback-2026-07-01"],
+              fallbacks: "default" as const,
+            }
+          : {}),
       },
       { signal },
     );
@@ -135,16 +196,28 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
     stream.on("streamEvent", (event) => {
       if (event.type === "content_block_start") {
         newBlock = true;
-        if (event.content_block.type === "server_tool_use") send({ type: "status", text: "web" });
-        toolName = event.content_block.type === "tool_use" ? event.content_block.name : "";
+        if (event.content_block.type === "server_tool_use")
+          send({ type: "status", text: "web" });
+        toolName =
+          event.content_block.type === "tool_use"
+            ? event.content_block.name
+            : "";
         toolInput = "";
-        if (toolName === "import_statement") send({ type: "progress", text: "Reading statement…" });
-      } else if (event.type === "content_block_delta" && event.delta.type === "input_json_delta" && toolName === "import_statement") {
+        if (toolName === "import_statement")
+          send({ type: "progress", text: "Reading statement…" });
+      } else if (
+        event.type === "content_block_delta" &&
+        event.delta.type === "input_json_delta" &&
+        toolName === "import_statement"
+      ) {
         toolInput += event.delta.partial_json;
         if (Date.now() - lastProgress > 2000) {
           lastProgress = Date.now();
           const lines = toolInput.match(/\d{4}-\d{2}-\d{2}/g)?.length ?? 0; // one date per row
-          send({ type: "progress", text: `Reading statement… ${lines} line${lines === 1 ? "" : "s"}` });
+          send({
+            type: "progress",
+            text: `Reading statement… ${lines} line${lines === 1 ? "" : "s"}`,
+          });
         }
       }
     });
@@ -163,7 +236,12 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
     conversation.push({ role: "assistant", content: message.content });
     for (const block of message.content) {
       if (block.type === "server_tool_use" && block.name === "web_search") {
-        send({ type: "step", step: webStep(String((block.input as { query?: unknown })?.query ?? "")) });
+        send({
+          type: "step",
+          step: webStep(
+            String((block.input as { query?: unknown })?.query ?? ""),
+          ),
+        });
       }
     }
 
@@ -174,8 +252,14 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
         send({ type: "status", text: block.name });
         const r = runTool(session, block.name, block.input, today);
         send({ type: "step", step: describeStep(block.name, block.input, r) });
-        while (cardsSent < session.cards.length) send({ type: "card", card: session.cards[cardsSent++] });
-        results.push({ type: "tool_result", tool_use_id: block.id, content: r.content, is_error: r.isError });
+        while (cardsSent < session.cards.length)
+          send({ type: "card", card: session.cards[cardsSent++] });
+        results.push({
+          type: "tool_result",
+          tool_use_id: block.id,
+          content: r.content,
+          is_error: r.isError,
+        });
       }
       conversation.push({ role: "user", content: results });
       continue;
@@ -184,20 +268,39 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
     if (message.stop_reason === "refusal") {
       send({ type: "error", message: "The AI declined to answer this one." });
     } else if (message.stop_reason === "max_tokens") {
-      send({ type: "error", message: "The reply was cut off." });
+      send({
+        type: "error",
+        message:
+          "The reply was too long and got cut off; the part it was still writing wasn't saved. Try fewer photos or lines at a time.",
+      });
     }
     return;
   }
-  send({ type: "error", message: "That took too many steps. Try asking in a simpler way." });
+  send({
+    type: "error",
+    message: "That took too many steps. Try asking in a simpler way.",
+  });
 }
 
 /** The newest user message with its photos or statement as content blocks. */
-function withAttachments(text: string, a: Attachments): Anthropic.Beta.BetaContentBlockParam[] {
-  const image = (img: { mediaType: "image/jpeg" | "image/png" | "image/webp"; data: string }) => ({
+function withAttachments(
+  text: string,
+  a: Attachments,
+): Anthropic.Beta.BetaContentBlockParam[] {
+  const image = (img: {
+    mediaType: "image/jpeg" | "image/png" | "image/webp";
+    data: string;
+  }) => ({
     type: "image" as const,
-    source: { type: "base64" as const, media_type: img.mediaType, data: img.data },
+    source: {
+      type: "base64" as const,
+      media_type: img.mediaType,
+      data: img.data,
+    },
   });
-  const blocks: Anthropic.Beta.BetaContentBlockParam[] = (a.images ?? []).map(image);
+  const blocks: Anthropic.Beta.BetaContentBlockParam[] = (a.images ?? []).map(
+    image,
+  );
   if (a.statement) {
     const st = a.statement;
     const part = st.part;
@@ -222,19 +325,32 @@ function withAttachments(text: string, a: Attachments): Anthropic.Beta.BetaConte
   return blocks;
 }
 
-async function commit(session: Session, store: FinanceStore, send: (e: ChatEvent) => void) {
+async function commit(
+  session: Session,
+  store: FinanceStore,
+  send: (e: ChatEvent) => void,
+) {
   if (session.ops.length === 0) {
     send({ type: "done" });
     return;
   }
   try {
     await store.commit(session.ops);
-    send({ type: "saved", receipts: session.receipts, notes: [...describeImports(session), ...describeOtherWrites(session.ops), ...session.notes] });
+    send({
+      type: "saved",
+      receipts: session.receipts,
+      notes: [
+        ...describeImports(session),
+        ...describeOtherWrites(session.ops),
+        ...session.notes,
+      ],
+    });
   } catch (err) {
     console.error("sheet write failed", err);
     send({
       type: "save_failed",
-      message: "Couldn't save to your Google Sheet. Check the sheet, then send it again if it's missing.",
+      message:
+        "Couldn't save to your Google Sheet. Check the sheet, then send it again if it's missing.",
     });
   }
   send({ type: "done" });
@@ -247,51 +363,91 @@ function describeImports(session: Session): string[] {
     if (s.skipped) parts.push(`${s.skipped} already in sheet`);
     if (s.inReview) parts.push(`${s.inReview} already in To review`);
     if (s.review.length) parts.push(`${s.review.length} to review`);
-    if (s.notOnStatement.length) parts.push(`${s.notOnStatement.length} of your notes not on it`);
+    if (s.notOnStatement.length)
+      parts.push(`${s.notOnStatement.length} of your notes not on it`);
     return [
       `Statement ${s.account} ${s.months.join(", ")}: ${parts.join(", ")}`,
       ...s.matched.map(
         (m) =>
           `Matched: ${m.line} ฿${m.amount.toLocaleString("en-US")} = your note ${m.note} ฿${m.noteAmount.toLocaleString("en-US")}` +
-          (Math.abs(m.amount - m.noteAmount) >= 0.005 ? " (amount updated)" : ""),
+          (Math.abs(m.amount - m.noteAmount) >= 0.005
+            ? " (amount updated)"
+            : ""),
       ),
     ];
   });
 }
 
 function describeOtherWrites(ops: WriteOp[]): string[] {
-  const settled = ops.filter((o) => o.kind === "update-review" || (o.kind === "add-review" && o.item.status === "resolved")).length;
-  return [...(settled ? [`${settled} review item${settled > 1 ? "s" : ""} settled`] : []), ...ops.flatMap((o) => {
-    if (o.kind === "add-rule" || o.kind === "update-rule")
-      return o.kind === "update-rule" && o.quiet ? [] : [`Rule: “${o.rule.pattern}” → ${o.rule.category}`]; // else in session.notes
-    if (o.kind === "add-memory" || o.kind === "update-memory") {
-      const key = o.entry.key.toLowerCase();
-      if (key === DEFAULT_ACCOUNT_KEY) return [`Default account: ${o.entry.value}`];
-      if (key === INSTRUCTIONS_KEY) return ["Your instructions updated"];
-      if (key === PROFILE_KEY) return ["Updated what I know about you"];
-      if (key === AUTO_RULES_KEY) return [`Auto-save rules: ${o.entry.value}`];
-      if (key === DUPLICATE_MODE_KEY) return [`Duplicates: ${o.entry.value === "ask" ? "you decide" : "AI decides"}`];
-      return [`Remembered: ${o.entry.key}`];
-    }
-    if (o.kind === "add-shared")
-      return [o.item.direction === "they_owe" ? `${o.item.person} owes you ฿${o.item.amount.toLocaleString("en-US")}` : `You owe ${o.item.person} ฿${o.item.amount.toLocaleString("en-US")}`];
-    if (o.kind === "update-shared")
-      return [o.item.status === "settled" ? `Settled with ${o.item.person}` : `Still owed with ${o.item.person}: ฿${o.item.amount.toLocaleString("en-US")}`];
-    if (o.kind === "add-budget" || o.kind === "update-budget")
-      return [o.budget.amount > 0 ? `Budget: ${o.budget.category} ฿${o.budget.amount.toLocaleString("en-US")}/month` : `Budget removed: ${o.budget.category}`];
-    if (o.kind === "add-account") return [`Account added: ${o.account.name}`];
-    if (o.kind === "add-person") return [`Remembered: ${o.person.name}${o.person.who === "me" ? " (you)" : ` (${o.person.who})`}`];
-    if (o.kind === "update-person") return [`Updated: ${o.person.name}`];
-    if (o.kind === "update-account") return o.quiet ? [] : [`Account updated: ${o.account.name}`];
-    return [];
-  })];
+  const settled = ops.filter(
+    (o) =>
+      o.kind === "update-review" ||
+      (o.kind === "add-review" && o.item.status === "resolved"),
+  ).length;
+  return [
+    ...(settled
+      ? [`${settled} review item${settled > 1 ? "s" : ""} settled`]
+      : []),
+    ...ops.flatMap((o) => {
+      if (o.kind === "add-rule" || o.kind === "update-rule")
+        return o.kind === "update-rule" && o.quiet
+          ? []
+          : [`Rule: “${o.rule.pattern}” → ${o.rule.category}`]; // else in session.notes
+      if (o.kind === "add-memory" || o.kind === "update-memory") {
+        const key = o.entry.key.toLowerCase();
+        if (key === DEFAULT_ACCOUNT_KEY)
+          return [`Default account: ${o.entry.value}`];
+        if (key === INSTRUCTIONS_KEY) return ["Your instructions updated"];
+        if (key === PROFILE_KEY) return ["Updated what I know about you"];
+        if (key === AUTO_RULES_KEY)
+          return [`Auto-save rules: ${o.entry.value}`];
+        if (key === DUPLICATE_MODE_KEY)
+          return [
+            `Duplicates: ${o.entry.value === "ask" ? "you decide" : "AI decides"}`,
+          ];
+        return [`Remembered: ${o.entry.key}`];
+      }
+      if (o.kind === "add-shared")
+        return [
+          o.item.direction === "they_owe"
+            ? `${o.item.person} owes you ฿${o.item.amount.toLocaleString("en-US")}`
+            : `You owe ${o.item.person} ฿${o.item.amount.toLocaleString("en-US")}`,
+        ];
+      if (o.kind === "update-shared")
+        return [
+          o.item.status === "settled"
+            ? `Settled with ${o.item.person}`
+            : `Still owed with ${o.item.person}: ฿${o.item.amount.toLocaleString("en-US")}`,
+        ];
+      if (o.kind === "add-budget" || o.kind === "update-budget")
+        return [
+          o.budget.amount > 0
+            ? `Budget: ${o.budget.category} ฿${o.budget.amount.toLocaleString("en-US")}/month`
+            : `Budget removed: ${o.budget.category}`,
+        ];
+      if (o.kind === "add-account") return [`Account added: ${o.account.name}`];
+      if (o.kind === "add-person")
+        return [
+          `Remembered: ${o.person.name}${o.person.who === "me" ? " (you)" : ` (${o.person.who})`}`,
+        ];
+      if (o.kind === "update-person") return [`Updated: ${o.person.name}`];
+      if (o.kind === "update-account")
+        return o.quiet ? [] : [`Account updated: ${o.account.name}`];
+      return [];
+    }),
+  ];
 }
 
 export function friendlyError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return "The AI key is not set up correctly.";
-  if (err instanceof Anthropic.RateLimitError) return "Too many requests right now. Try again in a minute.";
-  if (err instanceof Anthropic.APIError && err.status === 529) return "The AI is busy. Try again in a moment.";
-  if (err instanceof Anthropic.APIError && /usage limit/i.test(err.message)) return "The app's monthly AI spending limit is reached. Raise it in the Anthropic Console (Settings → Limits).";
-  if (err instanceof Anthropic.APIError) return `The AI request failed (${err.status ?? "network"}).`;
+  if (err instanceof Anthropic.AuthenticationError)
+    return "The AI key is not set up correctly.";
+  if (err instanceof Anthropic.RateLimitError)
+    return "Too many requests right now. Try again in a minute.";
+  if (err instanceof Anthropic.APIError && err.status === 529)
+    return "The AI is busy. Try again in a moment.";
+  if (err instanceof Anthropic.APIError && /usage limit/i.test(err.message))
+    return "The app's monthly AI spending limit is reached. Raise it in the Anthropic Console (Settings → Limits).";
+  if (err instanceof Anthropic.APIError)
+    return `The AI request failed (${err.status ?? "network"}).`;
   return "Something went wrong.";
 }
