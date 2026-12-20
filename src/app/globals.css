@@ -47,7 +47,9 @@
   --color-series-2: var(--series-2);
   --color-status-warning: var(--status-warning);
   --color-status-critical: var(--status-critical);
-  --font-sans: var(--font-app), system-ui, sans-serif;
+  /* The phone's own fonts (native look, nothing to download): SF Pro + the iPhone's Thai font on iPhone,
+     Roboto + Noto Sans Thai on Android, Segoe UI + Leelawadee UI on Windows. */
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Noto Sans Thai", "Leelawadee UI", sans-serif;
 }
 
 html,

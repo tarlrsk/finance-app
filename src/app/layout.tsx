@@ -1,12 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
 import { APP_NAME, APP_SHORT_NAME } from "@/lib/app-name";
-
-const appFont = Noto_Sans_Thai({
-  variable: "--font-app",
-  subsets: ["thai", "latin"],
-});
 
 export const metadata: Metadata = {
   title: APP_NAME,
@@ -28,7 +22,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="th" className={`${appFont.variable} h-full antialiased`}>
+    <html lang="th" className="h-full antialiased">
       <body className="h-full font-sans">{children}</body>
     </html>
   );
