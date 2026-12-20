@@ -3,7 +3,13 @@
 // Code uses it to name the person on statement lines; the AI uses it for notes and slips.
 import type { TxType } from "@/lib/finance/model";
 
-export const PERSON_WHO = ["me", "partner", "family", "friend", "other"] as const;
+export const PERSON_WHO = [
+  "me",
+  "partner",
+  "family",
+  "friend",
+  "other",
+] as const;
 export type PersonWho = (typeof PERSON_WHO)[number];
 
 export type Person = {
@@ -18,7 +24,8 @@ export type Person = {
 };
 
 /** Titles banks print before names; dropped when comparing. */
-const TITLES = /^(นางสาว|น\.ส\.|นาย|นาง|ด\.ช\.|ด\.ญ\.|คุณ|mrs?\.?|ms\.?|miss|khun)\s*/i;
+const TITLES =
+  /^(นางสาว|น\.ส\.|นาย|นาง|ด\.ช\.|ด\.ญ\.|คุณ|mrs?\.?|ms\.?|miss|khun)\s*/i;
 
 /** Lowercase, no title, no dots, no spaces: "นาย ธนกร ส." and "ธนกร ส" compare equal. */
 export function normalizeName(s: string): string {
@@ -37,7 +44,11 @@ export class People {
   find(name: string): Person | undefined {
     const n = normalizeName(name);
     if (!n) return undefined;
-    return this.rows.find((p) => normalizeName(p.name) === n || p.aliases.some((a) => normalizeName(a) === n));
+    return this.rows.find(
+      (p) =>
+        normalizeName(p.name) === n ||
+        p.aliases.some((a) => normalizeName(a) === n),
+    );
   }
 
   /**
@@ -48,7 +59,13 @@ export class People {
     const byMerchant = merchant.trim() ? this.find(merchant) : undefined;
     if (byMerchant) return byMerchant;
     const text = normalizeName(description);
-    const hits = this.rows.filter((p) => p.aliases.some((a) => normalizeName(a).length >= MIN_ALIAS && text.includes(normalizeName(a))));
+    const hits = this.rows.filter((p) =>
+      p.aliases.some(
+        (a) =>
+          normalizeName(a).length >= MIN_ALIAS &&
+          text.includes(normalizeName(a)),
+      ),
+    );
     return hits.length === 1 ? hits[0] : undefined;
   }
 
@@ -58,8 +75,12 @@ export class People {
       .map((p) => {
         const bits = [
           p.who === "me" ? "the user themself" : p.who,
-          p.aliases.length ? `on statements/slips: ${p.aliases.map((a) => `"${a}"`).join(", ")}` : "",
-          p.category ? `money to them is usually ${p.category}${p.subcategory ? ` > ${p.subcategory}` : ""}` : "",
+          p.aliases.length
+            ? `on statements/slips: ${p.aliases.map((a) => `"${a}"`).join(", ")}`
+            : "",
+          p.category
+            ? `money to them is usually ${p.category}${p.subcategory ? ` > ${p.subcategory}` : ""}`
+            : "",
           p.note,
         ].filter(Boolean);
         return `- ${p.name} (${bits.join("; ")})`;
@@ -70,5 +91,7 @@ export class People {
 
 /** The question for a statement line to or from a person whose purpose isn't known. */
 export function personQuestion(person: Person, type: TxType): string {
-  return type === "expense" ? `Money to ${person.name}: what was it for?` : `Money from ${person.name}: what was it for?`;
+  return type === "expense"
+    ? `Money to ${person.name}: what was it for?`
+    : `Money from ${person.name}: what was it for?`;
 }

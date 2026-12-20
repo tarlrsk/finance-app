@@ -29,7 +29,19 @@ import {
   reviewLine,
 } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
-import { monthTotals, searchTransactions } from "@/lib/finance/queries";
+import {
+  MAX_SEARCH,
+  matchTransactions,
+  monthTotals,
+} from "@/lib/finance/queries";
+import {
+  MAX_WORK_LIST,
+  WORK_LIST_KEY,
+  nextLines,
+  remaining,
+  serialize,
+  workListOf,
+} from "@/lib/finance/worklist";
 import type { Session } from "@/lib/finance/session";
 import { ROW_FORMAT, parseRows } from "@/lib/finance/statement-rows";
 import {
@@ -305,6 +317,15 @@ export function buildTools(): Tool[] {
         same_as_id: nullable(str),
       },
     ),
+    looseTool(
+      "work_list",
+      `A list the user goes through one by one ("ไล่ทีละรายการ"), kept in their sheet so it isn't forgotten when the chat gets long. 'start': title (a few words in the user's language, e.g. 'โอนให้สมชาย') and ids (transactions t_… or review items r_…, in the order to go through, at most ${MAX_WORK_LIST}); replaces any open list. 'done': ids just settled; the result gives the next ones (the list in the context is from before this reply), and the list ends by itself after the last. 'stop': the user wants to stop.`,
+      {
+        action: { type: "string", enum: ["start", "done", "stop"] },
+        title: str,
+        ids: { type: "array", items: str },
+      },
+    ),
     tool(
       "read_month_totals",
       "Totals for one month: spent (excluding transfers), income, and spending by category. Follows the user's month start day: the result's from/to give the dates covered.",
@@ -318,7 +339,7 @@ export function buildTools(): Tool[] {
     ),
     looseTool(
       "search_transactions",
-      "Find saved transactions (newest first). Use for questions about older or specific spending. Leave out unused filters.",
+      `Find saved transactions (newest first, or oldest first). Use for questions about older or specific spending, and to list everything the user asks to see (total = how many match; when it is more than you got, ask again with a higher limit). Leave out unused filters.`,
       {
         text: {
           ...str,
@@ -331,7 +352,14 @@ export function buildTools(): Tool[] {
         min_amount: num,
         max_amount: num,
         include_void: { type: "boolean" },
-        limit: { type: "integer", description: "1-50, default 20" },
+        oldest_first: {
+          type: "boolean",
+          description: "Date order, e.g. to go through them one by one.",
+        },
+        limit: {
+          type: "integer",
+          description: `1-${MAX_SEARCH}, default 20`,
+        },
       },
     ),
     tool(
@@ -780,7 +808,13 @@ const schemas = {
     min_amount: z.number().nullish(),
     max_amount: z.number().nullish(),
     include_void: z.boolean().nullish(),
+    oldest_first: z.boolean().nullish(),
     limit: z.number().int().nullish(),
+  }),
+  work_list: z.object({
+    action: z.enum(["start", "done", "stop"]),
+    title: z.string().trim().max(80).nullish(),
+    ids: z.array(z.string().min(1)).max(MAX_WORK_LIST).default([]),
   }),
   save_rule: z.object({
     pattern: z.string().trim().min(1).max(60),
@@ -1440,9 +1474,73 @@ export function runTool(
         ),
       );
     }
+    case "work_list": {
+      const i = input as z.infer<typeof schemas.work_list>;
+      const open = workListOf(session.data, today);
+      const progress = (l: { ids: string[]; done: string[] }) =>
+        `${l.done.length} of ${l.ids.length} done`;
+      if (i.action === "start") {
+        if (!i.title) return fail("title is required for 'start'.");
+        const ids = [...new Set(i.ids)];
+        if (!ids.length)
+          return fail(
+            "ids is empty: find the items first (search_transactions).",
+          );
+        const unknown = ids.filter(
+          (id) =>
+            !session.data.transactions.some((t) => t.id === id) &&
+            !session.data.reviews.some((r) => r.id === id),
+        );
+        if (unknown.length)
+          return fail(
+            `Not in the sheet: ${unknown.slice(0, 10).join(", ")}. Use ids from search_transactions or To review.`,
+          );
+        const list = { title: i.title, ids, done: [] };
+        session.saveMemory(WORK_LIST_KEY, serialize(list));
+        return ok({
+          started: true,
+          total: ids.length,
+          next: nextLines(session.data, list),
+          ...(open
+            ? {
+                replaced: `"${open.title}" (${progress(open)}): tell the user it was dropped.`,
+              }
+            : {}),
+        });
+      }
+      if (!open)
+        return fail(
+          "No list is open (finished, stopped or unused for a week).",
+        );
+      if (i.action === "stop") {
+        session.saveMemory(WORK_LIST_KEY, "");
+        return ok({
+          stopped: true,
+          title: open.title,
+          progress: progress(open),
+        });
+      }
+      const notIn = i.ids.filter((id) => !open.ids.includes(id));
+      if (notIn.length) return fail(`Not in the list: ${notIn.join(", ")}.`);
+      const list = { ...open, done: [...new Set([...open.done, ...i.ids])] };
+      if (!remaining(list).length) {
+        session.saveMemory(WORK_LIST_KEY, "");
+        return ok({
+          finished: true,
+          title: list.title,
+          total: list.ids.length,
+        });
+      }
+      session.saveMemory(WORK_LIST_KEY, serialize(list));
+      return ok({
+        progress: progress(list),
+        next: nextLines(session.data, list),
+        note: "Go on with the next one; the list in the context is from before this reply.",
+      });
+    }
     case "search_transactions": {
       const i = input as z.infer<typeof schemas.search_transactions>;
-      const rows = searchTransactions(session.data.transactions, {
+      const all = matchTransactions(session.data.transactions, {
         text: i.text,
         from: i.from,
         to: i.to,
@@ -1450,9 +1548,14 @@ export function runTool(
         minAmount: i.min_amount,
         maxAmount: i.max_amount,
         includeVoid: i.include_void,
-        limit: i.limit,
+        oldestFirst: i.oldest_first,
       });
+      const rows = all.slice(
+        0,
+        Math.min(Math.max(i.limit ?? 20, 1), MAX_SEARCH),
+      );
       return ok({
+        total: all.length,
         count: rows.length,
         transactions: rows.map(
           ({
@@ -1525,6 +1628,8 @@ export function runTool(
         );
       }
       const key = i.key.trim().toLowerCase();
+      if (key === WORK_LIST_KEY)
+        return fail("Use work_list for the list the user is going through.");
       let value = i.value;
       if (
         key === AUTO_RULES_KEY &&

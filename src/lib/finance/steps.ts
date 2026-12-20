@@ -51,7 +51,13 @@ export function describeStep(
           ? `Cancelled ${str(r.id)}`
           : `Updated ${str(r.id)}: ${baht(r.amount)} ${str(r.category)}`;
       case "search_transactions":
-        return `Searched your sheet${str(i.text) ? ` for “${str(i.text)}”` : ""}: ${Number(r.count)} found`;
+        return `Searched your sheet${str(i.text) ? ` for “${str(i.text)}”` : ""}: ${Number(r.total ?? r.count)} found`;
+      case "work_list":
+        if (r.started)
+          return `Going through “${str(i.title)}”: ${Number(r.total)} items`;
+        if (r.finished) return `Finished “${str(r.title)}”`;
+        if (r.stopped) return `Stopped “${str(r.title)}” (${str(r.progress)})`;
+        return `Done: ${str(r.progress)}`;
       case "read_month_totals":
         return `Added up ${str(i.month)}: spent ${baht(r.spent)}, income ${baht(r.income)}`;
       case "import_statement": {

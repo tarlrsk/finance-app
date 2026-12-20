@@ -18,9 +18,18 @@ export type Card =
       spent: number; // all spending this month
       daysLeft: number; // including today; 0 for a past month
     })
-  | (Range & { kind: "categories"; spent: number; lines: { category: string; amount: number }[] })
+  | (Range & {
+      kind: "categories";
+      spent: number;
+      lines: { category: string; amount: number }[];
+    })
   | { kind: "trend"; category: string; points: (Range & { amount: number })[] }
-  | { kind: "compare"; a: Range; b: Range; lines: { category: string; a: number; b: number }[] };
+  | {
+      kind: "compare";
+      a: Range;
+      b: Range;
+      lines: { category: string; a: number; b: number }[];
+    };
 
 export type CardKind = Card["kind"];
 
@@ -45,7 +54,9 @@ export class CardMaker {
   }
 
   totals(month: string): MonthTotals {
-    return monthTotals(this.data.transactions, month, this.startDay, (c) => this.cats.kindOf(c));
+    return monthTotals(this.data.transactions, month, this.startDay, (c) =>
+      this.cats.kindOf(c),
+    );
   }
 
   /** Monthly budgets that are set (amount > 0), with names as in the Categories tab. */
@@ -53,28 +64,41 @@ export class CardMaker {
     return this.data.budgets
       .filter((b) => b.amount > 0)
       .map((b) => ({
-        category: b.category.trim().toLowerCase() === TOTAL_BUDGET.toLowerCase() ? TOTAL_BUDGET : (this.cats.find(b.category) ?? b.category),
+        category:
+          b.category.trim().toLowerCase() === TOTAL_BUDGET.toLowerCase()
+            ? TOTAL_BUDGET
+            : (this.cats.find(b.category) ?? b.category),
         amount: b.amount,
       }));
   }
 
   budget(month: string): Extract<Card, { kind: "budget" }> {
     const t = this.totals(month);
-    const spentOn = (c: string) => t.byCategory.find((x) => x.category === c)?.amount ?? 0;
+    const spentOn = (c: string) =>
+      t.byCategory.find((x) => x.category === c)?.amount ?? 0;
     const all = this.budgets();
     const total = all.find((b) => b.category === TOTAL_BUDGET);
     const lines = all
       .filter((b) => b.category !== TOTAL_BUDGET)
-      .map((b) => ({ category: b.category, budget: b.amount, spent: spentOn(b.category) }))
+      .map((b) => ({
+        category: b.category,
+        budget: b.amount,
+        spent: spentOn(b.category),
+      }))
       .sort((a, b) => b.budget - a.budget);
-    const daysLeft = this.today >= t.from && this.today <= t.to ? daysBetween(this.today, t.to) + 1 : 0;
+    const daysLeft =
+      this.today >= t.from && this.today <= t.to
+        ? daysBetween(this.today, t.to) + 1
+        : 0;
     return {
       kind: "budget",
       month: t.month,
       from: t.from,
       to: t.to,
       lines,
-      total: total ? { category: TOTAL_BUDGET, budget: total.amount, spent: t.spent } : null,
+      total: total
+        ? { category: TOTAL_BUDGET, budget: total.amount, spent: t.spent }
+        : null,
       spent: t.spent,
       daysLeft,
     };
@@ -82,15 +106,28 @@ export class CardMaker {
 
   categories(month: string): Extract<Card, { kind: "categories" }> {
     const t = this.totals(month);
-    return { kind: "categories", month: t.month, from: t.from, to: t.to, spent: t.spent, lines: foldOther(t.byCategory) };
+    return {
+      kind: "categories",
+      month: t.month,
+      from: t.from,
+      to: t.to,
+      spent: t.spent,
+      lines: foldOther(t.byCategory),
+    };
   }
 
   /** Spending per month for the last `months` months up to `month` (one category, or all spending). */
-  trend(month: string, months: number, category: string): Extract<Card, { kind: "trend" }> {
+  trend(
+    month: string,
+    months: number,
+    category: string,
+  ): Extract<Card, { kind: "trend" }> {
     const points = Array.from({ length: months }, (_, i) => {
       const m = addMonths(month, i - months + 1);
       const t = this.totals(m);
-      const amount = category ? (t.byCategory.find((c) => c.category === category)?.amount ?? 0) : t.spent;
+      const amount = category
+        ? (t.byCategory.find((c) => c.category === category)?.amount ?? 0)
+        : t.spent;
       return { month: t.month, from: t.from, to: t.to, amount };
     });
     return { kind: "trend", category, points };
@@ -100,8 +137,11 @@ export class CardMaker {
   compare(month: string): Extract<Card, { kind: "compare" }> {
     const a = this.totals(month);
     const b = this.totals(addMonths(month, -1));
-    const names = [...new Set([...a.byCategory, ...b.byCategory].map((c) => c.category))];
-    const of = (t: MonthTotals, c: string) => t.byCategory.find((x) => x.category === c)?.amount ?? 0;
+    const names = [
+      ...new Set([...a.byCategory, ...b.byCategory].map((c) => c.category)),
+    ];
+    const of = (t: MonthTotals, c: string) =>
+      t.byCategory.find((x) => x.category === c)?.amount ?? 0;
     const rows = names
       .map((c) => ({ category: c, a: of(a, c), b: of(b, c) }))
       .sort((x, y) => Math.max(y.a, y.b) - Math.max(x.a, x.b));
@@ -109,7 +149,16 @@ export class CardMaker {
       rows.length > MAX_LINES
         ? [
             ...rows.slice(0, MAX_LINES - 1),
-            rows.slice(MAX_LINES - 1).reduce((o, r) => ({ category: EVERYTHING_ELSE, a: o.a + r.a, b: o.b + r.b }), { category: EVERYTHING_ELSE, a: 0, b: 0 }),
+            rows
+              .slice(MAX_LINES - 1)
+              .reduce(
+                (o, r) => ({
+                  category: EVERYTHING_ELSE,
+                  a: o.a + r.a,
+                  b: o.b + r.b,
+                }),
+                { category: EVERYTHING_ELSE, a: 0, b: 0 },
+              ),
           ]
         : rows;
     return {
@@ -124,7 +173,8 @@ export class CardMaker {
   describeBudgets(): string {
     const card = this.budget(this.currentMonth);
     if (!card.lines.length && !card.total) return "Budgets: none set.";
-    const fmt = (l: BudgetLine) => `${l.category} ฿${baht(l.spent)} of ฿${baht(l.budget)}`;
+    const fmt = (l: BudgetLine) =>
+      `${l.category} ฿${baht(l.spent)} of ฿${baht(l.budget)}`;
     return `Budgets this month (${card.daysLeft} days left): ${[...(card.total ? [fmt(card.total)] : []), ...card.lines.map(fmt)].join("; ")}.`;
   }
 
@@ -145,13 +195,27 @@ export class CardMaker {
           daysLeft: card.daysLeft,
           spent: card.spent,
           total: card.total,
-          over: card.lines.filter((l) => l.spent > l.budget).map((l) => l.category),
+          over: card.lines
+            .filter((l) => l.spent > l.budget)
+            .map((l) => l.category),
           lines: card.lines,
         };
       case "categories":
-        return { month: card.month, from: card.from, to: card.to, spent: card.spent, top: card.lines.slice(0, 3) };
+        return {
+          month: card.month,
+          from: card.from,
+          to: card.to,
+          spent: card.spent,
+          top: card.lines.slice(0, 3),
+        };
       case "trend":
-        return { category: card.category || "all spending", points: card.points.map((p) => ({ month: p.month, amount: p.amount })) };
+        return {
+          category: card.category || "all spending",
+          points: card.points.map((p) => ({
+            month: p.month,
+            amount: p.amount,
+          })),
+        };
       case "compare":
         return { this: card.a, previous: card.b, lines: card.lines };
     }
@@ -159,16 +223,26 @@ export class CardMaker {
 
   /** Planned spending per day for the rest of the month, to stay within a budget. */
   static perDay(line: BudgetLine, daysLeft: number): number {
-    return daysLeft > 0 ? Math.max(0, Math.floor((line.budget - line.spent) / daysLeft)) : 0;
+    return daysLeft > 0
+      ? Math.max(0, Math.floor((line.budget - line.spent) / daysLeft))
+      : 0;
   }
 }
 
-function foldOther(rows: { category: string; amount: number }[]): { category: string; amount: number }[] {
-  const sorted = [...rows].sort((a, b) => b.amount - a.amount).map((r) => ({ category: r.category, amount: round(r.amount) }));
+function foldOther(
+  rows: { category: string; amount: number }[],
+): { category: string; amount: number }[] {
+  const sorted = [...rows]
+    .sort((a, b) => b.amount - a.amount)
+    .map((r) => ({ category: r.category, amount: round(r.amount) }));
   if (sorted.length <= MAX_LINES) return sorted;
   const rest = sorted.slice(MAX_LINES - 1).reduce((n, r) => n + r.amount, 0);
-  return [...sorted.slice(0, MAX_LINES - 1), { category: EVERYTHING_ELSE, amount: round(rest) }];
+  return [
+    ...sorted.slice(0, MAX_LINES - 1),
+    { category: EVERYTHING_ELSE, amount: round(rest) },
+  ];
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
-export const baht = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+export const baht = (n: number) =>
+  n.toLocaleString("en-US", { maximumFractionDigits: 2 });

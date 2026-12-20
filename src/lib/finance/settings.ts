@@ -16,13 +16,18 @@ export const MAX_INSTRUCTIONS = 1000;
 export const PROFILE_KEY = "about_user";
 export const MAX_PROFILE = 1500;
 
-export const profileOf = (data: Snapshot): string => (memoryValue(data, PROFILE_KEY) ?? "").trim().slice(0, MAX_PROFILE);
+export const profileOf = (data: Snapshot): string =>
+  (memoryValue(data, PROFILE_KEY) ?? "").trim().slice(0, MAX_PROFILE);
 
 export const duplicateModeOf = (data: Snapshot): DuplicateMode =>
-  memoryValue(data, DUPLICATE_MODE_KEY)?.trim().toLowerCase() === "ask" ? "ask" : "auto";
+  memoryValue(data, DUPLICATE_MODE_KEY)?.trim().toLowerCase() === "ask"
+    ? "ask"
+    : "auto";
 
 export const autoRulesOf = (data: Snapshot): boolean =>
-  !["off", "no", "false", "ask"].includes(memoryValue(data, AUTO_RULES_KEY)?.trim().toLowerCase() ?? "");
+  !["off", "no", "false", "ask"].includes(
+    memoryValue(data, AUTO_RULES_KEY)?.trim().toLowerCase() ?? "",
+  );
 
 export const instructionsOf = (data: Snapshot): string =>
   (memoryValue(data, INSTRUCTIONS_KEY) ?? "").trim().slice(0, MAX_INSTRUCTIONS);

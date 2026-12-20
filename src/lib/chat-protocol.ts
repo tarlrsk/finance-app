@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { WorkListStatus } from "@/lib/finance/worklist";
 import type { Card } from "@/lib/finance/cards";
 import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
@@ -6,7 +7,7 @@ import type { Step } from "@/lib/finance/steps";
 // What the phone sends to /api/chat, and what streams back.
 // History lives on the phone; only the last few messages are sent with each request.
 
-export const MAX_HISTORY = 10;
+export const MAX_HISTORY = 30; // ~15 back-and-forths; a list gone through one by one is kept in the sheet
 export const MAX_MESSAGE_CHARS = 4000;
 
 // Attachments ride on the newest message only and are never stored on the server.
@@ -31,7 +32,13 @@ export const attachmentsSchema = z.object({
       text: z.string().max(MAX_STATEMENT_TEXT), // read on the phone (the PDF password never leaves it)
       pageImages: z.array(imageSchema).max(8).optional(), // when the text can't be read, pictures of the pages
       // A long statement is sent in parts, one request each (see statement-parts.ts).
-      part: z.object({ index: z.number().int().min(1), count: z.number().int().min(2).max(60) }).refine((p) => p.index <= p.count).optional(),
+      part: z
+        .object({
+          index: z.number().int().min(1),
+          count: z.number().int().min(2).max(60),
+        })
+        .refine((p) => p.index <= p.count)
+        .optional(),
     })
     .optional(),
 });
@@ -40,6 +47,7 @@ export type Attachments = z.infer<typeof attachmentsSchema>;
 
 export const chatRequestSchema = z.object({
   attachments: attachmentsSchema.optional(),
+  stopList: z.boolean().optional(), // the ✕ on the "Going through" bar: ends the list without the AI
   messages: z
     .array(
       z.object({
@@ -50,7 +58,10 @@ export const chatRequestSchema = z.object({
     .min(1)
     .max(MAX_HISTORY)
     .refine((m) => m[0]?.role === "user", "First message must be from the user")
-    .refine((m) => m.at(-1)?.role === "user", "Last message must be from the user"),
+    .refine(
+      (m) => m.at(-1)?.role === "user",
+      "Last message must be from the user",
+    ),
 });
 
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
@@ -67,12 +78,17 @@ export type ChatEvent =
   | { type: "saved"; receipts: Receipt[]; notes: string[] } // written to the sheet
   | { type: "card"; card: Card } // a budget card or chart, computed from the sheet
   | { type: "save_failed"; message: string }
+  | { type: "work_list"; list: WorkListStatus | null } // the list being gone through one by one (null: none)
   | { type: "usage"; usd: number } // what the AI part of this reply cost (US dollars, list prices)
   | { type: "error"; message: string }
   | { type: "done" };
 
 /** laterPart: "Statement part 2 of 4" (any part after the first) of a statement sent in parts. */
-type HistoryMessage = { role: "user" | "assistant"; content: string; laterPart?: boolean };
+type HistoryMessage = {
+  role: "user" | "assistant";
+  content: string;
+  laterPart?: boolean;
+};
 type Folded = { role: "user" | "assistant"; content: string; from: number };
 
 /**
@@ -90,7 +106,9 @@ function foldParts(messages: HistoryMessage[]): Folded[] {
     }
     const last = out[out.length - 1];
     if (m.role === "assistant" && joinNext && last?.role === "assistant") {
-      last.content = [last.content.trim(), m.content.trim()].filter(Boolean).join("\n\n");
+      last.content = [last.content.trim(), m.content.trim()]
+        .filter(Boolean)
+        .join("\n\n");
     } else {
       out.push({ role: m.role, content: m.content, from: i });
     }
@@ -112,9 +130,14 @@ export function historyStart(messages: HistoryMessage[]): number {
 }
 
 /** Takes the last messages to send, starting with a user message. */
-export function historyToSend(messages: HistoryMessage[]): { role: "user" | "assistant"; content: string }[] {
+export function historyToSend(
+  messages: HistoryMessage[],
+): { role: "user" | "assistant"; content: string }[] {
   const start = historyStart(messages);
   return foldParts(messages)
     .filter((m) => m.from >= start && m.content.trim().length > 0)
-    .map(({ role, content }) => ({ role, content: content.slice(0, MAX_MESSAGE_CHARS) }));
+    .map(({ role, content }) => ({
+      role,
+      content: content.slice(0, MAX_MESSAGE_CHARS),
+    }));
 }

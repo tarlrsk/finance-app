@@ -31,7 +31,8 @@ each user's money data in their own Google Sheet, Claude API for replies.
   emails, keys and sheet IDs out of code, docs and commit messages. Use `.env.example` for names.
 - **AI:** called only from route handlers. Models: Haiku 5.5 for quick notes, Sonnet 5.5 for questions,
   advice and statements. Notes matching a saved rule are logged without an AI call.
-- Chat history stays on the phone (localStorage); the server gets only the last ~10 messages.
+- Chat history stays on the phone (localStorage); the server gets only the last ~30 messages; a list
+  gone through one by one is kept in the Memory tab (worklist.ts).
 - **Within one reply, never change the system prompt, context or earlier messages** between tool-loop turns:
   Haiku/Sonnet 5.5 bind thinking blocks to the exact conversation and reject edited history (400). Append only.
 - After changing prompts, tools or routing, run `npm run ai-check` (real API, a few cents: ask the user first).

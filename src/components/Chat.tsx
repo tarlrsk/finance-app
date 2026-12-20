@@ -31,6 +31,8 @@ import {
   saveMessages,
   type ChatMessage,
   type SentFile,
+  loadWorkList,
+  saveWorkList,
 } from "@/lib/client/chat-store";
 import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
@@ -57,6 +59,8 @@ export function Chat({
   );
   const [streaming, setStreaming] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The list being gone through one by one (kept in the sheet; this is what the last reply said about it).
+  const [workList, setWorkList] = useState(() => loadWorkList(email));
   const abortRef = useRef<AbortController | null>(null);
   // The chat as it is now (a statement's parts are sent one after another, each needing the one before).
   const messagesRef = useRef<ChatMessage[]>([]);
@@ -211,6 +215,7 @@ export function Chat({
       part?: { index: number; count: number };
     },
     onUserMessage?: (id: string) => void,
+    stopList?: boolean,
   ): Promise<boolean> {
     const content = text.trim();
     if (!content && !extra) return false;
@@ -246,6 +251,7 @@ export function Chat({
       const body = JSON.stringify({
         messages: history,
         attachments: extra?.attachments,
+        ...(stopList ? { stopList: true } : {}),
       });
       if (body.length > MAX_BODY_BYTES)
         throw new Error(
@@ -304,7 +310,10 @@ export function Chat({
               ...r,
               cards: [...(r.cards ?? []), event.card],
             }));
-          else if (event.type === "usage")
+          else if (event.type === "work_list") {
+            setWorkList(event.list);
+            saveWorkList(email, event.list);
+          } else if (event.type === "usage")
             setReply((r) => ({ ...r, cost: (r.cost ?? 0) + event.usd }));
           else if (event.type === "saved")
             setReply(
@@ -501,6 +510,24 @@ export function Chat({
         </div>
       </div>
 
+      {workList && (
+        <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-6 pt-2 text-xs text-subtle">
+          <span className="truncate">
+            Going through: {workList.title} · {workList.done}/{workList.total}
+          </span>
+          <button
+            type="button"
+            aria-label="Stop going through this list"
+            disabled={streaming}
+            onClick={() =>
+              void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
+            }
+            className="ml-auto shrink-0 rounded-full px-2 py-1 text-sm active:scale-95 disabled:opacity-40"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <Composer
         disabled={false}
         streaming={streaming}
@@ -578,6 +605,7 @@ const STATUS_TEXT: Record<string, string> = {
   save_account: "Saving the account…",
   save_person: "Remembering who that is…",
   look_into: "Looking through your records…",
+  work_list: "Keeping your place…",
   rename_merchant: "Fixing the name…",
   edit_category: "Updating your categories…",
   switch_rule: "Updating the rule…",

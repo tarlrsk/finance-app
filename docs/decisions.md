@@ -337,3 +337,10 @@ the same category and its most used subcategory (one shop never lands in two pla
 isn't asked); several → the usual one, listed after the import as a guess they can fix. A rule would force
 one category, so save_rule refuses for such a shop unless the user said "always". A correction that goes
 against a rule makes the AI ask once: a one-off (keep the rule) or the shop varies now (rule off, kept).
+
+**2026-12-20 · One by one: the list is written down, not left to the chat** — by: user
+Going through many transactions one at a time (like a long Claude Projects chat) lost the thread once the request
+fell out of the history. Instead of sending the whole chat every time (cost grows with every message), the list,
+its order and how far the user got are kept in the Memory tab and shown with every message; the history went
+from 10 to 30 messages for ordinary back-references. One list at a time; it ends when done, on stop (✕ on the
+phone or by chat), when replaced, or after 7 days unused.

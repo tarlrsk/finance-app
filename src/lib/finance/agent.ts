@@ -23,6 +23,7 @@ import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
 import { describeStep, webStep } from "@/lib/finance/steps";
 import { addUsage, emptyUsage, type Usage } from "@/lib/finance/usage";
 import { numberLines } from "@/lib/finance/statement-rows";
+import { WORK_LIST_KEY, statusOf, workListOf } from "@/lib/finance/worklist";
 
 export const MODELS: Record<Route, string> = {
   haiku: "claude-haiku-5-5",
@@ -34,6 +35,7 @@ const MAX_TURNS = 8;
 export type ChatInput = {
   messages: { role: "user" | "assistant"; content: string }[];
   attachments?: Attachments;
+  stopList?: boolean; // the ✕ on the "Going through" bar
   store: FinanceStore;
   client: Anthropic;
   send: (e: ChatEvent) => void;
@@ -47,6 +49,7 @@ export async function runChat(input: ChatInput) {
   const {
     messages,
     attachments,
+    stopList,
     store,
     send,
     signal,
@@ -68,7 +71,28 @@ export async function runChat(input: ChatInput) {
   if (attachments?.images?.length) session.source = "slip";
   if (attachments?.statement) session.statement = attachments.statement;
 
+  const listBefore = statusOf(workListOf(session.data, today));
+
   try {
+    // 0. The ✕ on the "Going through" bar: end the list, no AI call.
+    if (stopList) {
+      const open = workListOf(session.data, today);
+      if (open) session.saveMemory(WORK_LIST_KEY, "");
+      const thai = isThai(last);
+      send({
+        type: "text",
+        text: open
+          ? thai
+            ? `หยุดไล่ "${open.title}" แล้ว (ทำไป ${open.done.length} จาก ${open.ids.length})`
+            : `Stopped "${open.title}" (${open.done.length} of ${open.ids.length} done).`
+          : thai
+            ? "ไม่มีรายการที่กำลังไล่อยู่"
+            : "No list is open.",
+      });
+      send({ type: "route", route: "rule" });
+      return;
+    }
+
     // 1. Quick note matching a saved rule: no AI call.
     const note = hasFiles ? null : parseQuickNote(last, today);
     const rule = note && findExactRule(note.label, session.data.rules);
@@ -129,6 +153,8 @@ export async function runChat(input: ChatInput) {
   } finally {
     // 4. Write everything from this message to the sheet, even if the reply was cut short.
     session.settleUndecided(); // possible matches nobody decided become questions, never guesses
+    const listAfter = statusOf(workListOf(session.data, today));
+    if (listBefore || listAfter) send({ type: "work_list", list: listAfter });
     if (usage.calls) {
       send({ type: "usage", usd: usage.usd });
       // One line per reply in the server log (no message text: just sizes and cost).

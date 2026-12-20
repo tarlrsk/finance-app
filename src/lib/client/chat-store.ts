@@ -5,6 +5,7 @@ export type SentFile = { kind: "photo" | "statement"; name: string };
 import type { Card } from "@/lib/finance/cards";
 import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
+import type { WorkListStatus } from "@/lib/finance/worklist";
 
 export type ChatMessage = {
   id: string;
@@ -29,8 +30,15 @@ const MAX_THINKING = 4000; // characters kept per thinking step
 /** Adds streamed thinking text: to the thinking step in progress, or as a new one after a tool step. */
 export function addThinking(steps: Step[] = [], text: string): Step[] {
   const last = steps[steps.length - 1];
-  if (last?.kind === "thinking") return [...steps.slice(0, -1), { kind: "thinking", text: (last.text + text).slice(0, MAX_THINKING) }];
-  return [...steps, { kind: "thinking", text: text.trimStart().slice(0, MAX_THINKING) }];
+  if (last?.kind === "thinking")
+    return [
+      ...steps.slice(0, -1),
+      { kind: "thinking", text: (last.text + text).slice(0, MAX_THINKING) },
+    ];
+  return [
+    ...steps,
+    { kind: "thinking", text: text.trimStart().slice(0, MAX_THINKING) },
+  ];
 }
 
 /**
@@ -39,10 +47,18 @@ export function addThinking(steps: Step[] = [], text: string): Step[] {
  */
 export function contentForHistory(m: ChatMessage): string {
   const lines = (m.receipts ?? []).map(
-    (r) => `[${r.action === "voided" || r.action === "deleted" ? r.action : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})]`,
+    (r) =>
+      `[${r.action === "voided" || r.action === "deleted" ? r.action : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})]`,
   );
-  const files = (m.files ?? []).map((f) => (f.kind === "photo" ? `[photo sent: ${f.name}]` : `[statement sent: ${f.name}]`));
-  const cards = (m.cards ?? []).map((c) => `[${c.kind === "budget" ? "budget card" : `${c.kind} chart`} shown${"month" in c ? ` for ${c.month}` : ""}]`);
+  const files = (m.files ?? []).map((f) =>
+    f.kind === "photo"
+      ? `[photo sent: ${f.name}]`
+      : `[statement sent: ${f.name}]`,
+  );
+  const cards = (m.cards ?? []).map(
+    (c) =>
+      `[${c.kind === "budget" ? "budget card" : `${c.kind} chart`} shown${"month" in c ? ` for ${c.month}` : ""}]`,
+  );
   return [...files, m.content, ...cards, ...lines].filter(Boolean).join("\n");
 }
 
@@ -64,10 +80,34 @@ export function loadMessages(email: string): ChatMessage[] {
 
 export function saveMessages(email: string, messages: ChatMessage[]) {
   try {
-    const kept = messages.slice(-KEEP).map((m) => ({ ...m, status: undefined }));
+    const kept = messages
+      .slice(-KEEP)
+      .map((m) => ({ ...m, status: undefined }));
     localStorage.setItem(key(email), JSON.stringify(kept));
   } catch {
     // Storage full or blocked (private mode): the chat still works, it just won't be remembered.
+  }
+}
+
+/** The list being gone through one by one, as the last reply reported it (shown in a bar above the text box). */
+const listKey = (email: string) =>
+  `finance-chat:v1:work-list:${email.toLowerCase()}`;
+
+export function loadWorkList(email: string): WorkListStatus | null {
+  try {
+    const raw = localStorage.getItem(listKey(email));
+    return raw ? (JSON.parse(raw) as WorkListStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveWorkList(email: string, list: WorkListStatus | null) {
+  try {
+    if (list) localStorage.setItem(listKey(email), JSON.stringify(list));
+    else localStorage.removeItem(listKey(email));
+  } catch {
+    // Storage blocked: the bar shows again after the next reply.
   }
 }
 

@@ -2,7 +2,11 @@ import Anthropic from "@anthropic-ai/sdk";
 import { chatRequestSchema, type ChatEvent } from "@/lib/chat-protocol";
 import { runChat } from "@/lib/finance/agent";
 import { SheetStore } from "@/lib/server/sheet-store";
-import { GoogleApiError, SheetMissingError, ensureSheet } from "@/lib/server/sheets";
+import {
+  GoogleApiError,
+  SheetMissingError,
+  ensureSheet,
+} from "@/lib/server/sheets";
 import { AuthError, authErrorResponse, requireUser } from "@/lib/server/user";
 
 export async function POST(req: Request) {
@@ -14,18 +18,25 @@ export async function POST(req: Request) {
     throw err;
   }
 
-  const parsed = chatRequestSchema.safeParse(await req.json().catch(() => null));
+  const parsed = chatRequestSchema.safeParse(
+    await req.json().catch(() => null),
+  );
   if (!parsed.success) {
     return Response.json({ error: "Invalid request" }, { status: 400 });
   }
   if (!process.env.ANTHROPIC_API_KEY) {
-    return Response.json({ error: "ANTHROPIC_API_KEY is not set on the server" }, { status: 500 });
+    return Response.json(
+      { error: "ANTHROPIC_API_KEY is not set on the server" },
+      { status: 500 },
+    );
   }
 
   // The sheet id is normally in the sign-in cookie (set when the app opened); look it up if not.
   let spreadsheetId = user.spreadsheetId;
   try {
-    spreadsheetId ??= (await ensureSheet(user.accessToken, undefined, { mayCreate: false })).spreadsheetId;
+    spreadsheetId ??= (
+      await ensureSheet(user.accessToken, undefined, { mayCreate: false })
+    ).spreadsheetId;
   } catch (err) {
     return sheetError(err);
   }
@@ -37,7 +48,8 @@ export async function POST(req: Request) {
   } catch (err) {
     // 400 = a range Google can't read, usually a tab added by an app update while the app was open
     // (tabs are checked when the app opens). Add the missing tabs, then read once more.
-    if (!(err instanceof GoogleApiError && err.status === 400)) return sheetError(err);
+    if (!(err instanceof GoogleApiError && err.status === 400))
+      return sheetError(err);
     try {
       await ensureSheet(user.accessToken, spreadsheetId);
       snapshotStore = await preload(store);
@@ -67,6 +79,7 @@ export async function POST(req: Request) {
         await runChat({
           messages: parsed.data.messages,
           attachments: parsed.data.attachments,
+          stopList: parsed.data.stopList,
           store: snapshotStore,
           client,
           send,
@@ -99,13 +112,25 @@ async function preload(store: SheetStore) {
 
 function sheetError(err: unknown): Response {
   // The sheet is gone (trashed, deleted): the app's start-up screen asks what to do.
-  if (err instanceof SheetMissingError || (err instanceof GoogleApiError && err.status === 404)) {
-    return Response.json({ error: "Your finance sheet can't be found. Close and reopen the app.", missing: true }, { status: 409 });
+  if (
+    err instanceof SheetMissingError ||
+    (err instanceof GoogleApiError && err.status === 404)
+  ) {
+    return Response.json(
+      {
+        error: "Your finance sheet can't be found. Close and reopen the app.",
+        missing: true,
+      },
+      { status: 409 },
+    );
   }
   if (err instanceof GoogleApiError) {
     console.error(err.message);
     return Response.json(
-      { error: "Couldn't read your Google Sheet. Try again.", signIn: err.status === 401 },
+      {
+        error: "Couldn't read your Google Sheet. Try again.",
+        signIn: err.status === 401,
+      },
       { status: err.status === 401 ? 401 : 502 },
     );
   }

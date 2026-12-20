@@ -27,7 +27,11 @@ export function parseQuickNote(text: string, today: string): QuickNote | null {
   const m = amounts[0];
   const amount = Number(m[1].replace(/,/g, "") + (m[2] ? `.${m[2]}` : ""));
   if (!(amount > 0) || amount >= 10_000_000) return null;
-  rest = (rest.slice(0, m.index) + " " + rest.slice(m.index! + m[0].length)).trim();
+  rest = (
+    rest.slice(0, m.index) +
+    " " +
+    rest.slice(m.index! + m[0].length)
+  ).trim();
 
   let offset = 0;
   for (const [re, days] of DATE_WORDS) {
@@ -53,12 +57,21 @@ export function findExactRule(label: string, rules: Rule[]): Rule | undefined {
 }
 
 /** The rule that matches a description: exact rules first, then the longest "contains" pattern. */
-export function findMatchingRule(text: string, rules: Rule[]): Rule | undefined {
+export function findMatchingRule(
+  text: string,
+  rules: Rule[],
+): Rule | undefined {
   const exact = findExactRule(text, rules);
   if (exact) return exact;
   const t = normalizeLabel(text);
   return rules
-    .filter((r) => !r.off && r.match === "contains" && normalizeLabel(r.pattern) && t.includes(normalizeLabel(r.pattern)))
+    .filter(
+      (r) =>
+        !r.off &&
+        r.match === "contains" &&
+        normalizeLabel(r.pattern) &&
+        t.includes(normalizeLabel(r.pattern)),
+    )
     .sort((a, b) => b.pattern.length - a.pattern.length)[0];
 }
 
@@ -84,6 +97,7 @@ export function routeMessage(text: string, previousAssistant?: string): Route {
   const t = text.trim();
   if (QUESTION.test(t)) return "sonnet";
   if (HAS_AMOUNT.test(t) && t.length <= 80) return "haiku";
-  if (previousAssistant && asksSomething(previousAssistant) && t.length <= 60) return "haiku";
+  if (previousAssistant && asksSomething(previousAssistant) && t.length <= 60)
+    return "haiku";
   return "sonnet";
 }

@@ -19,7 +19,7 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 - Web search tool only for unknown merchants. Notes matching a saved rule are logged without an AI call.
 - Tools: add_transaction, update_transaction, read_month_totals, search_transactions, save_rule, save_memory.
 - Context per message: fixed instructions + Memory tab (payday, goals, debts) + this month's budget/totals
-  + last ~10 messages. Search the sheet only for older questions.
+  + last ~30 messages. Search the sheet only for older questions.
 - Cache profile and totals when the app opens; write to the sheet in the background after replying.
 
 ## Rules
@@ -155,6 +155,13 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] AI checks (tests-ai/shops.ai.ts, 2 checks) pass
 - [x] One-time sheet repairs removed (users start a new sheet instead). A new sheet is right from the start: column A
       never hidden, header styled only by a row-1 rule, 1 frozen row; checked on a real sheet, every tab, two saves each
+
+## Extra — going through things one by one
+- [x] A list the user goes through one by one is kept in the Memory tab (work_list: title, ids, done) and shown
+      with every message, so it isn't lost when the chat gets long; it ends when finished, stopped, replaced by
+      a new list (the AI says which was dropped) or after 7 days unused. A "Going through · 7/23 ✕" bar on the phone
+- [x] 30 messages of history instead of 10; search shows up to 300, oldest first if asked, with the total
+- [x] AI checks (tests-ai/worklist.ai.ts, 4 checks) pass
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)

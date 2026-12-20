@@ -25,7 +25,9 @@ export function monthTotals(
   kindOf: (category: string) => string | undefined = () => undefined,
 ): MonthTotals {
   const { from, to } = periodOf(month, startDay);
-  const rows = transactions.filter((t) => t.status !== "void" && t.date >= from && t.date <= to);
+  const rows = transactions.filter(
+    (t) => t.status !== "void" && t.date >= from && t.date <= to,
+  );
   const cats = new Map<string, { amount: number; count: number }>();
   let spent = 0;
   let income = 0;
@@ -61,7 +63,11 @@ export function monthTotals(
     paybacks: round(paybacks),
     count: rows.length,
     byCategory: [...cats]
-      .map(([category, c]) => ({ category, amount: round(c.amount), count: c.count }))
+      .map(([category, c]) => ({
+        category,
+        amount: round(c.amount),
+        count: c.count,
+      }))
       .sort((a, b) => b.amount - a.amount),
   };
 }
@@ -75,25 +81,48 @@ export type SearchQuery = {
   maxAmount?: number | null;
   includeVoid?: boolean | null;
   limit?: number | null;
+  oldestFirst?: boolean | null;
 };
 
-/** Newest first. Text matches merchant, note, category, account or the statement/slip text. */
-export function searchTransactions(transactions: Transaction[], q: SearchQuery): Transaction[] {
+export const MAX_SEARCH = 300;
+
+/** Every match, newest first (oldest first if asked). Text matches merchant, note, category, account or the statement/slip text. */
+export function matchTransactions(
+  transactions: Transaction[],
+  q: SearchQuery,
+): Transaction[] {
   const text = q.text ? normalizeLabel(q.text) : "";
   const matches = transactions.filter((t) => {
     if (!q.includeVoid && t.status === "void") return false;
     if (q.from && t.date < q.from) return false;
     if (q.to && t.date > q.to) return false;
-    if (q.category && t.category.toLowerCase() !== q.category.toLowerCase()) return false;
+    if (q.category && t.category.toLowerCase() !== q.category.toLowerCase())
+      return false;
     if (q.minAmount != null && t.amount < q.minAmount) return false;
     if (q.maxAmount != null && t.amount > q.maxAmount) return false;
     if (text) {
-      const hay = normalizeLabel(`${t.merchant} ${t.note} ${t.category} ${t.account} ${t.description}`);
+      const hay = normalizeLabel(
+        `${t.merchant} ${t.note} ${t.category} ${t.account} ${t.description}`,
+      );
       if (!hay.includes(text)) return false;
     }
     return true;
   });
-  return matches
-    .sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)))
-    .slice(0, Math.min(Math.max(q.limit ?? 20, 1), 50));
+  const newest = matches.sort((a, b) =>
+    a.date === b.date
+      ? b.createdAt.localeCompare(a.createdAt)
+      : b.date.localeCompare(a.date),
+  );
+  return q.oldestFirst ? newest.reverse() : newest;
+}
+
+/** The first `limit` matches (default 20, at most MAX_SEARCH). */
+export function searchTransactions(
+  transactions: Transaction[],
+  q: SearchQuery,
+): Transaction[] {
+  return matchTransactions(transactions, q).slice(
+    0,
+    Math.min(Math.max(q.limit ?? 20, 1), MAX_SEARCH),
+  );
 }

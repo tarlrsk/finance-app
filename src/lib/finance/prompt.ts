@@ -33,6 +33,7 @@ import {
   startDayOf,
 } from "@/lib/finance/periods";
 import { monthTotals } from "@/lib/finance/queries";
+import { WORK_LIST_KEY, describeWorkList } from "@/lib/finance/worklist";
 
 export const SYSTEM_PROMPT = `You are the assistant inside a personal finance chat app used by a small group of friends in Thailand.
 Each user's money data lives in their own Google Sheet, which you read and change only through the tools.
@@ -92,6 +93,11 @@ To review
 - One shop, several categories: the category belongs to what was bought, not the shop. For a shop listed under "Shops the user buys different things at", don't save a rule (save_rule refuses unless the user said to always use one category: even_if_mixed). A shop the user has used before goes under its usual category on statements by itself; don't ask about it. When update_transaction returns rule_conflict, ask once (unless the user already said): a one-off, keep the rule; or the shop varies now, switch_rule off. "Shopee ไม่ต้องจำหมวดแล้ว" = switch_rule off; "Shopee always Shopping" = save_rule with even_if_mixed true.
 - If the user asks what is left to check, list them briefly.
 
+Going through things one by one
+- When the user wants to go through a set one by one ("ไล่ทีละรายการ", "คุยทีละอัน", "review X's transfers"): find them (search_transactions oldest_first with a limit high enough for all of them; or the To review ids), call work_list "start" with them in that order, say how many there are, then show only the first. After each one is settled (the user answers, you change it, or they say it's fine), call work_list "done" with its id and go on with the next from the result. Several at once only when they ask.
+- A side question in the middle: answer it, then offer to go on ("ต่อรายการที่ 8 ไหม?"). The list stays until it is finished, the user says stop ("พอแล้ว", "ไว้ก่อน": work_list "stop"), or they start another list (the result says which one was dropped: tell them).
+- When they ask to see all of them, list every one (date, amount, name, category), not only the first few; if total is more than you got, search again with a higher limit. Long lists: one short line each.
+
 Questions and advice
 - For totals use read_month_totals; for specific or older spending use search_transactions. Never invent numbers.
 - Advice: practical and brief, based on their actual data and memory (payday, goals). No lectures.
@@ -147,6 +153,7 @@ export function buildContext(data: Snapshot, today: string): string {
     AUTO_RULES_KEY,
     INSTRUCTIONS_KEY,
     PROFILE_KEY,
+    WORK_LIST_KEY, // shown on its own (below), not as memory
   ];
   const others = memory.filter(
     (m) => !settingKeys.includes(m.key.toLowerCase()),
@@ -255,6 +262,9 @@ export function buildContext(data: Snapshot, today: string): string {
       ? `Accounts (use these exact names):\n${accounts.describe(data.imports)}`
       : "Accounts: none yet.",
   );
+
+  const working = describeWorkList(data, today);
+  if (working) lines.push(working);
 
   const open = data.reviews.filter((r) => r.status === "open");
   if (open.length) {

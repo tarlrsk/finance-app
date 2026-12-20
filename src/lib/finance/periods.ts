@@ -50,9 +50,18 @@ const startsMonthBefore = (day: StartDay) => day === "last" || day > 15;
 
 /** The period named `month` (YYYY-MM) for this start day. */
 export function periodOf(month: string, day: StartDay): Period {
-  if (day === 1) return { month, from: `${month}-01`, to: `${month}-${String(daysIn(month)).padStart(2, "0")}` };
+  if (day === 1)
+    return {
+      month,
+      from: `${month}-01`,
+      to: `${month}-${String(daysIn(month)).padStart(2, "0")}`,
+    };
   const first = startsMonthBefore(day) ? addMonths(month, -1) : month;
-  return { month, from: startIn(first, day), to: addDays(startIn(addMonths(first, 1), day), -1) };
+  return {
+    month,
+    from: startIn(first, day),
+    to: addDays(startIn(addMonths(first, 1), day), -1),
+  };
 }
 
 /** The period a date falls in. */
