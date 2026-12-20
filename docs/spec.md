@@ -168,6 +168,15 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] An answer right after the AI asked about an item is about that item (food or a place = what it was for;
       "อาหารมั้ง" is enough); AI checks (tests-ai/answers.ai.ts, 3 checks) pass on Haiku
 
+## Extra — dashboard
+- [x] "Chat | Overview" switch in the header; the chat stays mounted (a reply keeps streaming, typed text stays)
+- [x] Overview of one month, from the sheet by code (no AI, free): spent with last month at the same point, income
+      and what's left, days left, what's waiting (review items, money owed each way, the list in progress),
+      budgets, where it went, the last 6 months (tap a month), regular payments due
+- [x] Shows the last numbers at once (kept on the phone), refreshes when opened and after the chat saved
+      something; pull down to refresh. Light and dark checked in a phone-sized screenshot
+- [ ] Tried on the phone by the user
+
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)
 - [x] Anthropic workspace spend cap documented (docs/setup.md)

@@ -46,7 +46,7 @@ each user's money data in their own Google Sheet, Claude API for replies.
 ## Layout
 ```
 src/auth.ts                 Auth.js (Google, JWT cookie, token refresh, allow list)
-src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON)
+src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), dashboard (no AI)
 src/lib/sheet-schema.ts     tab names + headers (single source for the sheet layout)
 src/lib/finance/            pure logic, no Google: model, categories, accounts, settings (Memory keys),
                             periods (month start day), notes (parse/route/rules), people (People tab), habits (habits + clues), names (typos), queries (totals/search),
@@ -56,7 +56,7 @@ src/lib/client/             browser-only: chat history (localStorage), photo shr
                             the statement password stays on the phone)
 src/lib/server/             server-only: user/session helper, Google Sheets/Drive REST, SheetStore
 src/lib/chat-protocol.ts    request schema + stream events shared by browser and server
-src/components/             App (sign-in, boot), Chat (messages, composer, attachments)
+src/components/             App (sign-in, boot), Chat (messages, composer, attachments), Dashboard, Cards
 tests/                      vitest unit tests (pure logic, no network)
 tests-ai/                   `npm run ai-check`: real Claude calls on an in-memory sheet (costs cents; ask first)
 ```

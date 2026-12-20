@@ -1,0 +1,640 @@
+"use client";
+
+// The dashboard: one month at a glance, read from the sheet and added up by code (no AI, free to open).
+// Shows the last numbers at once (kept on the phone), then refreshes; pull down to refresh again.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BudgetRow, Bar, rangeLabel, shortMonth } from "@/components/Cards";
+import { baht } from "@/lib/finance/cards";
+import type { Dashboard as Data } from "@/lib/finance/dashboard";
+
+const cacheKey = (email: string) =>
+  `finance-chat:v1:dashboard:${email.toLowerCase()}`;
+const PULL_TO_REFRESH = 64; // px
+
+function loadCached(email: string): Data | null {
+  try {
+    const raw = localStorage.getItem(cacheKey(email));
+    return raw ? (JSON.parse(raw) as Data) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function Dashboard({
+  email,
+  active,
+  version,
+  onAuthLost,
+  onAsk,
+  onOpenChat,
+}: {
+  email: string;
+  active: boolean; // the dashboard is on screen
+  version: number; // goes up when the chat saved something: numbers may have changed
+  onAuthLost: () => void;
+  onAsk: (text: string) => void; // switch to the chat and send this
+  onOpenChat: () => void;
+}) {
+  const [month, setMonth] = useState<string | null>(null); // null: the month today is in
+  const [data, setData] = useState<Data | null>(() => loadCached(email));
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const loadedFor = useRef<string>(""); // month + version last loaded
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(
+    async (m: string | null) => {
+      setLoading(true);
+      setError("");
+      try {
+        const res = await fetch(`/api/dashboard${m ? `?month=${m}` : ""}`);
+        if (res.status === 401) return onAuthLost();
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok)
+          throw new Error(body.error ?? `Couldn't load (${res.status})`);
+        setData(body as Data);
+        setUpdatedAt(Date.now());
+        if (!m) {
+          try {
+            localStorage.setItem(cacheKey(email), JSON.stringify(body));
+          } catch {
+            // storage full or blocked: it just loads each time
+          }
+        }
+      } catch (err) {
+        setError(
+          navigator.onLine
+            ? (err as Error).message
+            : "No connection. Showing the last numbers.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [email, onAuthLost],
+  );
+
+  // Load when shown, when the month changes, and after the chat saved something.
+  useEffect(() => {
+    if (!active) return;
+    const want = `${month ?? "now"}:${version}`;
+    if (loadedFor.current === want) return;
+    loadedFor.current = want;
+    void load(month);
+  }, [active, month, version, load]);
+
+  const pick = (m: string) => {
+    const next = data && m === data.months.at(-1)?.month ? null : m;
+    setMonth(next);
+    scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Pull down at the top to refresh, like a native app.
+  const [pull, setPull] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startY = useRef<number | null>(null);
+  const refresh = () => {
+    loadedFor.current = "";
+    void load(month);
+  };
+
+  // While another month loads, the last one stays on screen (dimmed) instead of a blank page.
+  const shown = data;
+
+  return (
+    <div
+      ref={scrollRef}
+      className="flex-1 overflow-y-auto overscroll-y-none"
+      onTouchStart={(e) => {
+        startY.current =
+          (scrollRef.current?.scrollTop ?? 0) <= 0
+            ? e.touches[0].clientY
+            : null;
+        setDragging(startY.current !== null);
+      }}
+      onTouchMove={(e) => {
+        if (startY.current === null) return;
+        const dy = e.touches[0].clientY - startY.current;
+        setPull(dy > 0 ? Math.min(dy * 0.45, PULL_TO_REFRESH * 1.4) : 0);
+      }}
+      onTouchEnd={() => {
+        if (pull >= PULL_TO_REFRESH && !loading) refresh();
+        startY.current = null;
+        setDragging(false);
+        setPull(0);
+      }}
+    >
+      <div
+        className="flex items-end justify-center overflow-hidden text-subtle"
+        style={{
+          height: loading && shown ? 36 : pull,
+          transition: dragging ? "none" : "height 0.25s ease",
+        }}
+        aria-hidden
+      >
+        <Spinner
+          turning={loading}
+          progress={Math.min(pull / PULL_TO_REFRESH, 1)}
+        />
+      </div>
+
+      <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        {data && (
+          <Months
+            data={data}
+            selected={month ?? data.months.at(-1)!.month}
+            onPick={pick}
+          />
+        )}
+
+        {error && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
+            <span className="text-subtle">{error}</span>
+            <button
+              className="shrink-0 font-medium text-accent"
+              onClick={refresh}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {!shown ? (
+          <Skeleton />
+        ) : (
+          <div
+            className={`flex flex-col gap-4 transition-opacity duration-200 ${loading ? "opacity-70" : ""}`}
+          >
+            <Hero d={shown} />
+            <Waiting d={shown} onAsk={onAsk} onOpenChat={onOpenChat} />
+            {shown.budget && (
+              <Section title="Budgets">
+                <div className="flex flex-col gap-4">
+                  {shown.budget.total && (
+                    <BudgetRow
+                      line={shown.budget.total}
+                      daysLeft={shown.budget.daysLeft}
+                      bold
+                    />
+                  )}
+                  {shown.budget.lines.map((l) => (
+                    <BudgetRow
+                      key={l.category}
+                      line={l}
+                      daysLeft={shown.budget!.daysLeft}
+                    />
+                  ))}
+                </div>
+              </Section>
+            )}
+            <WhereItWent d={shown} />
+            <Trend d={shown} selected={shown.month} onPick={pick} />
+            {shown.commitments && (
+              <Commitments c={shown.commitments} today={shown.today} />
+            )}
+            <p className="pt-1 text-center text-xs text-subtle">
+              From your Google Sheet
+              {updatedAt
+                ? ` · updated ${new Date(updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+                : ""}
+              {" · "}
+              <button
+                className="underline"
+                onClick={refresh}
+                disabled={loading}
+              >
+                {loading ? "Updating…" : "Refresh"}
+              </button>
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Spinner({
+  turning,
+  progress,
+}: {
+  turning: boolean;
+  progress: number;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={`mb-2 size-5 ${turning ? "animate-spin" : ""}`}
+      style={
+        turning
+          ? undefined
+          : { transform: `rotate(${progress * 270}deg)`, opacity: progress }
+      }
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray="42 100"
+      />
+    </svg>
+  );
+}
+
+function Section({
+  title,
+  aside,
+  children,
+}: {
+  title: string;
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between px-1">
+        <h2 className="text-[13px] font-medium tracking-wide text-subtle uppercase">
+          {title}
+        </h2>
+        {aside && (
+          <span className="text-xs text-subtle tabular-nums">{aside}</span>
+        )}
+      </div>
+      <div className="rounded-2xl border border-border bg-surface px-4 py-3.5 text-sm">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function Months({
+  data,
+  selected,
+  onPick,
+}: {
+  data: Data;
+  selected: string;
+  onPick: (m: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollTo({ left: ref.current.scrollWidth });
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]"
+      role="tablist"
+      aria-label="Month"
+    >
+      {data.months.map((m, i) => {
+        const on = m.month === selected;
+        const current = i === data.months.length - 1;
+        return (
+          <button
+            key={m.month}
+            role="tab"
+            aria-selected={on}
+            onClick={() => onPick(m.month)}
+            className={`shrink-0 snap-end rounded-full px-4 py-1.5 text-sm transition-colors active:scale-[0.97] ${
+              on
+                ? "bg-foreground text-background font-medium"
+                : "bg-surface border border-border text-subtle"
+            }`}
+          >
+            {current ? "This month" : shortMonth(m.month)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Hero({ d }: { d: Data }) {
+  const left = d.income - d.spent;
+  const diff =
+    d.sameTimeLastMonth === null ? null : d.spent - d.sameTimeLastMonth;
+  const day = d.days - d.daysLeft + 1; // days left counts today
+  return (
+    <section className="rounded-2xl border border-border bg-surface px-5 pt-4 pb-5">
+      <div className="text-sm text-subtle">Spent · {rangeLabel(d)}</div>
+      <div className="mt-1 text-[40px] leading-tight font-semibold tracking-tight tabular-nums">
+        ฿{baht(Math.round(d.spent))}
+      </div>
+      {diff !== null && (
+        <div className="mt-1 text-sm text-subtle tabular-nums">
+          {Math.abs(diff) < 1 ? (
+            "About the same as this time last month"
+          ) : (
+            <>
+              <span aria-hidden>{diff > 0 ? "▲" : "▼"} </span>฿
+              {baht(Math.round(Math.abs(diff)))} {diff > 0 ? "more" : "less"}{" "}
+              than this time last month
+            </>
+          )}
+        </div>
+      )}
+      {d.current && (
+        <div className="mt-4">
+          <div
+            className="h-1 overflow-hidden rounded-full bg-muted"
+            aria-hidden
+          >
+            <div
+              className="h-full rounded-full bg-subtle/50"
+              style={{ width: `${(day / d.days) * 100}%` }}
+            />
+          </div>
+          <div className="mt-1.5 text-xs text-subtle">
+            Day {day} of {d.days} · {d.daysLeft}{" "}
+            {d.daysLeft === 1 ? "day" : "days"} left
+          </div>
+        </div>
+      )}
+      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-3.5 text-sm">
+        <Stat
+          label="Income"
+          value={d.income > 0 ? `฿${baht(Math.round(d.income))}` : "—"}
+        />
+        <Stat
+          label={left >= 0 ? "Left" : "Over income"}
+          value={d.income > 0 ? `฿${baht(Math.round(Math.abs(left)))}` : "—"}
+          warn={d.income > 0 && left < 0}
+        />
+      </div>
+    </section>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  warn,
+}: {
+  label: string;
+  value: string;
+  warn?: boolean;
+}) {
+  return (
+    <div>
+      <div className="text-xs text-subtle">
+        {warn && <span aria-hidden>⚠️ </span>}
+        {label}
+      </div>
+      <div className="mt-0.5 text-lg font-medium tabular-nums">{value}</div>
+    </div>
+  );
+}
+
+function Waiting({
+  d,
+  onAsk,
+  onOpenChat,
+}: {
+  d: Data;
+  onAsk: (t: string) => void;
+  onOpenChat: () => void;
+}) {
+  const w = d.waiting;
+  const rows: React.ReactNode[] = [];
+  if (w.list?.title)
+    rows.push(
+      <Row key="list" onClick={onOpenChat} action="Continue">
+        Going through {w.list.title} · {w.list.done}/{w.list.total}
+      </Row>,
+    );
+  if (w.reviews > 0 && !w.list?.title)
+    rows.push(
+      <Row
+        key="reviews"
+        onClick={() => onAsk("ไล่รายการที่ต้องตรวจทีละอัน")}
+        action="Go through"
+      >
+        {w.reviews} {w.reviews === 1 ? "item" : "items"} to review
+      </Row>,
+    );
+  for (const o of w.theyOwe)
+    rows.push(
+      <Row key={`in-${o.person}`}>
+        {o.person} owes you{" "}
+        <span className="tabular-nums">฿{baht(o.amount)}</span>
+      </Row>,
+    );
+  for (const o of w.iOwe)
+    rows.push(
+      <Row key={`out-${o.person}`}>
+        You owe {o.person}{" "}
+        <span className="tabular-nums">฿{baht(o.amount)}</span>
+      </Row>,
+    );
+  if (!rows.length) return null;
+  return (
+    <Section title="Waiting for you">
+      <div className="-my-1 flex flex-col divide-y divide-border">{rows}</div>
+    </Section>
+  );
+}
+
+function Row({
+  children,
+  onClick,
+  action,
+}: {
+  children: React.ReactNode;
+  onClick?: () => void;
+  action?: string;
+}) {
+  const body = (
+    <>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {action && (
+        <span className="flex shrink-0 items-center gap-1 text-accent">
+          {action}
+          <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
+            <path
+              d="m9 6 6 6-6 6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      )}
+    </>
+  );
+  return onClick ? (
+    <button
+      onClick={onClick}
+      className="flex items-center gap-3 py-2.5 text-left active:opacity-60"
+    >
+      {body}
+    </button>
+  ) : (
+    <div className="flex items-center gap-3 py-2.5">{body}</div>
+  );
+}
+
+function WhereItWent({ d }: { d: Data }) {
+  const lines = d.categories.lines;
+  const max = Math.max(...lines.map((l) => l.amount), 1);
+  return (
+    <Section
+      title="Where it went"
+      aside={
+        lines.length ? `฿${baht(Math.round(d.categories.spent))}` : undefined
+      }
+    >
+      {lines.length === 0 ? (
+        <div className="py-1 text-subtle">
+          No spending recorded{d.current ? " yet this month" : ""}.
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {lines.map((l) => (
+            <div key={l.category} className="flex flex-col gap-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate">{l.category}</span>
+                <span className="shrink-0 tabular-nums">
+                  ฿{baht(Math.round(l.amount))}
+                  <span className="ml-1.5 inline-block w-9 text-right text-xs text-subtle">
+                    {d.categories.spent > 0
+                      ? Math.round((l.amount / d.categories.spent) * 100)
+                      : 0}
+                    %
+                  </span>
+                </span>
+              </div>
+              <Bar share={l.amount / max} color="bg-series-1" />
+            </div>
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function Trend({
+  d,
+  selected,
+  onPick,
+}: {
+  d: Data;
+  selected: string;
+  onPick: (m: string) => void;
+}) {
+  const [table, setTable] = useState(false);
+  const max = Math.max(...d.months.map((m) => m.spent), 1);
+  return (
+    <Section title="Last 6 months" aside="tap a month">
+      <div className="flex h-36 items-end gap-2" role="list">
+        {d.months.map((m) => {
+          const on = m.month === selected;
+          return (
+            <button
+              key={m.month}
+              role="listitem"
+              onClick={() => onPick(m.month)}
+              aria-label={`${rangeLabel(m)}: ฿${baht(Math.round(m.spent))}`}
+              aria-current={on}
+              className="group flex h-full flex-1 flex-col items-center justify-end gap-1 active:opacity-70"
+            >
+              <span
+                className={`text-[11px] tabular-nums ${on ? "font-medium text-foreground" : "invisible"}`}
+              >
+                ฿{baht(Math.round(m.spent))}
+              </span>
+              <div
+                className={`w-full max-w-9 rounded-t-[4px] bg-series-1 transition-opacity ${on ? "" : "opacity-35 group-hover:opacity-60"}`}
+                style={{
+                  height:
+                    m.spent > 0 ? `max(${(m.spent / max) * 80}%, 4px)` : "2px",
+                }}
+              />
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-1 flex gap-2 border-t border-border pt-1.5 text-xs text-subtle">
+        {d.months.map((m) => (
+          <span
+            key={m.month}
+            className={`flex-1 text-center ${m.month === selected ? "font-medium text-foreground" : ""}`}
+          >
+            {shortMonth(m.month)}
+          </span>
+        ))}
+      </div>
+      <button
+        className="mt-2 text-xs text-subtle underline"
+        onClick={() => setTable((t) => !t)}
+      >
+        {table ? "Hide numbers" : "Show numbers"}
+      </button>
+      {table && (
+        <table className="mt-1 w-full text-xs tabular-nums">
+          <tbody>
+            {d.months.map((m) => (
+              <tr key={m.month} className="border-t border-border">
+                <td className="py-1.5">{rangeLabel(m)}</td>
+                <td className="py-1.5 text-right">
+                  ฿{baht(Math.round(m.spent))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Section>
+  );
+}
+
+function Commitments({
+  c,
+  today,
+}: {
+  c: NonNullable<Data["commitments"]>;
+  today: string;
+}) {
+  const day = Number(today.slice(8));
+  return (
+    <Section title="Regular payments" aside={`฿${baht(c.monthly)} / month`}>
+      {c.due.length === 0 ? (
+        <div className="py-1 text-subtle">Nothing due this month.</div>
+      ) : (
+        <div className="-my-1 flex flex-col divide-y divide-border">
+          {c.due.map((x) => {
+            const past = x.day > 0 && x.day < day;
+            return (
+              <div
+                key={x.name}
+                className={`flex items-center gap-3 py-2.5 ${past ? "text-subtle" : ""}`}
+              >
+                <span className="w-14 shrink-0 text-xs text-subtle">
+                  {x.day > 0 ? `Day ${x.day}` : "—"}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{x.name}</span>
+                <span className="shrink-0 tabular-nums">฿{baht(x.amount)}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="flex animate-pulse flex-col gap-4" aria-label="Loading">
+      <div className="h-44 rounded-2xl bg-muted" />
+      <div className="h-28 rounded-2xl bg-muted" />
+      <div className="h-56 rounded-2xl bg-muted" />
+    </div>
+  );
+}

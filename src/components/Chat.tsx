@@ -37,6 +37,7 @@ import {
 import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
 import { formatUsd } from "@/lib/finance/usage";
+import { Dashboard } from "@/components/Dashboard";
 
 const SUGGESTIONS = [
   "ข้าวมันไก่ 60",
@@ -61,6 +62,22 @@ export function Chat({
   const [menuOpen, setMenuOpen] = useState(false);
   // The list being gone through one by one (kept in the sheet; this is what the last reply said about it).
   const [workList, setWorkList] = useState(() => loadWorkList(email));
+  // Chat or the dashboard ("Overview"); the dashboard is mounted the first time it is opened.
+  const [view, setView] = useState<"chat" | "dashboard">("chat");
+  const [dashboardOpened, setDashboardOpened] = useState(false);
+  const show = (v: "chat" | "dashboard") => {
+    setView(v);
+    if (v === "dashboard") setDashboardOpened(true);
+  };
+  useEffect(() => {
+    // Back in the chat: show the newest message again (the list was hidden, its scroll may be lost).
+    if (view === "chat" && stickToBottom.current) {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    }
+  }, [view]);
+  // Goes up each time a reply saves something, so the dashboard knows to load again.
+  const [dataVersion, setDataVersion] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   // The chat as it is now (a statement's parts are sent one after another, each needing the one before).
   const messagesRef = useRef<ChatMessage[]>([]);
@@ -315,7 +332,9 @@ export function Chat({
             saveWorkList(email, event.list);
           } else if (event.type === "usage")
             setReply((r) => ({ ...r, cost: (r.cost ?? 0) + event.usd }));
-          else if (event.type === "saved")
+          else if (event.type === "saved") {
+            if (event.receipts.length || event.notes.length)
+              setDataVersion((v) => v + 1);
             setReply(
               (r) => ({
                 ...r,
@@ -325,7 +344,7 @@ export function Chat({
               }),
               true,
             );
-          else if (event.type === "save_failed") {
+          } else if (event.type === "save_failed") {
             failed = true;
             setReply((r) => ({
               ...r,
@@ -386,7 +405,28 @@ export function Chat({
           <span className="flex size-8 items-center justify-center rounded-lg bg-accent font-semibold text-accent-foreground">
             ฿
           </span>
-          <span className="font-semibold">{APP_NAME}</span>
+          <span className="hidden font-semibold sm:inline">{APP_NAME}</span>
+          <div
+            role="tablist"
+            aria-label="View"
+            className="ml-1 flex rounded-[10px] bg-muted p-0.5 text-sm"
+          >
+            {(["chat", "dashboard"] as const).map((v) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => show(v)}
+                className={`rounded-lg px-3.5 py-1 transition-all duration-200 ${
+                  view === v
+                    ? "bg-surface font-medium text-foreground shadow-sm"
+                    : "text-subtle"
+                }`}
+              >
+                {v === "chat" ? "Chat" : "Overview"}
+              </button>
+            ))}
+          </div>
           {offline && <span className="text-xs text-subtle">· offline</span>}
         </div>
         <a
@@ -446,99 +486,123 @@ export function Chat({
         </div>
       </header>
 
-      <div
-        ref={scrollRef}
-        className="flex-1 overflow-y-auto overscroll-contain"
-        // Like a native chat: dragging the messages puts the keyboard away.
-        onTouchMove={() => {
-          const active = document.activeElement;
-          if (active instanceof HTMLTextAreaElement) {
-            closedByDrag.current = true;
-            active.blur();
+      {dashboardOpened && (
+        <div
+          className={
+            view === "dashboard" ? "flex min-h-0 flex-1 flex-col" : "hidden"
           }
-        }}
-        onScroll={(e) => {
-          if (Date.now() < resizingUntil.current) return; // the keyboard moved, not the user
-          const el = e.currentTarget;
-          stickToBottom.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
-      >
-        <div className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-6">
-          {boot.sheet.created && (
-            <Notice>
-              Created your sheet <b>{APP_NAME}</b> in Google Drive. All money
-              data lives there.
-            </Notice>
-          )}
-          {sheetProblems.length > 0 && (
-            <Notice tone="warn">
-              Sheet check:{" "}
-              {sheetProblems.map((p) => `${p.tab} (${p.state})`).join(", ")}.
-              Nothing was changed; fix the header row in the sheet to match.
-            </Notice>
-          )}
-          {messages.length === 0 ? (
-            <EmptyState name={boot.user.name} onPick={send} />
-          ) : (
-            messages.map((m, i) => (
-              <Fragment key={m.id}>
-                {dayOf(m.createdAt) !== dayOf(messages[i - 1]?.createdAt) && (
-                  <DayDivider at={m.createdAt} />
-                )}
-                {i === contextFrom && <ContextDivider />}
-                <Message
-                  message={m}
-                  live={streaming && i === messages.length - 1}
-                  streaming={streaming}
-                  onRetry={() => retry(m.id)}
-                  canRetry={(() => {
-                    const lastUser = messages
-                      .slice(0, i)
-                      .findLast((x) => x.role === "user");
-                    return (
-                      !lastUser?.files?.length || partJobs.has(lastUser.id)
-                    );
-                  })()}
-                />
-                {!(streaming && i === messages.length - 1) && (
-                  <MessageTime at={m.createdAt} mine={m.role === "user"} />
-                )}
-              </Fragment>
-            ))
-          )}
-        </div>
-      </div>
-
-      {workList && (
-        <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-6 pt-2 text-xs text-subtle">
-          <span className="truncate">
-            {[
-              workList.title
-                ? `Going through: ${workList.title} · ${workList.done}/${workList.total}`
-                : "For now",
-              ...(workList.notes ?? []),
-            ].join(" · ")}
-          </span>
-          <button
-            type="button"
-            aria-label="Stop this list and the for-now notes"
-            disabled={streaming}
-            onClick={() =>
-              void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
-            }
-            className="ml-auto shrink-0 rounded-full px-2 py-1 text-sm active:scale-95 disabled:opacity-40"
-          >
-            ✕
-          </button>
+        >
+          <Dashboard
+            email={email}
+            active={view === "dashboard"}
+            version={dataVersion}
+            onAuthLost={onAuthLost}
+            onOpenChat={() => show("chat")}
+            onAsk={(text) => {
+              show("chat");
+              void sendMessage(text);
+            }}
+          />
         </div>
       )}
-      <Composer
-        disabled={false}
-        streaming={streaming}
-        onSend={sendMessage}
-        onStop={() => abortRef.current?.abort()}
-      />
+      {/* The chat stays mounted on the dashboard: a reply keeps streaming, typed text and photos stay. */}
+      <div
+        className={view === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}
+      >
+        <div
+          ref={scrollRef}
+          className="flex-1 overflow-y-auto overscroll-contain"
+          // Like a native chat: dragging the messages puts the keyboard away.
+          onTouchMove={() => {
+            const active = document.activeElement;
+            if (active instanceof HTMLTextAreaElement) {
+              closedByDrag.current = true;
+              active.blur();
+            }
+          }}
+          onScroll={(e) => {
+            if (Date.now() < resizingUntil.current) return; // the keyboard moved, not the user
+            const el = e.currentTarget;
+            stickToBottom.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          }}
+        >
+          <div className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-6">
+            {boot.sheet.created && (
+              <Notice>
+                Created your sheet <b>{APP_NAME}</b> in Google Drive. All money
+                data lives there.
+              </Notice>
+            )}
+            {sheetProblems.length > 0 && (
+              <Notice tone="warn">
+                Sheet check:{" "}
+                {sheetProblems.map((p) => `${p.tab} (${p.state})`).join(", ")}.
+                Nothing was changed; fix the header row in the sheet to match.
+              </Notice>
+            )}
+            {messages.length === 0 ? (
+              <EmptyState name={boot.user.name} onPick={send} />
+            ) : (
+              messages.map((m, i) => (
+                <Fragment key={m.id}>
+                  {dayOf(m.createdAt) !== dayOf(messages[i - 1]?.createdAt) && (
+                    <DayDivider at={m.createdAt} />
+                  )}
+                  {i === contextFrom && <ContextDivider />}
+                  <Message
+                    message={m}
+                    live={streaming && i === messages.length - 1}
+                    streaming={streaming}
+                    onRetry={() => retry(m.id)}
+                    canRetry={(() => {
+                      const lastUser = messages
+                        .slice(0, i)
+                        .findLast((x) => x.role === "user");
+                      return (
+                        !lastUser?.files?.length || partJobs.has(lastUser.id)
+                      );
+                    })()}
+                  />
+                  {!(streaming && i === messages.length - 1) && (
+                    <MessageTime at={m.createdAt} mine={m.role === "user"} />
+                  )}
+                </Fragment>
+              ))
+            )}
+          </div>
+        </div>
+
+        {workList && (
+          <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-6 pt-2 text-xs text-subtle">
+            <span className="truncate">
+              {[
+                workList.title
+                  ? `Going through: ${workList.title} · ${workList.done}/${workList.total}`
+                  : "For now",
+                ...(workList.notes ?? []),
+              ].join(" · ")}
+            </span>
+            <button
+              type="button"
+              aria-label="Stop this list and the for-now notes"
+              disabled={streaming}
+              onClick={() =>
+                void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
+              }
+              className="ml-auto shrink-0 rounded-full px-2 py-1 text-sm active:scale-95 disabled:opacity-40"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+        <Composer
+          disabled={false}
+          streaming={streaming}
+          onSend={sendMessage}
+          onStop={() => abortRef.current?.abort()}
+        />
+      </div>
     </div>
   );
 }
