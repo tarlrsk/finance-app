@@ -173,6 +173,8 @@ export function Chat({
   return (
     <div
       className="flex h-dvh flex-col"
+      // With the keyboard up, the home-bar space under the text box is covered anyway: drop it (see .composer).
+      data-keyboard={visible && window.innerHeight - visible.height > 120 ? "" : undefined}
       style={visible ? { position: "fixed", insetInline: 0, top: visible.top, height: visible.height } : undefined}
     >
       <header className="flex items-center gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
@@ -598,7 +600,7 @@ function Composer({
   }
 
   return (
-    <div className="px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div className="composer px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto max-w-2xl rounded-3xl border border-border bg-surface p-2 shadow-sm">
         {pending.length > 0 && (
           <div className="flex flex-wrap gap-2 px-1 pb-2">

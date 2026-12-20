@@ -110,3 +110,8 @@ body {
 .typing-dot {
   animation: blink 1.2s infinite;
 }
+
+/* Keyboard open (Chat sets data-keyboard): no home-bar space under the text box. */
+[data-keyboard] .composer {
+  padding-bottom: 0.5rem;
+}
