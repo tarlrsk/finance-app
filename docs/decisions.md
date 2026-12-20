@@ -184,3 +184,10 @@ their message. A category or account still in use needs move_to (also how two ca
 with_transactions. Transfer, the last spending category and the default account can't be deleted. The sheet
 store re-reads each row just before deleting and writes nothing if it changed; deletes run last, bottom row
 first. Undo: the sheet's File → Version history. Hide / off / close / void stay for keeping history.
+
+**2026-12-20 · Show what the AI is doing** — by: user
+Requests use thinking display "summarized" (no extra cost: thinking is billed the same either way), streamed as
+"thinking" events; each tool call adds a "step" line written by code from the real result, never by the AI.
+Open while the reply streams, folded under it when done; kept on the phone, never sent back as history.
+At the efforts we use (Haiku low, Sonnet medium) the model often skips thinking on easy messages, so thinking
+shows mostly on harder questions and statements; effort was not raised for it.

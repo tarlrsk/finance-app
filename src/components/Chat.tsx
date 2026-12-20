@@ -10,6 +10,7 @@ import { APP_NAME } from "@/lib/app-name";
 import { MAX_BODY_BYTES, MAX_IMAGES, historyToSend, type Attachments, type ChatEvent } from "@/lib/chat-protocol";
 import { PdfPasswordError, readStatement, shrinkImage, type Statement } from "@/lib/client/files";
 import {
+  addThinking,
   clearMessages,
   contentForHistory,
   loadMessages,
@@ -19,6 +20,7 @@ import {
   type SentFile,
 } from "@/lib/client/chat-store";
 import type { Receipt } from "@/lib/finance/model";
+import type { Step } from "@/lib/finance/steps";
 
 const SUGGESTIONS = ["ข้าวมันไก่ 60", "เดือนนี้ใช้ไปเท่าไหร่แล้ว?", "How much can I spend today?"];
 
@@ -112,6 +114,8 @@ export function Chat({
           if (event.type === "text") setReply((r) => ({ ...r, content: r.content + event.text, status: undefined }));
           else if (event.type === "route") setReply((r) => ({ ...r, route: event.route }));
           else if (event.type === "status") setReply((r) => ({ ...r, status: event.text }));
+          else if (event.type === "thinking") setReply((r) => ({ ...r, steps: addThinking(r.steps, event.text) }));
+          else if (event.type === "step") setReply((r) => ({ ...r, steps: [...(r.steps ?? []), event.step], status: undefined }));
           else if (event.type === "card") setReply((r) => ({ ...r, cards: [...(r.cards ?? []), event.card] }));
           else if (event.type === "saved")
             setReply((r) => ({ ...r, receipts: event.receipts, notes: event.notes, status: undefined }), true);
@@ -334,6 +338,7 @@ function Message({
   const saved = (message.receipts?.length ?? 0) > 0;
   return (
     <div className="flex flex-col gap-2">
+      {message.steps && message.steps.length > 0 && <Steps steps={message.steps} live={live} />}
       {message.content && (
         <div className="reply">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
@@ -384,6 +389,43 @@ function Message({
             </button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** What the AI thought and did: open while the reply is coming, folded into one line once it's done. */
+function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const tools = steps.filter((s) => s.kind === "tool").length;
+  const thought = steps.some((s) => s.kind === "thinking" && s.text.trim());
+  const summary = [thought ? "Thought" : "", tools ? `${tools} step${tools === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+  if (!summary) return null;
+  const shown = live || open;
+  return (
+    <div className="flex flex-col gap-1 text-xs text-subtle">
+      {!live && (
+        <button className="flex items-center gap-1 self-start" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <span aria-hidden className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}>▸</span>
+          {summary}
+        </button>
+      )}
+      {shown && (
+        <ol className="flex flex-col gap-1 border-l-2 border-border pl-3" aria-live={live ? "polite" : undefined}>
+          {steps.map((s, i) =>
+            s.kind === "thinking" ? (
+              s.text.trim() && (
+                <li key={i} className="whitespace-pre-wrap italic">
+                  💭 {s.text.trim()}
+                </li>
+              )
+            ) : (
+              <li key={i} className={s.ok ? "" : "text-danger"}>
+                {s.ok ? "✓" : "✗"} {s.text}
+              </li>
+            ),
+          )}
+        </ol>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Card } from "@/lib/finance/cards";
 import type { Receipt } from "@/lib/finance/model";
+import type { Step } from "@/lib/finance/steps";
 
 // What the phone sends to /api/chat, and what streams back.
 // History lives on the phone; only the last few messages are sent with each request.
@@ -57,6 +58,8 @@ export type ChatEvent =
   | { type: "text"; text: string }
   | { type: "route"; route: "rule" | "haiku" | "sonnet" } // who answered: a saved rule (no AI) or a model
   | { type: "status"; text: string } // a tool is running (tool name, or "web")
+  | { type: "thinking"; text: string } // more of the summary of Claude's thinking (appended to the last thinking step)
+  | { type: "step"; step: Step } // a tool finished: one line saying what it did
   | { type: "saved"; receipts: Receipt[]; notes: string[] } // written to the sheet
   | { type: "card"; card: Card } // a budget card or chart, computed from the sheet
   | { type: "save_failed"; message: string }

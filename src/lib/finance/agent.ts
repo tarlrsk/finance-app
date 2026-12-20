@@ -10,6 +10,7 @@ import { Session } from "@/lib/finance/session";
 import type { FinanceStore } from "@/lib/finance/store";
 import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY } from "@/lib/finance/settings";
 import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
+import { describeStep, webStep } from "@/lib/finance/steps";
 
 export const MODELS: Record<Route, string> = {
   haiku: "claude-haiku-5-5",
@@ -99,6 +100,8 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
         model: MODELS[route],
         max_tokens: isStatement ? 32000 : 8000, // a statement's lines can be long
         output_config: { effort: route === "haiku" ? "low" : "medium" },
+        // A readable summary of the thinking, shown live under the reply (billed the same as hidden thinking).
+        thinking: { type: "adaptive", display: "summarized" },
         system: [
           { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
           { type: "text", text: context },
@@ -118,6 +121,9 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
         if (event.content_block.type === "server_tool_use") send({ type: "status", text: "web" });
       }
     });
+    stream.on("thinking", (text) => {
+      if (text) send({ type: "thinking", text });
+    });
     stream.on("text", (text) => {
       if (newBlock && wroteText) text = "\n\n" + text.trimStart();
       newBlock = false;
@@ -127,6 +133,11 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
 
     const message = await stream.finalMessage();
     conversation.push({ role: "assistant", content: message.content });
+    for (const block of message.content) {
+      if (block.type === "server_tool_use" && block.name === "web_search") {
+        send({ type: "step", step: webStep(String((block.input as { query?: unknown })?.query ?? "")) });
+      }
+    }
 
     if (message.stop_reason === "tool_use") {
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
@@ -134,6 +145,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
         if (block.type !== "tool_use") continue;
         send({ type: "status", text: block.name });
         const r = runTool(session, block.name, block.input, today);
+        send({ type: "step", step: describeStep(block.name, block.input, r) });
         while (cardsSent < session.cards.length) send({ type: "card", card: session.cards[cardsSent++] });
         results.push({ type: "tool_result", tool_use_id: block.id, content: r.content, is_error: r.isError });
       }

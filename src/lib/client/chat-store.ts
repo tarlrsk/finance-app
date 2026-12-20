@@ -4,6 +4,7 @@ export type SentFile = { kind: "photo" | "statement"; name: string };
 
 import type { Card } from "@/lib/finance/cards";
 import type { Receipt } from "@/lib/finance/model";
+import type { Step } from "@/lib/finance/steps";
 
 export type ChatMessage = {
   id: string;
@@ -18,7 +19,17 @@ export type ChatMessage = {
   route?: "rule" | "haiku" | "sonnet";
   files?: SentFile[]; // photos or a statement sent with this message (names only; the files aren't kept)
   status?: string; // a tool running right now (not kept after the reply)
+  steps?: Step[]; // what the AI thought and did, in order (shown folded under the reply; not sent back to the AI)
 };
+
+const MAX_THINKING = 4000; // characters kept per thinking step
+
+/** Adds streamed thinking text: to the thinking step in progress, or as a new one after a tool step. */
+export function addThinking(steps: Step[] = [], text: string): Step[] {
+  const last = steps[steps.length - 1];
+  if (last?.kind === "thinking") return [...steps.slice(0, -1), { kind: "thinking", text: (last.text + text).slice(0, MAX_THINKING) }];
+  return [...steps, { kind: "thinking", text: text.trimStart().slice(0, MAX_THINKING) }];
+}
 
 /**
  * The text sent back to the AI as history: the reply plus a line per saved transaction,

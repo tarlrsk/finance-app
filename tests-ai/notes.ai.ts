@@ -183,3 +183,26 @@ describe("questions", () => {
     expect(reply.replace(/,/g, "")).toContain("1545");
   });
 });
+
+describe("what the AI is doing (thinking and steps)", () => {
+  it("sends a step line for each thing recorded", async () => {
+    const { events } = await chat("ข้าวเที่ยง 85 กาแฟ 60");
+    const steps = events.flatMap((e) => (e.type === "step" ? [e.step] : []));
+    const recorded = steps.filter((s) => s.kind === "tool" && s.ok && s.text.startsWith("Recorded"));
+    expect(recorded.length, JSON.stringify(steps)).toBe(2);
+  });
+
+  // Thinking summaries come only when the model chooses to think (often not at this effort), so this
+  // checks the request is accepted with summaries on and that the steps show what was looked up.
+  it("shows what it looked up for a question (Sonnet)", async () => {
+    const { events, route } = await chat("เดือนนี้ใช้เงินไปกับอะไรเยอะสุด ควรลดตรงไหนดี", {
+      ...withDefault(),
+      transactions: [saved({ amount: 4200, category: "Food" }), saved({ id: "t_b", amount: 1800, category: "Shopping", note: "เสื้อ" })],
+    });
+    expect(route).toEqual({ type: "route", route: "sonnet" });
+    const steps = events.flatMap((e) => (e.type === "step" ? [e.step] : []));
+    expect(steps.length, JSON.stringify(events)).toBeGreaterThan(0);
+    expect(steps.every((s) => s.kind === "tool" && s.text.length > 0)).toBe(true);
+    for (const e of events) if (e.type === "thinking") expect(typeof e.text).toBe("string");
+  });
+});
