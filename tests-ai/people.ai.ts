@@ -38,7 +38,7 @@ describe("people", () => {
   });
 
   it("writes the person's name for the full name on a slip", async () => {
-    const ize = person("ไอซ์", { aliases: ["SOMCHAI J"] });
+    const ize = person("ไอซ์", { aliases: ["SOMCHAI COFFEE"], note: "his coffee stand" });
     const { tx } = await chat("Record this photo", { ...withDefault(), people: [ize] }, slip);
     expect(tx).toHaveLength(1);
     expect(tx[0].merchant).toContain("ไอซ์");
