@@ -33,7 +33,7 @@ const reviews = [
   item(
     "r_2",
     "2026-09-03",
-    "โอนให้ น.ส. ชนินิกานต์ นุชนา..",
+    "โอนให้ น.ส. สมหญิง ใจดี..",
     67,
     "Who is this and what for?",
   ),
@@ -59,7 +59,7 @@ describe("To review, one at a time", () => {
       "resolved",
     );
     expect(store.data.reviews.find((r) => r.id === "r_2")?.status).toBe("open");
-    expect(reply).toMatch(/ชนินิกานต์|67/);
+    expect(reply).toMatch(/สมหญิง|67/);
     expect(reply).not.toMatch(/ไม่ใช่.*ข้อต่อไป|Boots.*ใช่ร้าน/);
   });
 });
