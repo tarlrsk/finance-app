@@ -132,8 +132,12 @@ html {
 }
 /* Under 16px, iPhone zooms the whole page in when a text box is tapped. */
 input,
-textarea {
+textarea,
+.composer-hint {
   font-size: max(16px, 1rem);
+}
+.composer-hint {
+  line-height: 1.5;
 }
 /* One line of the text box is exactly as tall as the 📎 and send buttons (2.5rem), at every text size,
    even though its text never goes under 16px. */

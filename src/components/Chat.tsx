@@ -7,8 +7,19 @@ import { signOutOfApp } from "@/app/actions";
 import { forgetCachedBoot, type Boot } from "@/components/App";
 import { ChatCard } from "@/components/Cards";
 import { APP_NAME } from "@/lib/app-name";
-import { MAX_BODY_BYTES, MAX_IMAGES, historyToSend, type Attachments, type ChatEvent } from "@/lib/chat-protocol";
-import { PdfPasswordError, readStatement, shrinkImage, type Statement } from "@/lib/client/files";
+import {
+  MAX_BODY_BYTES,
+  MAX_IMAGES,
+  historyToSend,
+  type Attachments,
+  type ChatEvent,
+} from "@/lib/chat-protocol";
+import {
+  PdfPasswordError,
+  readStatement,
+  shrinkImage,
+  type Statement,
+} from "@/lib/client/files";
 import {
   addThinking,
   clearMessages,
@@ -22,7 +33,11 @@ import {
 import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
 
-const SUGGESTIONS = ["ข้าวมันไก่ 60", "เดือนนี้ใช้ไปเท่าไหร่แล้ว?", "How much can I spend today?"];
+const SUGGESTIONS = [
+  "ข้าวมันไก่ 60",
+  "เดือนนี้ใช้ไปเท่าไหร่แล้ว?",
+  "How much can I spend today?",
+];
 
 export function Chat({
   boot,
@@ -34,7 +49,9 @@ export function Chat({
   onAuthLost: () => void;
 }) {
   const email = boot.user.email;
-  const [messages, setMessages] = useState<ChatMessage[]>(() => loadMessages(email));
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    loadMessages(email),
+  );
   const [streaming, setStreaming] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -62,7 +79,8 @@ export function Chat({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const el = scrollRef.current;
-        if (el && stickToBottom.current && !closedByDrag.current) el.scrollTop = el.scrollHeight;
+        if (el && stickToBottom.current && !closedByDrag.current)
+          el.scrollTop = el.scrollHeight;
       });
     };
     const onResize = () => {
@@ -70,12 +88,16 @@ export function Chat({
       toBottom();
     };
     const isTextBox = (t: EventTarget | null) =>
-      t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && ["text", "password", "search"].includes(t.type));
+      t instanceof HTMLTextAreaElement ||
+      (t instanceof HTMLInputElement &&
+        ["text", "password", "search"].includes(t.type));
     const touch = window.matchMedia("(pointer: coarse)").matches;
     const onFocus = (e: FocusEvent) => {
       if (!touch || !isTextBox(e.target)) return;
       const el = scrollRef.current; // was the user at the bottom before the keyboard moved anything?
-      if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      if (el)
+        stickToBottom.current =
+          el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       resizingUntil.current = Date.now() + 800;
       setKeyboard(true);
     };
@@ -83,7 +105,8 @@ export function Chat({
       if (!touch || !isTextBox(e.target)) return;
       resizingUntil.current = Date.now() + 800;
       setKeyboard(false);
-      if (closedByDrag.current) setTimeout(() => (closedByDrag.current = false), 1000);
+      if (closedByDrag.current)
+        setTimeout(() => (closedByDrag.current = false), 1000);
     };
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", onBlur);
@@ -104,7 +127,10 @@ export function Chat({
     });
   }
 
-  async function send(text: string, extra?: { attachments: Attachments; files: SentFile[] }) {
+  async function send(
+    text: string,
+    extra?: { attachments: Attachments; files: SentFile[] },
+  ) {
     const content = text.trim();
     if ((!content && !extra) || streaming) return;
     const userMsg: ChatMessage = {
@@ -114,12 +140,19 @@ export function Chat({
       createdAt: Date.now(),
       files: extra?.files,
     };
-    const reply: ChatMessage = { id: newId(), role: "assistant", content: "", createdAt: Date.now() };
+    const reply: ChatMessage = {
+      id: newId(),
+      role: "assistant",
+      content: "",
+      createdAt: Date.now(),
+    };
     const history = historyToSend(
-      [...messages.filter((m) => !m.error || m.receipts?.length), userMsg].map((m) => ({
-        role: m.role,
-        content: contentForHistory(m),
-      })),
+      [...messages.filter((m) => !m.error || m.receipts?.length), userMsg].map(
+        (m) => ({
+          role: m.role,
+          content: contentForHistory(m),
+        }),
+      ),
     );
     update((m) => [...m, userMsg, reply], true);
     stickToBottom.current = true;
@@ -131,8 +164,14 @@ export function Chat({
       update((m) => m.map((x) => (x.id === reply.id ? fn(x) : x)), persist);
 
     try {
-      const body = JSON.stringify({ messages: history, attachments: extra?.attachments });
-      if (body.length > MAX_BODY_BYTES) throw new Error("Too big to send. Try fewer photos, or a statement with fewer pages.");
+      const body = JSON.stringify({
+        messages: history,
+        attachments: extra?.attachments,
+      });
+      if (body.length > MAX_BODY_BYTES)
+        throw new Error(
+          "Too big to send. Try fewer photos, or a statement with fewer pages.",
+        );
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -158,23 +197,66 @@ export function Chat({
         for (const line of lines) {
           if (!line.trim()) continue;
           const event = JSON.parse(line) as ChatEvent;
-          if (event.type === "text") setReply((r) => ({ ...r, content: r.content + event.text, status: undefined }));
-          else if (event.type === "route") setReply((r) => ({ ...r, route: event.route }));
-          else if (event.type === "status") setReply((r) => ({ ...r, status: event.text }));
-          else if (event.type === "thinking") setReply((r) => ({ ...r, steps: addThinking(r.steps, event.text) }));
-          else if (event.type === "step") setReply((r) => ({ ...r, steps: [...(r.steps ?? []), event.step], status: undefined }));
-          else if (event.type === "card") setReply((r) => ({ ...r, cards: [...(r.cards ?? []), event.card] }));
+          if (event.type === "text")
+            setReply((r) => ({
+              ...r,
+              content: r.content + event.text,
+              status: undefined,
+            }));
+          else if (event.type === "route")
+            setReply((r) => ({ ...r, route: event.route }));
+          else if (event.type === "status")
+            setReply((r) => ({ ...r, status: event.text }));
+          else if (event.type === "thinking")
+            setReply((r) => ({
+              ...r,
+              steps: addThinking(r.steps, event.text),
+            }));
+          else if (event.type === "step")
+            setReply((r) => ({
+              ...r,
+              steps: [...(r.steps ?? []), event.step],
+              status: undefined,
+            }));
+          else if (event.type === "card")
+            setReply((r) => ({
+              ...r,
+              cards: [...(r.cards ?? []), event.card],
+            }));
           else if (event.type === "saved")
-            setReply((r) => ({ ...r, receipts: event.receipts, notes: event.notes, status: undefined }), true);
-          else if (event.type === "save_failed") setReply((r) => ({ ...r, saveError: event.message, status: undefined }));
-          else if (event.type === "error") setReply((r) => ({ ...r, error: event.message, status: undefined }));
+            setReply(
+              (r) => ({
+                ...r,
+                receipts: event.receipts,
+                notes: event.notes,
+                status: undefined,
+              }),
+              true,
+            );
+          else if (event.type === "save_failed")
+            setReply((r) => ({
+              ...r,
+              saveError: event.message,
+              status: undefined,
+            }));
+          else if (event.type === "error")
+            setReply((r) => ({
+              ...r,
+              error: event.message,
+              status: undefined,
+            }));
         }
       }
     } catch (err) {
       if (controller.signal.aborted) {
-        setReply((r) => ({ ...r, error: "Stopped. Anything already recorded is in your sheet." }));
+        setReply((r) => ({
+          ...r,
+          error: "Stopped. Anything already recorded is in your sheet.",
+        }));
       } else {
-        const message = navigator.onLine ? (err as Error).message : "No connection. Try again when you're online.";
+        const message = navigator.onLine
+          ? (err as Error).message
+          : "No connection. Try again when you're online.";
         setReply((r) => ({ ...r, error: message }));
       }
     } finally {
@@ -226,13 +308,21 @@ export function Chat({
           </button>
           {menuOpen && (
             <>
-              <button className="fixed inset-0 z-10 cursor-default" aria-hidden onClick={() => setMenuOpen(false)} />
+              <button
+                className="fixed inset-0 z-10 cursor-default"
+                aria-hidden
+                onClick={() => setMenuOpen(false)}
+              />
               <div className="absolute right-0 z-20 mt-1 w-64 rounded-xl border border-border bg-surface p-1 shadow-lg">
                 <div className="px-3 py-2 text-sm text-subtle">{email}</div>
                 <button
                   className="w-full rounded-lg px-3 py-2 text-left hover:bg-muted"
                   onClick={() => {
-                    if (confirm("Clear the chat on this phone? Your sheet is not touched.")) {
+                    if (
+                      confirm(
+                        "Clear the chat on this phone? Your sheet is not touched.",
+                      )
+                    ) {
                       clearMessages(email);
                       setMessages([]);
                     }
@@ -242,7 +332,10 @@ export function Chat({
                   Clear chat on this phone
                 </button>
                 <form action={signOutOfApp} onSubmit={() => forgetCachedBoot()}>
-                  <button type="submit" className="w-full rounded-lg px-3 py-2 text-left hover:bg-muted">
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg px-3 py-2 text-left hover:bg-muted"
+                  >
                     Sign out
                   </button>
                 </form>
@@ -266,19 +359,22 @@ export function Chat({
         onScroll={(e) => {
           if (Date.now() < resizingUntil.current) return; // the keyboard moved, not the user
           const el = e.currentTarget;
-          stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          stickToBottom.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
       >
         <div className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-6">
           {boot.sheet.created && (
             <Notice>
-              Created your sheet <b>{APP_NAME}</b> in Google Drive. All money data lives there.
+              Created your sheet <b>{APP_NAME}</b> in Google Drive. All money
+              data lives there.
             </Notice>
           )}
           {sheetProblems.length > 0 && (
             <Notice tone="warn">
-              Sheet check: {sheetProblems.map((p) => `${p.tab} (${p.state})`).join(", ")}. Nothing was changed;
-              fix the header row in the sheet to match.
+              Sheet check:{" "}
+              {sheetProblems.map((p) => `${p.tab} (${p.state})`).join(", ")}.
+              Nothing was changed; fix the header row in the sheet to match.
             </Notice>
           )}
           {messages.length === 0 ? (
@@ -291,7 +387,10 @@ export function Chat({
                 live={streaming && i === messages.length - 1}
                 streaming={streaming}
                 onRetry={() => retry(m.id)}
-                canRetry={!messages.slice(0, i).findLast((x) => x.role === "user")?.files?.length}
+                canRetry={
+                  !messages.slice(0, i).findLast((x) => x.role === "user")
+                    ?.files?.length
+                }
               />
             ))
           )}
@@ -308,11 +407,19 @@ export function Chat({
   );
 }
 
-function Notice({ children, tone = "info" }: { children: React.ReactNode; tone?: "info" | "warn" }) {
+function Notice({
+  children,
+  tone = "info",
+}: {
+  children: React.ReactNode;
+  tone?: "info" | "warn";
+}) {
   return (
     <div
       className={`rounded-xl border px-4 py-3 text-sm ${
-        tone === "warn" ? "border-danger/40 text-danger" : "border-border bg-surface text-subtle"
+        tone === "warn"
+          ? "border-danger/40 text-danger"
+          : "border-border bg-surface text-subtle"
       }`}
     >
       {children}
@@ -320,12 +427,20 @@ function Notice({ children, tone = "info" }: { children: React.ReactNode; tone?:
   );
 }
 
-function EmptyState({ name, onPick }: { name: string; onPick: (text: string) => void }) {
+function EmptyState({
+  name,
+  onPick,
+}: {
+  name: string;
+  onPick: (text: string) => void;
+}) {
   const first = name.split(" ")[0];
   return (
     <div className="flex flex-col items-center pt-16 text-center">
       <h2 className="text-2xl font-semibold">สวัสดี {first}</h2>
-      <p className="mt-2 text-subtle">พิมพ์รายจ่ายหรือถามเรื่องเงินได้เลย · Type an expense or ask anything.</p>
+      <p className="mt-2 text-subtle">
+        พิมพ์รายจ่ายหรือถามเรื่องเงินได้เลย · Type an expense or ask anything.
+      </p>
       <div className="mt-8 flex flex-wrap justify-center gap-2">
         {SUGGESTIONS.map((s) => (
           <button
@@ -382,11 +497,17 @@ function Message({
     return (
       <div className="flex flex-col items-end gap-1.5">
         {message.files?.map((f, i) => (
-          <div key={i} className="max-w-[85%] truncate rounded-xl border border-border bg-surface px-3 py-1.5 text-sm text-subtle">
+          <div
+            key={i}
+            className="max-w-[85%] truncate rounded-xl border border-border bg-surface px-3 py-1.5 text-sm text-subtle"
+          >
             {f.kind === "photo" ? "📷" : "📄"} {f.name}
           </div>
         ))}
-        {!(message.files?.length && message.content === defaultFileText(message.files)) && (
+        {!(
+          message.files?.length &&
+          message.content === defaultFileText(message.files)
+        ) && (
           <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-muted px-4 py-2.5">
             {message.content}
           </div>
@@ -395,24 +516,34 @@ function Message({
     );
   }
   const receipts = message.receipts ?? [];
-  const shown = showAll || receipts.length <= 6 ? receipts : receipts.slice(0, 4);
+  const shown =
+    showAll || receipts.length <= 6 ? receipts : receipts.slice(0, 4);
   const saved = (message.receipts?.length ?? 0) > 0;
   return (
     <div className="flex flex-col gap-2">
-      {message.steps && message.steps.length > 0 && <Steps steps={message.steps} live={live} />}
+      {message.steps && message.steps.length > 0 && (
+        <Steps steps={message.steps} live={live} />
+      )}
       {message.content && (
         <div className="reply">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            {message.content}
+          </ReactMarkdown>
         </div>
       )}
       {live && (message.status || !message.content) && (
-        <div className="flex items-center gap-2 py-1 text-sm text-subtle" aria-live="polite">
+        <div
+          className="flex items-center gap-2 py-1 text-sm text-subtle"
+          aria-live="polite"
+        >
           <span className="flex gap-1">
             <span className="typing-dot">●</span>
             <span className="typing-dot [animation-delay:0.2s]">●</span>
             <span className="typing-dot [animation-delay:0.4s]">●</span>
           </span>
-          {message.status && <span>{STATUS_TEXT[message.status] ?? "Working…"}</span>}
+          {message.status && (
+            <span>{STATUS_TEXT[message.status] ?? "Working…"}</span>
+          )}
         </div>
       )}
       {message.cards?.map((c, i) => (
@@ -424,7 +555,10 @@ function Message({
             <ReceiptCard key={r.id} receipt={r} />
           ))}
           {shown.length < receipts.length && (
-            <button className="self-start text-sm text-subtle underline" onClick={() => setShowAll(true)}>
+            <button
+              className="self-start text-sm text-subtle underline"
+              onClick={() => setShowAll(true)}
+            >
               Show all {receipts.length}
             </button>
           )}
@@ -433,17 +567,25 @@ function Message({
       {message.notes && message.notes.length > 0 && (
         <div className="flex flex-col gap-0.5 text-xs text-subtle">
           {message.notes.map((n, i) => (
-            <div key={i}>{n.startsWith("Matched:") ? `↔ ${n.slice(9)}` : `✓ ${n}`}</div>
+            <div key={i}>
+              {n.startsWith("Matched:") ? `↔ ${n.slice(9)}` : `✓ ${n}`}
+            </div>
           ))}
         </div>
       )}
-      {message.route === "rule" && <div className="text-xs text-subtle">⚡ saved rule, no AI used</div>}
-      {message.saveError && <div className="text-sm text-danger">{message.saveError}</div>}
+      {message.route === "rule" && (
+        <div className="text-xs text-subtle">⚡ saved rule, no AI used</div>
+      )}
+      {message.saveError && (
+        <div className="text-sm text-danger">{message.saveError}</div>
+      )}
       {message.error && (
         <div className="flex items-center gap-3 text-sm text-danger">
           <span>{message.error}</span>
           {/* No retry once something was saved: it would record it twice. */}
-          {!streaming && !saved && !canRetry && <span className="text-subtle">Attach it again to retry.</span>}
+          {!streaming && !saved && !canRetry && (
+            <span className="text-subtle">Attach it again to retry.</span>
+          )}
           {!streaming && !saved && canRetry && (
             <button className="underline" onClick={onRetry}>
               Retry
@@ -460,19 +602,36 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
   const [open, setOpen] = useState(false);
   const tools = steps.filter((s) => s.kind === "tool").length;
   const thought = steps.some((s) => s.kind === "thinking" && s.text.trim());
-  const summary = [thought ? "Thought" : "", tools ? `${tools} step${tools === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+  const summary = [
+    thought ? "Thought" : "",
+    tools ? `${tools} step${tools === 1 ? "" : "s"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   if (!summary) return null;
   const shown = live || open;
   return (
     <div className="flex flex-col gap-1 text-xs text-subtle">
       {!live && (
-        <button className="flex items-center gap-1 self-start" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          <span aria-hidden className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}>▸</span>
+        <button
+          className="flex items-center gap-1 self-start"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <span
+            aria-hidden
+            className={`inline-block transition-transform ${open ? "rotate-90" : ""}`}
+          >
+            ▸
+          </span>
           {summary}
         </button>
       )}
       {shown && (
-        <ol className="flex flex-col gap-1 border-l-2 border-border pl-3" aria-live={live ? "polite" : undefined}>
+        <ol
+          className="flex flex-col gap-1 border-l-2 border-border pl-3"
+          aria-live={live ? "polite" : undefined}
+        >
           {steps.map((s, i) =>
             s.kind === "thinking" ? (
               s.text.trim() && (
@@ -495,24 +654,51 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
 function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
   const voided = r.action === "voided" || r.action === "deleted";
   const sign = r.type === "income" ? "+" : "−";
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
-  const when = r.date === today ? "Today" : new Date(`${r.date}T00:00:00`).toLocaleDateString("th-TH", { day: "numeric", month: "short" });
+  const today = new Date().toLocaleDateString("en-CA", {
+    timeZone: "Asia/Bangkok",
+  });
+  const when =
+    r.date === today
+      ? "Today"
+      : new Date(`${r.date}T00:00:00`).toLocaleDateString("th-TH", {
+          day: "numeric",
+          month: "short",
+        });
   return (
     <div
       className={`flex items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2 text-sm ${voided ? "opacity-60" : ""}`}
     >
-      <span className={`flex size-7 shrink-0 items-center justify-center rounded-full ${voided ? "bg-muted text-subtle" : "bg-accent text-accent-foreground"}`}>
+      <span
+        className={`flex size-7 shrink-0 items-center justify-center rounded-full ${voided ? "bg-muted text-subtle" : "bg-accent text-accent-foreground"}`}
+      >
         {voided ? "×" : "✓"}
       </span>
       <div className="min-w-0 flex-1">
-        <div className={`truncate font-medium ${voided ? "line-through" : ""}`}>{r.label || r.category}</div>
-        <div className="truncate text-xs text-subtle">
-          {[r.subcategory ? `${r.category} · ${r.subcategory}` : r.category, r.account, when, r.action === "updated" ? "updated" : r.action === "linked" ? "matched statement" : r.action === "deleted" ? "deleted" : voided ? "cancelled" : ""]
+        <div className={`truncate font-medium ${voided ? "line-through" : ""}`}>
+          {r.label || r.category}
+        </div>
+        <div className="text-xs break-words text-subtle">
+          {[
+            r.subcategory ? `${r.category} · ${r.subcategory}` : r.category,
+            r.account,
+            when,
+            r.action === "updated"
+              ? "updated"
+              : r.action === "linked"
+                ? "matched statement"
+                : r.action === "deleted"
+                  ? "deleted"
+                  : voided
+                    ? "cancelled"
+                    : "",
+          ]
             .filter(Boolean)
             .join(" · ")}
         </div>
       </div>
-      <div className={`shrink-0 font-semibold tabular-nums ${voided ? "line-through" : ""} ${r.type === "income" ? "text-accent" : ""}`}>
+      <div
+        className={`shrink-0 font-semibold tabular-nums ${voided ? "line-through" : ""} ${r.type === "income" ? "text-accent" : ""}`}
+      >
         {sign}฿{r.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
       </div>
     </div>
@@ -522,7 +708,14 @@ function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
 type Image = NonNullable<Attachments["images"]>[number];
 
 type Pending =
-  | { id: string; kind: "photo"; name: string; preview: string; image?: Image; error?: string }
+  | {
+      id: string;
+      kind: "photo";
+      name: string;
+      preview: string;
+      image?: Image;
+      error?: string;
+    }
   | {
       id: string;
       kind: "statement";
@@ -547,7 +740,10 @@ function Composer({
 }: {
   disabled: boolean;
   streaming: boolean;
-  onSend: (text: string, extra?: { attachments: Attachments; files: SentFile[] }) => void;
+  onSend: (
+    text: string,
+    extra?: { attachments: Attachments; files: SentFile[] },
+  ) => void;
   onStop: () => void;
 }) {
   const [text, setText] = useState("");
@@ -564,7 +760,9 @@ function Composer({
   }, [text]);
 
   const patch = (id: string, change: Partial<Pending>) =>
-    setPending((list) => list.map((p) => (p.id === id ? ({ ...p, ...change } as Pending) : p)));
+    setPending((list) =>
+      list.map((p) => (p.id === id ? ({ ...p, ...change } as Pending) : p)),
+    );
 
   async function openStatement(id: string, file: File, password?: string) {
     patch(id, { busy: true, error: undefined });
@@ -572,7 +770,8 @@ function Composer({
       const statement = await readStatement(file, password);
       patch(id, { statement, password: undefined, busy: false });
     } catch (err) {
-      if (err instanceof PdfPasswordError) patch(id, { password: err.wrong ? "wrong" : "needed", busy: false });
+      if (err instanceof PdfPasswordError)
+        patch(id, { password: err.wrong ? "wrong" : "needed", busy: false });
       else patch(id, { error: (err as Error).message, busy: false });
     }
   }
@@ -580,12 +779,23 @@ function Composer({
   function addFiles(list: FileList | null) {
     for (const file of Array.from(list ?? [])) {
       const id = newId();
-      if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-        setPending((p) => [...p.filter((x) => x.kind !== "statement"), { id, kind: "statement", name: file.name, file }]);
+      if (
+        file.type === "application/pdf" ||
+        file.name.toLowerCase().endsWith(".pdf")
+      ) {
+        setPending((p) => [
+          ...p.filter((x) => x.kind !== "statement"),
+          { id, kind: "statement", name: file.name, file },
+        ]);
         void openStatement(id, file);
       } else if (file.type.startsWith("image/")) {
         const preview = URL.createObjectURL(file);
-        const photo: Pending = { id, kind: "photo", name: file.name || "photo", preview };
+        const photo: Pending = {
+          id,
+          kind: "photo",
+          name: file.name || "photo",
+          preview,
+        };
         setPending((p) => [
           ...p.filter((x) => x.kind === "statement"),
           ...[...p.filter((x) => x.kind === "photo"), photo].slice(-MAX_IMAGES),
@@ -606,17 +816,30 @@ function Composer({
     });
   }
 
-  const ready = pending.every((p) => (p.kind === "photo" ? p.image && !p.error : p.statement));
-  const canSend = !streaming && ready && (text.trim().length > 0 || pending.length > 0);
+  const ready = pending.every((p) =>
+    p.kind === "photo" ? p.image && !p.error : p.statement,
+  );
+  const canSend =
+    !streaming && ready && (text.trim().length > 0 || pending.length > 0);
 
   function submit() {
     if (!canSend) return;
     if (pending.length) {
-      const images = pending.flatMap((p) => (p.kind === "photo" && p.image ? [p.image] : []));
+      const images = pending.flatMap((p) =>
+        p.kind === "photo" && p.image ? [p.image] : [],
+      );
       const statement = pending.find((p) => p.kind === "statement")?.statement;
-      const files: SentFile[] = pending.map((p) => ({ kind: p.kind, name: p.name }));
-      onSend(text, { attachments: { images: images.length ? images : undefined, statement }, files });
-      pending.forEach((p) => p.kind === "photo" && URL.revokeObjectURL(p.preview));
+      const files: SentFile[] = pending.map((p) => ({
+        kind: p.kind,
+        name: p.name,
+      }));
+      onSend(text, {
+        attachments: { images: images.length ? images : undefined, statement },
+        files,
+      });
+      pending.forEach(
+        (p) => p.kind === "photo" && URL.revokeObjectURL(p.preview),
+      );
       setPending([]);
     } else {
       onSend(text);
@@ -631,10 +854,21 @@ function Composer({
           <div className="flex flex-wrap gap-2 px-1 pb-2">
             {pending.map((p) =>
               p.kind === "photo" ? (
-                <div key={p.id} className="relative size-16 overflow-hidden rounded-xl border border-border">
+                <div
+                  key={p.id}
+                  className="relative size-16 overflow-hidden rounded-xl border border-border"
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element -- a local preview (blob: URL) */}
-                  <img src={p.preview} alt={p.name} className={`size-full object-cover ${p.image ? "" : "opacity-50"}`} />
-                  {p.error && <span className="absolute inset-x-0 bottom-0 bg-danger px-1 text-[10px] text-white">Can&apos;t read</span>}
+                  <img
+                    src={p.preview}
+                    alt={p.name}
+                    className={`size-full object-cover ${p.image ? "" : "opacity-50"}`}
+                  />
+                  {p.error && (
+                    <span className="absolute inset-x-0 bottom-0 bg-danger px-1 text-[10px] text-white">
+                      Can&apos;t read
+                    </span>
+                  )}
                   <RemoveButton onClick={() => remove(p.id)} />
                 </div>
               ) : (
@@ -669,23 +903,40 @@ function Composer({
           >
             <PaperclipIcon />
           </button>
-          <textarea
-            ref={ref}
-            rows={1}
-            value={text}
-            disabled={disabled}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              // Enter sends on a computer; on a phone Enter makes a new line. Never send mid-IME (Thai input).
-              const touch = window.matchMedia("(pointer: coarse)").matches;
-              if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit();
-              }
-            }}
-            placeholder={pending.length ? "Add a note (optional)" : "ข้าว 60 … or ask anything"}
-            className="composer-input max-h-40 flex-1 resize-none bg-transparent px-1 outline-none placeholder:text-subtle"
-          />
+          <div className="relative min-w-0 flex-1">
+            {!text && (
+              <span
+                aria-hidden
+                className="composer-hint pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 truncate text-subtle"
+              >
+                {pending.length
+                  ? "Add a note (optional)"
+                  : "ข้าว 60 … or ask anything"}
+              </span>
+            )}
+            <textarea
+              ref={ref}
+              rows={1}
+              value={text}
+              disabled={disabled}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter sends on a computer; on a phone Enter makes a new line. Never send mid-IME (Thai input).
+                const touch = window.matchMedia("(pointer: coarse)").matches;
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !touch &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+              aria-label={pending.length ? "Add a note (optional)" : "Message"}
+              className="composer-input block max-h-40 w-full resize-none bg-transparent px-1 outline-none"
+            />
+          </div>
           {streaming ? (
             <button
               onClick={onStop}
@@ -725,7 +976,11 @@ function StatementChip({
       <div className="truncate pr-6">
         📄 {p.name}
         <span className="text-subtle">
-          {p.busy ? " · opening…" : p.statement ? ` · ${p.statement.pageCount} page${p.statement.pageCount > 1 ? "s" : ""}, ready` : ""}
+          {p.busy
+            ? " · opening…"
+            : p.statement
+              ? ` · ${p.statement.pageCount} page${p.statement.pageCount > 1 ? "s" : ""}, ready`
+              : ""}
         </span>
       </div>
       {p.error && <div className="text-danger">{p.error}</div>}
@@ -737,8 +992,12 @@ function StatementChip({
             if (password) onPassword(password);
           }}
         >
-          <div className={p.password === "wrong" ? "text-danger" : "text-subtle"}>
-            {p.password === "wrong" ? "Wrong password, try again." : "This PDF has a password (often your birth date or ID digits)."}
+          <div
+            className={p.password === "wrong" ? "text-danger" : "text-subtle"}
+          >
+            {p.password === "wrong"
+              ? "Wrong password, try again."
+              : "This PDF has a password (often your birth date or ID digits)."}
           </div>
           <div className="flex gap-2">
             <input
@@ -750,11 +1009,16 @@ function StatementChip({
               placeholder="PDF password"
               className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-1.5"
             />
-            <button type="submit" className="rounded-lg bg-accent px-3 text-accent-foreground">
+            <button
+              type="submit"
+              className="rounded-lg bg-accent px-3 text-accent-foreground"
+            >
               Open
             </button>
           </div>
-          <div className="text-xs text-subtle">The password is used on this phone only and never sent or saved.</div>
+          <div className="text-xs text-subtle">
+            The password is used on this phone only and never sent or saved.
+          </div>
         </form>
       )}
       <RemoveButton onClick={onRemove} />
@@ -776,7 +1040,14 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
 
 function PaperclipIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+    <svg
+      viewBox="0 0 24 24"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      aria-hidden
+    >
       <path
         d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.3 3.3 0 014.7 4.7l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9"
         strokeLinecap="round"
@@ -788,15 +1059,33 @@ function PaperclipIcon() {
 
 function ArrowUpIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
-      <path d="M12 19V5M5 12l7-7 7 7" strokeLinecap="round" strokeLinejoin="round" />
+    <svg
+      viewBox="0 0 24 24"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      aria-hidden
+    >
+      <path
+        d="M12 19V5M5 12l7-7 7 7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
 
 function SheetIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+    <svg
+      viewBox="0 0 24 24"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      aria-hidden
+    >
       <rect x="4" y="3" width="16" height="18" rx="2" />
       <path d="M4 9h16M4 15h16M10 9v12" />
     </svg>
