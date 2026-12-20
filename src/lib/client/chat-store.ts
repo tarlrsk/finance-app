@@ -20,6 +20,7 @@ export type ChatMessage = {
   files?: SentFile[]; // photos or a statement sent with this message (names only; the files aren't kept)
   status?: string; // a tool running right now (not kept after the reply)
   steps?: Step[]; // what the AI thought and did, in order (shown folded under the reply; not sent back to the AI)
+  cost?: number; // what the AI part of the reply cost, US dollars
 };
 
 const MAX_THINKING = 4000; // characters kept per thinking step

@@ -4,8 +4,9 @@ import type { Attachments } from "@/lib/chat-protocol";
 
 type Statement = NonNullable<Attachments["statement"]>;
 
-/** About 50-60 statement lines: one part takes the AI a minute or two. */
-export const PART_CHARS = 6000;
+/** About 100-120 statement lines. The AI answers each line with a short row (statement-rows.ts), so a part
+ *  takes it a minute or two; it was 6000 when the AI wrote every line out in full. */
+export const PART_CHARS = 12000;
 /** Lines from the top of the first page (bank, account number, period) repeated in every later part. */
 const HEADER_LINES = 8;
 /** A transaction line starts with its date ("03/11/26", "03-11-2026", "3 พ.ย. 69", "03 Nov 26"): the header ends there. */

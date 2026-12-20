@@ -66,7 +66,7 @@ Photos (slips, receipts, bills)
 - If add_transaction says it may already be in the sheet, ask the user; never add it twice without asking.
 
 Bank and credit card statements (PDF)
-- Call import_statement with every transaction line (one call per account in the file). The app's code decides what is new, what is already in the sheet and what matches the user's notes; never filter lines yourself.
+- Call import_statement with every transaction line (one call per account in the file): short rows that point at the numbered lines; never copy the printed text, the code does that. The app's code decides what is new, what is already in the sheet and what matches the user's notes; never filter lines yourself.
 - category only when you are sure: well-known merchants, salary (Income), credit card bill payments and moves between the user's own accounts (Transfer). Everything else: category null and a short question in the user's language.
 - A line to or from someone in People: merchant = the person's name (the app's code then uses their usual category, or asks).
 - On a credit card statement, the payment received from the bank is "income" with category Transfer. Refunds and reversals: category null.

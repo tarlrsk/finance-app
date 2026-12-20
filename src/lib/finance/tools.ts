@@ -11,6 +11,7 @@ import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import type { Session } from "@/lib/finance/session";
+import { ROW_FORMAT, parseRows } from "@/lib/finance/statement-rows";
 import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, MAX_INSTRUCTIONS, MAX_PROFILE, PROFILE_KEY, autoRulesOf } from "@/lib/finance/settings";
 
 /** The user asked for a rule, or said yes to one. */
@@ -111,15 +112,19 @@ export function buildTools(): Tool[] {
   ),
   tool(
     "import_statement",
-    "Import the bank or credit card statement attached to this message: pass every transaction line. The app's code then skips lines already in the sheet, links lines to the user's notes, adds the rest and puts unclear ones in 'To review'. Call once per account in the file.",
+    "Import the bank or credit card statement attached to this message: every transaction line. The app's code then skips lines already in the sheet, links lines to the user's notes, adds the rest and puts unclear ones in 'To review'. Call once per account in the file. Statement text comes with numbered lines: give 'rows' (short, the code copies the printed text from the line) and lines []. Only for a statement sent as pictures (no numbered text): give 'lines' and rows ''.",
     {
       account: {
         ...str,
         description: "The exact name from the user's Accounts (match the last 4 digits on the statement). If it is a new account, call save_account first (with type, last 4 and statement day from the statement).",
       },
+      rows: {
+        ...str,
+        description: `One transaction per row, in statement order, rows separated by a newline: ${ROW_FORMAT}. line = the number in front of the statement line (a transaction printed over two lines: "12-13"). date YYYY-MM-DD (Buddhist years: 2569 → 2026). amount positive, as printed on that line. type expense (money out / card charge) or income (money in / card payment or refund). category only when you are sure (well-known merchant, salary, own-account or card payment = Transfer), else empty: then question = a short question for the user ('โอนให้ นาย ก. 500 คืออะไร?'). subcategory from the list or empty. merchant = clean name if recognisable, else empty. ref = the reference number on the line, or empty. No other text. Leave out opening/closing balance and total rows. Example: "12|2026-10-01|85|expense|Food|Convenience store|7-Eleven||" and "13|2026-10-01|500|expense||||ABC123|โอนให้ นาย ก. 500 คืออะไร?"`,
+      },
       lines: {
         type: "array",
-        description: "Every transaction line, in statement order. Leave out opening/closing balance and total rows.",
+        description: "Only for a statement sent as pictures: every transaction line, in statement order. Leave out opening/closing balance and total rows. Else [].",
         items: {
           type: "object",
           properties: {
@@ -395,8 +400,9 @@ const schemas = {
           question: z.string().max(300),
         }),
       )
-      .min(1)
-      .max(600),
+      .max(600)
+      .default([]),
+    rows: z.string().max(60_000).default(""),
   }),
   decide_matches: z.object({
     decisions: z
@@ -709,10 +715,18 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (before && !session.imports.length && !file.part) {
         return fail(`This exact file was already imported on ${before.importedAt.slice(0, 10)} (${before.account}). Nothing was added. Tell the user.`);
       }
-      const future = i.lines.filter((l) => l.date > latest);
+      // Rows point at numbered lines of the statement text: the code copies the printed text from there.
+      const fromRows = i.rows.trim() ? parseRows(i.rows, file.text ?? "") : { lines: [], errors: [] };
+      if (fromRows.errors.length) {
+        return fail(`Nothing was imported: ${fromRows.errors.length} row(s) need fixing. Send all rows again with these fixed: ${fromRows.errors.slice(0, 8).join("; ")}`);
+      }
+      const given = [...fromRows.lines, ...i.lines];
+      if (!given.length) return fail("No transactions given: put them in rows (one per line).");
+      if (given.length > 600) return fail("At most 600 lines per call: split the import into two calls.");
+      const future = given.filter((l) => l.date > latest);
       if (future.length) return fail(`Some dates are in the future (${future[0].date}); today is ${today}. Check the year (Buddhist years: subtract 543).`);
       // A category that isn't in the user's list is treated as unsure: the line goes to To review.
-      const lines = i.lines.map((l) => ({
+      const lines = given.map((l) => ({
         ...l,
         category: l.category && session.categories.find(l.category) ? l.category : null,
         subcategory: l.subcategory ?? "",

@@ -11,6 +11,8 @@ import type { FinanceStore } from "@/lib/finance/store";
 import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, PROFILE_KEY } from "@/lib/finance/settings";
 import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
 import { describeStep, webStep } from "@/lib/finance/steps";
+import { addUsage, emptyUsage, type Usage } from "@/lib/finance/usage";
+import { numberLines } from "@/lib/finance/statement-rows";
 
 export const MODELS: Record<Route, string> = {
   haiku: "claude-haiku-5-5",
@@ -40,6 +42,7 @@ export async function runChat(input: ChatInput) {
   // What the previous reply saved: "delete that" right after is an undo, done without asking.
   if (previous?.role === "assistant") for (const m of previous.content.matchAll(/\[saved (t_[a-z0-9]+)/g)) session.justSaved.add(m[1]);
   const hasFiles = Boolean(attachments?.images?.length || attachments?.statement);
+  const usage: Usage = emptyUsage(); // added up over every AI call of this reply
   if (attachments?.images?.length) session.source = "slip";
   if (attachments?.statement) session.statement = attachments.statement;
 
@@ -67,7 +70,7 @@ export async function runChat(input: ChatInput) {
     // 2. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
     const route = hasFiles ? "sonnet" : routeMessage(last, previous?.role === "assistant" ? previous.content : undefined);
     send({ type: "route", route });
-    await runModel(route, { ...input, today }, session);
+    await runModel(route, { ...input, today }, session, usage);
   } catch (err) {
     if (!signal?.aborted) {
       console.error("chat failed:", err instanceof Error ? err.message : err);
@@ -76,11 +79,17 @@ export async function runChat(input: ChatInput) {
   } finally {
     // 3. Write everything from this message to the sheet, even if the reply was cut short.
     session.settleUndecided(); // possible matches nobody decided become questions, never guesses
+    if (usage.calls) {
+      send({ type: "usage", usd: usage.usd });
+      // One line per reply in the server log (no message text: just sizes and cost).
+      const kind = attachments?.statement ? "statement" : attachments?.images?.length ? "photo" : "chat";
+      console.log("ai-usage " + JSON.stringify({ kind, ...usage, usd: Number(usage.usd.toFixed(5)) }));
+    }
     await commit(session, store, send);
   }
 }
 
-async function runModel(route: Route, input: Omit<ChatInput, "store">, session: Session) {
+async function runModel(route: Route, input: Omit<ChatInput, "store">, session: Session, usage: Usage) {
   const { client, send, signal, today = todayBangkok() } = input;
   const conversation: Anthropic.Beta.BetaMessageParam[] = input.messages.map((m, i) => ({
     role: m.role,
@@ -108,6 +117,9 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
         ],
         tools,
         messages: conversation,
+        // Also cache the whole request up to its last block: each tool step of this reply then reads the
+        // context, statement and earlier steps from cache (a tenth of the price) instead of paying again.
+        cache_control: { type: "ephemeral" },
         // Sonnet 5.5: if a safety check declines by mistake, the API retries on a fallback model.
         ...(route === "sonnet" ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
       },
@@ -131,7 +143,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
         toolInput += event.delta.partial_json;
         if (Date.now() - lastProgress > 2000) {
           lastProgress = Date.now();
-          const lines = toolInput.match(/"date"\s*:/g)?.length ?? 0;
+          const lines = toolInput.match(/\d{4}-\d{2}-\d{2}/g)?.length ?? 0; // one date per row
           send({ type: "progress", text: `Reading statement… ${lines} line${lines === 1 ? "" : "s"}` });
         }
       }
@@ -147,6 +159,7 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
     });
 
     const message = await stream.finalMessage();
+    Object.assign(usage, addUsage(usage, route, message.usage));
     conversation.push({ role: "assistant", content: message.content });
     for (const block of message.content) {
       if (block.type === "server_tool_use" && block.name === "web_search") {
@@ -200,7 +213,7 @@ function withAttachments(text: string, a: Attachments): Anthropic.Beta.BetaConte
               : " This is the last part: summarise the whole statement in one or two lines (earlier parts' replies are above), then ask about the review items from all parts (they are in To review in the context).")
           : "") +
         (st.text.trim()
-          ? ` Text read from the PDF on the phone (columns may be spaced out):\n<statement>\n${st.text}\n</statement>`
+          ? ` Text read from the PDF on the phone, with line numbers (columns may be spaced out):\n<statement>\n${numberLines(st.text)}\n</statement>`
           : " The text could not be read; pictures of the pages follow."),
     });
     blocks.push(...(st.pageImages ?? []).map(image));

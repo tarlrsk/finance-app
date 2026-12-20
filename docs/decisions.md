@@ -257,3 +257,19 @@ a file's own earlier parts don't count as "months imported before". AI check: a 
 **2026-12-20 · Day dividers and message times** — by: user
 "Today" / "Yesterday" / "Sat 19 Dec" where the day changes, and a small time under each message, from the time
 already stored with every message. Not sent to the AI (it gets today's date in the context).
+
+**2026-12-20 · Statement rows: the AI points at numbered lines, the code copies the text** — by: user
+Most of a statement's cost and time was the AI writing every line out again as a JSON object (~60 output tokens a
+line, output priced 5x input). Now the statement text goes to the AI with numbered lines, and import_statement takes
+one short row per transaction, `line|date|amount|type|category|subcategory|merchant|ref|question` (~11 tokens). The
+code copies the printed text from that line (without dates, times and amounts) into Description, and checks the
+amount is printed on that line, so a wrong line number is sent back to the AI and nothing is imported until fixed
+(statement-rows.ts). Statements sent as pictures still use the full `lines`. Parts doubled to ~12,000 characters
+(~110 lines).
+
+**2026-12-20 · What each reply costs** — by: user (asked to check whether the cost makes sense)
+Vercel's free plan keeps no history of requests, and the app didn't record tokens. Now every reply adds up the
+tokens of its AI calls and prices them at list prices (usage.ts): the phone shows it in the folded line under the
+reply ("Thought · 3 steps · $0.04"), and the server logs one `ai-usage` line (sizes and cost, no text). Also the
+whole request is now cached (top-level cache_control), so each tool step of a reply reads the context, statement
+and earlier steps at a tenth of the price instead of paying again.

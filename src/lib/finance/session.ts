@@ -61,7 +61,12 @@ type PendingMatch = {
   summary: ImportSummary;
 };
 
-export type StatementFile = { fileName: string; fileHash: string; part?: { index: number; count: number } };
+export type StatementFile = {
+  fileName: string;
+  fileHash: string;
+  part?: { index: number; count: number };
+  text?: string; // the text read from the PDF (import rows point at its lines)
+};
 
 export type ImportSummary = {
   account: string;

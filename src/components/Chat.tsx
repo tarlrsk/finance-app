@@ -34,6 +34,7 @@ import {
 } from "@/lib/client/chat-store";
 import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
+import { formatUsd } from "@/lib/finance/usage";
 
 const SUGGESTIONS = [
   "ข้าวมันไก่ 60",
@@ -297,6 +298,8 @@ export function Chat({
               ...r,
               cards: [...(r.cards ?? []), event.card],
             }));
+          else if (event.type === "usage")
+            setReply((r) => ({ ...r, cost: (r.cost ?? 0) + event.usd }));
           else if (event.type === "saved")
             setReply(
               (r) => ({
@@ -619,8 +622,8 @@ function Message({
   const saved = (message.receipts?.length ?? 0) > 0;
   return (
     <div className="flex flex-col gap-2">
-      {message.steps && message.steps.length > 0 && (
-        <Steps steps={message.steps} live={live} />
+      {((message.steps?.length ?? 0) > 0 || !!message.cost) && (
+        <Steps steps={message.steps ?? []} live={live} cost={message.cost} />
       )}
       {message.content && (
         <div className="reply">
@@ -700,13 +703,22 @@ function Message({
 }
 
 /** What the AI thought and did: open while the reply is coming, folded into one line once it's done. */
-function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
+function Steps({
+  steps,
+  live,
+  cost,
+}: {
+  steps: Step[];
+  live: boolean;
+  cost?: number;
+}) {
   const [open, setOpen] = useState(false);
   const tools = steps.filter((s) => s.kind === "tool").length;
   const thought = steps.some((s) => s.kind === "thinking" && s.text.trim());
   const summary = [
     thought ? "Thought" : "",
     tools ? `${tools} step${tools === 1 ? "" : "s"}` : "",
+    cost ? formatUsd(cost) : "",
   ]
     .filter(Boolean)
     .join(" · ");

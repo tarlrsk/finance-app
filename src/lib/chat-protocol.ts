@@ -67,6 +67,7 @@ export type ChatEvent =
   | { type: "saved"; receipts: Receipt[]; notes: string[] } // written to the sheet
   | { type: "card"; card: Card } // a budget card or chart, computed from the sheet
   | { type: "save_failed"; message: string }
+  | { type: "usage"; usd: number } // what the AI part of this reply cost (US dollars, list prices)
   | { type: "error"; message: string }
   | { type: "done" };
 

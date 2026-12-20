@@ -9,9 +9,9 @@ const shops = ["POS 7-ELEVEN SUKHUMVIT", "BTS SKYTRAIN", "GRAB* RIDE", "TOPS DAI
 const amounts = [85, 47, 120, 342.5, 1200, 145, 299];
 const lines: string[] = [];
 let balance = 50_000;
-for (let i = 0; i < 110; i++) {
+for (let i = 0; i < 220; i++) {
   const day = String((i % 28) + 1).padStart(2, "0");
-  const month = i < 55 ? "10" : "11";
+  const month = i < 110 ? "10" : "11";
   const amt = amounts[i % amounts.length];
   balance -= amt;
   lines.push(`${day}/${month}/26        ${shops[i % shops.length].padEnd(40)} ${amt.toFixed(2).padStart(10)}                    ${balance.toFixed(2)}`);
@@ -20,9 +20,9 @@ lines.push(`25/11/26        TRANSFER FROM MR NOBODY K.                          
 const TEXT =
   `--- page 1 ---\nTEST BANK Statement of account No. xxx-x-x1234-x   Period 01/10/2026 - 30/11/2026\n` +
   `Date            Description                                Withdrawal        Deposit           Balance\n` +
-  lines.slice(0, 55).join("\n") +
+  lines.slice(0, 110).join("\n") +
   `\n\n--- page 2 ---\n` +
-  lines.slice(55).join("\n");
+  lines.slice(110).join("\n");
 
 const file = { fileName: "oct-nov.pdf", fileHash: "e".repeat(64), pageCount: 2, text: TEXT };
 const kbank = { name: "Test Bank", type: "bank" as const, last4: "1234", statementDay: 0, note: "" };
@@ -38,7 +38,7 @@ describe("long statement in parts", () => {
     expect(store.data.transactions.length + store.data.reviews.length).toBeGreaterThanOrEqual(10);
   }, 300_000);
 
-  it("is split into parts of about 50-60 lines", () => {
+  it("is split into parts of about 100-120 lines", () => {
     expect(parts.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -48,7 +48,10 @@ describe("long statement in parts", () => {
     const s1 = (Date.now() - start) / 1000;
     console.log(`part 1: ${s1.toFixed(0)}s, ${first.store.data.transactions.length} rows, reply: ${first.reply}`);
     expect(s1).toBeLessThan(180);
-    expect(first.store.data.transactions.length + first.store.data.reviews.length).toBeGreaterThanOrEqual(45);
+    expect(first.store.data.transactions.length + first.store.data.reviews.length).toBeGreaterThanOrEqual(100);
+    // The printed text is copied by the code from the numbered line, not retyped by the AI.
+    expect(first.store.data.transactions.some((t) => t.description === "POS 7-ELEVEN SUKHUMVIT")).toBe(true);
+    console.log(`part 1 cost: $${first.events.flatMap((e) => (e.type === "usage" ? [e.usd] : []))[0]?.toFixed(3)}`);
     expect(asksSomething(first.reply), first.reply).toBe(false);
 
     start = Date.now();
@@ -64,7 +67,7 @@ describe("long statement in parts", () => {
     const s2 = (Date.now() - start) / 1000;
     console.log(`last part: ${s2.toFixed(0)}s, reply: ${reply}`);
     expect(s2).toBeLessThan(180);
-    expect(store.data.transactions.length + store.data.reviews.length).toBeGreaterThanOrEqual(100);
+    expect(store.data.transactions.length + store.data.reviews.length).toBeGreaterThanOrEqual(210);
     expect(reply).toMatch(/777|NOBODY/i); // the unknown transfer in is asked about
   }, 800_000);
 });
