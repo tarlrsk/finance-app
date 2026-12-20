@@ -394,14 +394,19 @@ describe("importing through the tool", () => {
       same_as_id: null,
     };
 
-    expect(
-      runTool(
-        s,
-        "resolve_review",
-        { ...none, id: a.id, action: "same_as", same_as_id: "t_cash" },
-        "2026-12-19",
-      ).isError,
-    ).toBe(false);
+    // The reply's context still lists every item as open, so each result says what is really left.
+    const first = runTool(
+      s,
+      "resolve_review",
+      { ...none, id: a.id, action: "same_as", same_as_id: "t_cash" },
+      "2026-12-19",
+    );
+    expect(first.isError).toBe(false);
+    const left = JSON.parse(first.content);
+    expect(left.still_open).toBe(2);
+    expect(left.next).toHaveLength(2);
+    expect(left.next[0]).toContain(b.id);
+    expect(left.next.join()).not.toContain(a.id);
     expect(s.data.transactions[0]).toMatchObject({
       id: "t_cash",
       account: "KBank",
@@ -425,14 +430,15 @@ describe("importing through the tool", () => {
     });
 
     // A refund is money in under the spending category it came from: it lowers Shopping.
-    expect(
-      runTool(
-        s,
-        "resolve_review",
-        { ...none, id: c.id, action: "add", category: "Shopping" },
-        "2026-12-19",
-      ).isError,
-    ).toBe(false);
+    const last = runTool(
+      s,
+      "resolve_review",
+      { ...none, id: c.id, action: "add", category: "Shopping" },
+      "2026-12-19",
+    );
+    expect(last.isError).toBe(false);
+    expect(JSON.parse(last.content)).toMatchObject({ still_open: 0, next: [] });
+    expect(JSON.parse(last.content).note).toBeUndefined();
     expect(s.data.transactions.at(-1)).toMatchObject({
       amount: 10,
       type: "income",

@@ -22,6 +22,7 @@ import {
 import {
   DEFAULT_ACCOUNT_KEY,
   TOTAL_BUDGET,
+  reviewLine,
   type Snapshot,
 } from "@/lib/finance/model";
 import {
@@ -260,10 +261,7 @@ export function buildContext(data: Snapshot, today: string): string {
     lines.push(
       `To review (${open.length} open${open.length > MAX_REVIEWS_IN_CONTEXT ? `, oldest ${MAX_REVIEWS_IN_CONTEXT} shown` : ""}):\n${open
         .slice(0, MAX_REVIEWS_IN_CONTEXT)
-        .map(
-          (r) =>
-            `- ${r.id}: ${r.date} "${r.description}" ฿${r.amount}${r.type === "income" ? " in" : ""} (${r.account}): ${r.question}`,
-        )
+        .map(reviewLine)
         .join("\n")}`,
     );
   }

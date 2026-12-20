@@ -44,7 +44,12 @@ export type Rule = {
   row?: number;
 };
 
-export type MemoryEntry = { key: string; value: string; updatedAt: string; row?: number };
+export type MemoryEntry = {
+  key: string;
+  value: string;
+  updatedAt: string;
+  row?: number;
+};
 
 /** A statement or slip line the app couldn't categorize: waits in the "To review" tab for the user. */
 export type ReviewItem = {
@@ -84,7 +89,7 @@ export type Snapshot = {
   categories: CategoryRow[]; // empty = the default list
   accounts: AccountRow[];
   budgets: BudgetRow[];
-    shared: SharedItem[];
+  shared: SharedItem[];
   people: Person[];
   commitments: Commitment[];
 };
@@ -106,7 +111,12 @@ export type SharedItem = {
 export const newSharedId = () => randomId("s_");
 
 /** A monthly budget (Budgets tab). Category "Total" is a budget for all spending. 0 = no budget. */
-export type BudgetRow = { category: string; amount: number; note: string; row?: number };
+export type BudgetRow = {
+  category: string;
+  amount: number;
+  note: string;
+  row?: number;
+};
 export const TOTAL_BUDGET = "Total";
 
 export const emptySnapshot = (): Snapshot => ({
@@ -118,13 +128,23 @@ export const emptySnapshot = (): Snapshot => ({
   categories: [],
   accounts: [],
   budgets: [],
-    shared: [],
+  shared: [],
   people: [],
   commitments: [],
 });
 
 /** Tabs a row can be deleted from (only when the user asks: see the delete rules in tools.ts). */
-export type DeletableTab = "Transactions" | "Rules" | "Categories" | "Accounts" | "To review" | "Budgets" | "Shared" | "Memory" | "People" | "Commitments";
+export type DeletableTab =
+  | "Transactions"
+  | "Rules"
+  | "Categories"
+  | "Accounts"
+  | "To review"
+  | "Budgets"
+  | "Shared"
+  | "Memory"
+  | "People"
+  | "Commitments";
 
 /** A change to write back after the reply. A delete names the row and what its first cells must still be. */
 export type WriteOp =
@@ -139,18 +159,27 @@ export type WriteOp =
   | { kind: "add-import"; record: ImportRecord }
   | { kind: "update-import"; record: ImportRecord; was: string } // was: the account name before a rename
   | { kind: "add-account"; account: AccountRow }
-  | { kind: "update-account"; account: AccountRow; quiet?: boolean; was?: string } // was: the name before a rename
+  | {
+      kind: "update-account";
+      account: AccountRow;
+      quiet?: boolean;
+      was?: string;
+    } // was: the name before a rename
   | { kind: "add-budget"; budget: BudgetRow }
   | { kind: "update-budget"; budget: BudgetRow; was?: string } // was: the category before a rename
   | { kind: "add-shared"; item: SharedItem }
   | { kind: "update-shared"; item: SharedItem }
-    | { kind: "add-commitment"; item: Commitment }
+  | { kind: "add-commitment"; item: Commitment }
   | { kind: "update-commitment"; item: Commitment; was: string } // was: the name as loaded
   | { kind: "add-person"; person: Person }
   | { kind: "update-person"; person: Person; was: string } // was: the name as loaded
   // Category rows have no id: an update says which row it was (category + subcategory when loaded).
   | { kind: "add-category"; row: CategoryRow }
-  | { kind: "update-category"; row: CategoryRow; was: { category: string; subcategory: string } }
+  | {
+      kind: "update-category";
+      row: CategoryRow;
+      was: { category: string; subcategory: string };
+    }
   // key: the row's first cells as loaded (ID, pattern, name…; category + subcategory). The sheet store checks
   // them again just before deleting, so a row that moved (edited by hand meanwhile) is never deleted by mistake.
   | { kind: "delete"; tab: DeletableTab; row?: number; key: string[] };
@@ -182,10 +211,20 @@ export function receiptOf(tx: Transaction, action: Receipt["action"]): Receipt {
   };
 }
 
+/** One review item as the AI sees it, in the context and in resolve_review's result. */
+export const reviewLine = (r: ReviewItem) =>
+  `- ${r.id}: ${r.date} "${r.description}" ฿${r.amount}${r.type === "income" ? " in" : ""} (${r.account}): ${r.question}`;
+
 export const DEFAULT_ACCOUNT_KEY = "default_account";
 
-export function memoryValue(snapshot: Snapshot, key: string): string | undefined {
-  return snapshot.memory.find((m) => m.key.toLowerCase() === key.toLowerCase())?.value || undefined;
+export function memoryValue(
+  snapshot: Snapshot,
+  key: string,
+): string | undefined {
+  return (
+    snapshot.memory.find((m) => m.key.toLowerCase() === key.toLowerCase())
+      ?.value || undefined
+  );
 }
 
 function randomId(prefix: string): string {

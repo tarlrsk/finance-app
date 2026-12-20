@@ -23,7 +23,11 @@ import {
   paymentsLeft,
   summarize,
 } from "@/lib/finance/commitments";
-import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET } from "@/lib/finance/model";
+import {
+  DEFAULT_ACCOUNT_KEY,
+  TOTAL_BUDGET,
+  reviewLine,
+} from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import type { Session } from "@/lib/finance/session";
@@ -899,6 +903,23 @@ export type ToolName = keyof typeof schemas;
 
 export type ToolResult = { content: string; isError: boolean };
 
+// The To review list in the context was taken when the reply started and stays as it was (it can't be
+// edited mid-reply), so after settling one the AI would still see it as open and ask about it again.
+// The result says what is left instead.
+const NEXT_REVIEWS = 3;
+function reviewsLeft(session: Session) {
+  const open = session.data.reviews.filter((r) => r.status === "open");
+  return {
+    still_open: open.length,
+    next: open.slice(0, NEXT_REVIEWS).map(reviewLine),
+    ...(open.length
+      ? {
+          note: "Ask about these next; the To review list in the context is from before this reply.",
+        }
+      : {}),
+  };
+}
+
 const ok = (v: unknown): ToolResult => ({
   content: JSON.stringify(v),
   isError: false,
@@ -1308,7 +1329,7 @@ export function runTool(
           statementRef: item.ref,
         });
         session.resolveReview(item.id);
-        return ok({ resolved: true, added: tx.id });
+        return ok({ resolved: true, added: tx.id, ...reviewsLeft(session) });
       }
       if (i.action === "same_as") {
         const existing = session.data.transactions.find(
@@ -1325,10 +1346,14 @@ export function runTool(
           statementRef: item.ref,
         });
         session.resolveReview(item.id);
-        return ok({ resolved: true, linked: existing.id });
+        return ok({
+          resolved: true,
+          linked: existing.id,
+          ...reviewsLeft(session),
+        });
       }
       session.resolveReview(item.id);
-      return ok({ resolved: true, skipped: true });
+      return ok({ resolved: true, skipped: true, ...reviewsLeft(session) });
     }
     case "update_transaction": {
       const i = input as z.infer<typeof schemas.update_transaction>;
