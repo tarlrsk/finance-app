@@ -107,16 +107,33 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
           startColumnIndex: 0,
           endColumnIndex: n,
         },
-        cell: {
-          userEnteredFormat: {
-            textFormat: {
-              bold: true,
-              foregroundColorStyle: { rgbColor: WHITE },
+        cell: { userEnteredFormat: { textFormat: { bold: true } } },
+        fields: "userEnteredFormat.textFormat.bold",
+      },
+    },
+    // White header text as a rule on row 1 only: a cell format could be copied to rows the app adds
+    // below it (the first entry of a new sheet would be white on white).
+    {
+      addConditionalFormatRule: {
+        index: 0,
+        rule: {
+          ranges: [
+            {
+              sheetId,
+              startRowIndex: 0,
+              endRowIndex: 1,
+              startColumnIndex: 0,
+              endColumnIndex: n,
             },
+          ],
+          booleanRule: {
+            condition: {
+              type: "CUSTOM_FORMULA",
+              values: [{ userEnteredValue: "=TRUE" }],
+            },
+            format: text(WHITE, { bold: true }),
           },
         },
-        fields:
-          "userEnteredFormat.textFormat.bold,userEnteredFormat.textFormat.foregroundColorStyle",
       },
     },
   ];
