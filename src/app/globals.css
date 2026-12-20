@@ -135,3 +135,9 @@ input,
 textarea {
   font-size: max(16px, 1rem);
 }
+/* One line of the text box is exactly as tall as the 📎 and send buttons (2.5rem), at every text size,
+   even though its text never goes under 16px. */
+.composer-input {
+  line-height: 1.5;
+  padding-block: max(0px, calc((2.5rem - 1.5 * max(16px, 1rem)) / 2));
+}
