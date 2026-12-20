@@ -51,23 +51,35 @@ export type SheetInfo = {
   tabs: TabCheck[];
 };
 
-/** Finds the user's finance sheet (created by this app), or creates it. Then checks its tabs. */
-export async function ensureSheet(accessToken: string, knownId?: string): Promise<SheetInfo> {
+/** The user had a sheet, but it can't be found (trashed, deleted or access removed). */
+export class SheetMissingError extends Error {
+  constructor() {
+    super("The finance sheet can't be found");
+  }
+}
+
+/**
+ * Finds the user's finance sheet (created by this app), then checks its tabs. A new sheet is created only
+ * when `mayCreate`: for a first sign-in, or when the user chose to start a new one. Otherwise a sheet that
+ * has gone missing is reported (SheetMissingError), so data is never quietly split across two sheets.
+ */
+export async function ensureSheet(accessToken: string, knownId?: string, opts: { mayCreate?: boolean } = {}): Promise<SheetInfo> {
   if (knownId) {
     try {
-      return await ensureSheetById(accessToken, knownId);
+      return await ensureSheetById(accessToken, knownId, false);
     } catch (err) {
-      // The remembered sheet is gone (trashed or access removed): look it up again.
+      // The remembered sheet is gone (trashed or access removed): look for another one this app made.
       if (!(err instanceof GoogleApiError) || (err.status !== 404 && err.status !== 403)) throw err;
     }
   }
-  return ensureSheetById(accessToken, undefined);
+  return ensureSheetById(accessToken, undefined, opts.mayCreate ?? false);
 }
 
-async function ensureSheetById(accessToken: string, knownId?: string): Promise<SheetInfo> {
+async function ensureSheetById(accessToken: string, knownId: string | undefined, mayCreate: boolean): Promise<SheetInfo> {
   let spreadsheetId = knownId ?? (await findSheet(accessToken));
   let created = false;
   if (!spreadsheetId) {
+    if (!mayCreate) throw new SheetMissingError();
     spreadsheetId = await createSheet(accessToken);
     created = true;
   }

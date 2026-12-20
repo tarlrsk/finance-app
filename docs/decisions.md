@@ -154,3 +154,9 @@ until settled, and settling records the payback (or the user's own spending for 
 the user says someone owes; users who never split costs never see it in chat. The tab itself is created in
 every sheet (empty until used): making it optional would cost an extra Google request per message.
 
+**2026-12-20 · A missing sheet is asked about, not replaced** — by: Claude (spec step 5)
+If the remembered sheet can't be opened (trashed, deleted, access removed) and no other sheet made by this app
+is found, the app shows "Your finance sheet can't be found" (look again / open Drive trash / start a new sheet)
+instead of creating a new empty one. A sheet is still created automatically on a first sign-in: when neither the
+sign-in cookie nor this phone (a marker kept after sign-out) has used one before.
+

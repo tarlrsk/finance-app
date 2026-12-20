@@ -17,10 +17,13 @@ type State =
   | { kind: "signed-out"; message?: string }
   | { kind: "denied" }
   | { kind: "error"; message: string }
+  | { kind: "missing"; busy?: boolean }
   | { kind: "ready"; boot: Boot; offline?: boolean };
 
 // The last profile and sheet info, so the chat opens instantly; refreshed every time the app opens.
 const BOOT_KEY = "finance-chat:v1:boot";
+// Set once this phone has used a sheet (kept after sign-out): then a missing sheet is asked about, not replaced.
+const HAD_SHEET_KEY = "finance-chat:v1:had-sheet";
 
 function readCachedBoot(): Boot | null {
   try {
@@ -51,38 +54,42 @@ function AppInner() {
     return cached ? { kind: "ready", boot: cached } : { kind: "loading" };
   });
 
+  async function boot(opts: { create?: boolean; signal?: AbortSignal } = {}) {
+    const params = new URLSearchParams();
+    if (localStorage.getItem(HAD_SHEET_KEY)) params.set("had", "1");
+    if (opts.create) params.set("create", "1");
+    try {
+      const res = await fetch(`/api/bootstrap?${params}`, { cache: "no-store", signal: opts.signal });
+      const data = await res.json().catch(() => ({}));
+      if (opts.signal?.aborted) return;
+      if (res.ok) {
+        const boot = data as Boot;
+        // Cache without the "just created" flag, so the welcome note shows only once.
+        localStorage.setItem(BOOT_KEY, JSON.stringify({ ...boot, sheet: { ...boot.sheet, created: false } }));
+        localStorage.setItem(HAD_SHEET_KEY, "1");
+        setState({ kind: "ready", boot });
+      } else if (res.status === 401) {
+        forgetCachedBoot();
+        setState({ kind: "signed-out" });
+      } else if (res.status === 403) {
+        forgetCachedBoot();
+        setState({ kind: "denied" });
+      } else if (res.status === 409 && data.missing) {
+        setState({ kind: "missing" });
+      } else {
+        setState((s) => (s.kind === "ready" ? s : { kind: "error", message: data.error ?? "Could not load your sheet." }));
+      }
+    } catch {
+      if (opts.signal?.aborted) return;
+      setState((s) => (s.kind === "ready" ? { ...s, offline: true } : { kind: "error", message: "No connection." }));
+    }
+  }
+
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/bootstrap", { cache: "no-store" })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (cancelled) return;
-        if (res.ok) {
-          const boot = data as Boot;
-          // Cache without the "just created" flag, so the welcome note shows only once.
-          localStorage.setItem(BOOT_KEY, JSON.stringify({ ...boot, sheet: { ...boot.sheet, created: false } }));
-          setState({ kind: "ready", boot });
-        } else if (res.status === 401) {
-          forgetCachedBoot();
-          setState({ kind: "signed-out" });
-        } else if (res.status === 403) {
-          forgetCachedBoot();
-          setState({ kind: "denied" });
-        } else {
-          setState((s) =>
-            s.kind === "ready" ? s : { kind: "error", message: data.error ?? "Could not load your sheet." },
-          );
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setState((s) =>
-          s.kind === "ready" ? { ...s, offline: true } : { kind: "error", message: "No connection." },
-        );
-      });
-    return () => {
-      cancelled = true;
-    };
+    const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads once when the app opens
+    void boot({ signal: controller.signal });
+    return () => controller.abort();
   }, []);
 
   switch (state.kind) {
@@ -93,6 +100,43 @@ function AppInner() {
     case "denied":
       return (
         <SignIn message="This Google account isn't on the list for this app. Ask the owner to add it, or sign in with another account." />
+      );
+    case "missing":
+      return (
+        <Centered>
+          <Logo />
+          <h1 className="mt-6 text-lg font-semibold">Your finance sheet can&apos;t be found</h1>
+          <p className="mt-2 max-w-sm text-sm text-subtle">
+            It may be in the trash in Google Drive. Restore it there, then look again. Nothing new was created, so your
+            entries aren&apos;t split across two sheets.
+          </p>
+          <div className="mt-6 flex flex-col items-center gap-3">
+            <button
+              className="rounded-full bg-accent px-5 py-2 text-accent-foreground disabled:opacity-60"
+              disabled={state.busy}
+              onClick={() => {
+                setState({ kind: "missing", busy: true });
+                void boot();
+              }}
+            >
+              Look again
+            </button>
+            <a className="text-sm text-subtle underline" href="https://drive.google.com/drive/trash" target="_blank" rel="noreferrer">
+              Open Google Drive trash
+            </a>
+            <button
+              className="mt-4 text-sm text-danger underline disabled:opacity-60"
+              disabled={state.busy}
+              onClick={() => {
+                if (!confirm("Start a new, empty sheet? If you find the old one later, its entries stay there.")) return;
+                setState({ kind: "missing", busy: true });
+                void boot({ create: true });
+              }}
+            >
+              Start a new sheet instead
+            </button>
+          </div>
+        </Centered>
       );
     case "error":
       return (

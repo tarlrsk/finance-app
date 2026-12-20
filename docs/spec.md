@@ -116,6 +116,8 @@ Answer them → "review items settled". Import the same PDF again → "already i
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left
-- [ ] Per-user monthly AI limit; Anthropic workspace spend cap documented
-- [ ] Sheet recovery: if a known sheet can't be found, ask instead of creating a new one;
-      "pick my existing sheet" with Google's file picker
+- [x] Anthropic workspace spend cap documented (docs/setup.md)
+- [ ] Per-user monthly AI limit (needs a place to count usage: decision pending)
+- [x] Sheet recovery: if a known sheet can't be found, ask instead of creating a new one (look again, open
+      Drive trash, or start a new sheet on purpose)
+- [ ] "Pick my existing sheet" with Google's file picker (needs a Google token in the browser: decision pending)

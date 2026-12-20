@@ -31,6 +31,9 @@ In https://platform.claude.com (Claude Console; separate from a claude.ai subscr
 - [x] Add credits under **Billing**
 - [x] Create a workspace `finance-chat` and set its **monthly spend limit** (e.g. $10)
 - [x] Create an API key **in that workspace** → `ANTHROPIC_API_KEY` in `.env.local`
+- [ ] Before inviting friends: raise the workspace limit to fit everyone (roughly $1–3 per active user a month;
+      statements cost the most), and check **Usage** in the Console after the first week. The limit is the hard
+      stop for the whole app: when it is reached, replies fail until next month or until it is raised.
 
 ## 4. Run locally
 - [x] `npm install` then `npm run dev` → http://localhost:3000
