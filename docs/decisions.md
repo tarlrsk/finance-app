@@ -296,3 +296,10 @@ amount and the same bank codes like X1111, or the same reference within a day) a
 amount, never pairing lines whose printed codes differ. A reference alone is no longer a duplicate: KBank repeats a
 biller's code (the expressway's X3333 four times in one week). Rows must have exactly 9 fields (one part came with
 a field too many, which put names in Ref).
+
+**2026-12-20 · The printed time tells identical payments apart** — by: user (asked about two the same in one day)
+Lines in one part are never compared with each other, so identical payments in one part are all kept. But each
+part is checked against what earlier parts saved, so two identical payments on either side of a part break (฿60
+parking at 08:01 and 18:30, same shop code) looked like one. The time now stays in the description, and a
+different printed time means a different payment, even with the same code. A statement sent again has the same
+times, so it is still recognised.

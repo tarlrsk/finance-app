@@ -35,7 +35,7 @@ describe("statement rows", () => {
       type: "expense",
       category: "Shopping",
       merchant: "Shopee",
-      description: "ชำระเงิน K PLUS SHOPEE PAY",
+      description: "08:15 ชำระเงิน K PLUS SHOPEE PAY",
     });
   });
 
@@ -50,7 +50,7 @@ describe("statement rows", () => {
       question: "โอนให้ กีตาร์ 500 คืออะไร?",
     });
     expect(lines[0].description).toBe(
-      "โอนเงิน K PLUS โอนไป SCB X5678 นางสาว กีตาร์ ใจดี",
+      "12:01 โอนเงิน K PLUS โอนไป SCB X5678 นางสาว กีตาร์ ใจดี",
     );
   });
 
@@ -83,7 +83,7 @@ describe("statement rows", () => {
   it("cleans descriptions in other date formats", () => {
     expect(
       cleanDescription("2026-10-01 23:59:01 GRAB* RIDE -145.00 1,000.00"),
-    ).toBe("GRAB* RIDE");
+    ).toBe("23:59:01 GRAB* RIDE");
     expect(cleanDescription("01/10/2569 7-ELEVEN 85.00")).toBe("7-ELEVEN");
     expect(
       cleanDescription(
@@ -139,7 +139,7 @@ describe("import_statement with rows", () => {
     expect(JSON.parse(r.content)).toMatchObject({ added: 1 });
     expect(
       s.data.transactions.find((t) => t.amount === 1200)?.description,
-    ).toBe("ชำระเงิน K PLUS SHOPEE PAY");
+    ).toBe("08:15 ชำระเงิน K PLUS SHOPEE PAY");
   });
 });
 
@@ -257,21 +257,94 @@ describe("several identical payments on one day", () => {
       "05-11-26  18:30  ชำระเงิน เพื่อชำระ Ref X1111 Park & Ride     60.00     940.00",
       "05-11-26  21:10  ชำระเงิน เพื่อชำระ Ref X1111 Park & Ride     60.00     880.00",
     ].join("\n");
-    const row = (n: number) => `${n}|2026-11-05|60|expense|Transport||Park & Ride|X1111|`;
-    const accounts = [{ name: "KBank", type: "bank" as const, last4: "1234", statementDay: 0, note: "" }];
+    const row = (n: number) =>
+      `${n}|2026-11-05|60|expense|Transport||Park & Ride|X1111|`;
+    const accounts = [
+      {
+        name: "KBank",
+        type: "bank" as const,
+        last4: "1234",
+        statementDay: 0,
+        note: "",
+      },
+    ];
     const run = (s: InstanceType<typeof Session>, rows: string) =>
-      JSON.parse(runTool(s, "import_statement", { account: "KBank", rows, lines: [] }, "2026-12-20").content);
+      JSON.parse(
+        runTool(
+          s,
+          "import_statement",
+          { account: "KBank", rows, lines: [] },
+          "2026-12-20",
+        ).content,
+      );
 
     const s = new Session({ ...emptySnapshot(), accounts });
-    s.statement = { fileName: "nov.pdf", fileHash: "e".repeat(64), text, part: { index: 1, count: 2 } };
+    s.statement = {
+      fileName: "nov.pdf",
+      fileHash: "e".repeat(64),
+      text,
+      part: { index: 1, count: 2 },
+    };
     expect(run(s, [row(2), row(3)].join("\n"))).toMatchObject({ added: 2 }); // two on one day: both kept
 
     const again = new Session(structuredClone(s.data));
     again.statement = s.statement;
-    expect(run(again, [row(2), row(3)].join("\n"))).toMatchObject({ added: 0, skipped: 2 }); // sent again: nothing new
+    expect(run(again, [row(2), row(3)].join("\n"))).toMatchObject({
+      added: 0,
+      skipped: 2,
+    }); // sent again: nothing new
 
     const more = new Session(structuredClone(s.data));
     more.statement = s.statement;
-    expect(run(more, [row(2), row(3), row(4)].join("\n"))).toMatchObject({ added: 1, skipped: 2 }); // a third one: added
+    expect(run(more, [row(2), row(3), row(4)].join("\n"))).toMatchObject({
+      added: 1,
+      skipped: 2,
+    }); // a third one: added
+  });
+});
+
+describe("identical payments on either side of a part break", () => {
+  it("are both kept (their printed times differ); the same statement sent again adds neither", async () => {
+    const { Session } = await import("@/lib/finance/session");
+    const { emptySnapshot } = await import("@/lib/finance/model");
+    const { runTool } = await import("@/lib/finance/tools");
+    const accounts = [
+      {
+        name: "KBank",
+        type: "bank" as const,
+        last4: "1234",
+        statementDay: 0,
+        note: "",
+      },
+    ];
+    const part1 =
+      "Statement Account xxx-x-x1234-x\n05-11-26  08:01  ชำระเงิน เพื่อชำระ Ref X1111 Park & Ride     60.00   1,000.00";
+    const part2 =
+      "Statement Account xxx-x-x1234-x\n05-11-26  18:30  ชำระเงิน เพื่อชำระ Ref X1111 Park & Ride     60.00     940.00";
+    const row = "2|2026-11-05|60|expense|Transport||Park & Ride|X1111|";
+    const send = (data: object, text: string, index: number) => {
+      const s = new Session(structuredClone(data) as never);
+      s.statement = {
+        fileName: "nov.pdf",
+        fileHash: "f".repeat(64),
+        text,
+        part: { index, count: 2 },
+      };
+      const r = JSON.parse(
+        runTool(
+          s,
+          "import_statement",
+          { account: "KBank", rows: row, lines: [] },
+          "2026-12-20",
+        ).content,
+      );
+      return { r, data: s.data };
+    };
+    const a = send({ ...emptySnapshot(), accounts }, part1, 1);
+    const b = send(a.data, part2, 2);
+    expect(b.r).toMatchObject({ added: 1 }); // the 18:30 payment is not a copy of the 08:01 one
+    const again1 = send(b.data, part1, 1);
+    const again2 = send(again1.data, part2, 2);
+    expect([again1.r.added, again2.r.added]).toEqual([0, 0]);
   });
 });

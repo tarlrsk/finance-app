@@ -26,14 +26,16 @@ export function numberLines(text: string): string {
 }
 
 const DATE = /\b\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}\b/g;
-const TIME = /\b\d{1,2}:\d{2}(:\d{2})?\b/g;
 const MONEY = /(?<![\w.])[-+]?(\d{1,3}(,\d{3})+|\d+)\.\d{2}(?![\w.])/g; // "1,200.00" or "49915.00"
 
-/** The bank's own words from a statement line: without dates, times and amounts (those have their own columns). */
+/**
+ * The bank's own words from a statement line, without dates and amounts (those have their own columns). The
+ * time stays ("08:01 ชำระเงิน …"): two identical payments on one day differ only by it, and a statement sent
+ * again has the same times (see samePrinted).
+ */
 export function cleanDescription(text: string): string {
   return text
     .replace(DATE, " ")
-    .replace(TIME, " ")
     .replace(MONEY, " ")
     .replace(/\s+/g, " ")
     .trim()

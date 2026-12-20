@@ -83,6 +83,9 @@ const codesOf = (s: string) =>
 
 /** Whether two printed texts are the same payment: true / false, or null when it can't be told (no text). */
 export function samePrinted(a: string, b: string): boolean | null {
+  // Printed times differ: two payments (e.g. ฿60 parking at 08:01 and at 18:30, on either side of a part break).
+  const time = (s: string) => s.match(/\b\d{1,2}:\d{2}\b/)?.[0];
+  if (time(a) && time(b) && time(a) !== time(b)) return false;
   const ca = codesOf(a);
   const cb = codesOf(b);
   if (ca.size && cb.size) return [...ca].some((c) => cb.has(c));
@@ -135,7 +138,8 @@ export function planImport(
     if (
       ref &&
       refOf === ref &&
-      Math.abs(daysBetween(s.item.date, line.date)) <= 1
+      Math.abs(daysBetween(s.item.date, line.date)) <= 1 &&
+      samePrinted(textOf(s), line.description) !== false // not at another printed time
     )
       return true;
     return (
