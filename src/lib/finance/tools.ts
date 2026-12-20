@@ -2,7 +2,11 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { addDays, isIsoDate, weekday as weekdayOf } from "@/lib/finance/dates";
-import { ACCOUNT_TYPES } from "@/lib/finance/accounts";
+import {
+  ACCOUNT_TYPES,
+  numberMatches,
+  statementAccount,
+} from "@/lib/finance/accounts";
 import { cluesFor, labelOf } from "@/lib/finance/habits";
 import { knownNames, similarNames } from "@/lib/finance/names";
 import { PERSON_WHO } from "@/lib/finance/people";
@@ -12,17 +16,39 @@ import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import type { Session } from "@/lib/finance/session";
 import { ROW_FORMAT, parseRows } from "@/lib/finance/statement-rows";
-import { AUTO_RULES_KEY, DUPLICATE_MODE_KEY, INSTRUCTIONS_KEY, MAX_INSTRUCTIONS, MAX_PROFILE, PROFILE_KEY, autoRulesOf } from "@/lib/finance/settings";
+import {
+  AUTO_RULES_KEY,
+  DUPLICATE_MODE_KEY,
+  INSTRUCTIONS_KEY,
+  MAX_INSTRUCTIONS,
+  MAX_PROFILE,
+  PROFILE_KEY,
+  autoRulesOf,
+} from "@/lib/finance/settings";
 
 /** The user asked for a rule, or said yes to one. */
-const AGREES = /กฎ|rule|ใช่|โอเค|ตกลง|ได้เลย|เอาเลย|จำไว้|เซฟ|บันทึกเป็น|\b(yes|yep|ok|okay|sure|save|remember)\b/i;
+const AGREES =
+  /กฎ|rule|ใช่|โอเค|ตกลง|ได้เลย|เอาเลย|จำไว้|เซฟ|บันทึกเป็น|\b(yes|yep|ok|okay|sure|save|remember)\b/i;
 
 /** The user said yes to a delete (or asked for it with "ลบเลย", "go ahead"…), and not no. */
-const CONFIRMS = /ใช่|โอเค|ตกลง|ได้เลย|เอาเลย|ลบเลย|ลบได้|ลบไปเลย|ยืนยัน|ถูกต้อง|^\s*(ครับ|ค่ะ|คับ|จ้า|อือ|เออ)\s*$|\b(yes|yep|yeah|ok|okay|sure|confirm(ed)?|go ahead|do it|delete (it|them))\b/i;
-const REFUSES = /ไม่ใช่|ไม่เอา|ไม่ต้อง|อย่า|ยังไม่|เดี๋ยว|\b(no|nope|don'?t|cancel|wait)\b/i;
-export const confirmsDelete = (text: string) => CONFIRMS.test(text) && !REFUSES.test(text);
+const CONFIRMS =
+  /ใช่|โอเค|ตกลง|ได้เลย|เอาเลย|ลบเลย|ลบได้|ลบไปเลย|ยืนยัน|ถูกต้อง|^\s*(ครับ|ค่ะ|คับ|จ้า|อือ|เออ)\s*$|\b(yes|yep|yeah|ok|okay|sure|confirm(ed)?|go ahead|do it|delete (it|them))\b/i;
+const REFUSES =
+  /ไม่ใช่|ไม่เอา|ไม่ต้อง|อย่า|ยังไม่|เดี๋ยว|\b(no|nope|don'?t|cancel|wait)\b/i;
+export const confirmsDelete = (text: string) =>
+  CONFIRMS.test(text) && !REFUSES.test(text);
 
-const DELETABLE = ["transaction", "rule", "category", "account", "budget", "memory", "review", "shared", "person"] as const;
+const DELETABLE = [
+  "transaction",
+  "rule",
+  "category",
+  "account",
+  "budget",
+  "memory",
+  "review",
+  "shared",
+  "person",
+] as const;
 
 type Tool = Anthropic.Beta.BetaTool;
 
@@ -31,7 +57,11 @@ const str = { type: "string" };
 const num = { type: "number" };
 const typeEnum = { type: "string", enum: ["expense", "income"] };
 
-function tool(name: string, description: string, properties: Record<string, object>): Tool {
+function tool(
+  name: string,
+  description: string,
+  properties: Record<string, object>,
+): Tool {
   return {
     name,
     description,
@@ -50,7 +80,11 @@ function tool(name: string, description: string, properties: Record<string, obje
  * A tool whose fields are all optional, without strict mode: strict tools allow at most 16 nullable
  * fields in total across all tools. Inputs are still checked by the zod schemas below.
  */
-function looseTool(name: string, description: string, properties: Record<string, object>): Tool {
+function looseTool(
+  name: string,
+  description: string,
+  properties: Record<string, object>,
+): Tool {
   return {
     name,
     description,
@@ -64,7 +98,11 @@ function looseTool(name: string, description: string, properties: Record<string,
  * from all strict tools together ("compiled grammar is too large"), so simple, rarely used tools are not
  * strict. Their inputs are still checked by the zod schemas below, and a mistake goes back to the AI.
  */
-function plainTool(name: string, description: string, properties: Record<string, object>): Tool {
+function plainTool(
+  name: string,
+  description: string,
+  properties: Record<string, object>,
+): Tool {
   return { ...tool(name, description, properties), strict: undefined };
 }
 
@@ -73,284 +111,501 @@ function plainTool(name: string, description: string, properties: Record<string,
  * a category added earlier in the same reply can be used at once (the tool list can't change mid-reply).
  */
 export function buildTools(): Tool[] {
-  const categoryEnum = { type: "string", description: "A category from the user's list in the context, exactly as written (or one added in this reply)." };
-  const sub = { ...str, description: "A subcategory of that category from the list in the context, or ''." };
+  const categoryEnum = {
+    type: "string",
+    description:
+      "A category from the user's list in the context, exactly as written (or one added in this reply).",
+  };
+  const sub = {
+    ...str,
+    description:
+      "A subcategory of that category from the list in the context, or ''.",
+  };
   return [
-  tool(
-    "add_transaction",
-    "Record one expense or income in the user's sheet. Use for quick notes like 'ข้าว 60'. One call per item.",
-    {
-      date: { ...str, description: "YYYY-MM-DD (Bangkok). Today unless the user said otherwise." },
-      amount: { ...num, description: "Positive amount in THB." },
-      type: typeEnum,
-      category: categoryEnum,
-      subcategory: sub,
-      merchant: { ...str, description: "Shop or payee as the user wrote it, or '' if none." },
-      note: { ...str, description: "What it was, short (e.g. 'ข้าวมันไก่'), or ''." },
-      account: { ...str, description: "Account or payment method. The default account unless the user named another." },
-      allow_duplicate: nullable({
-        type: "boolean",
-        description: "null normally. true only after the user confirmed that a possible duplicate is a separate payment.",
-      }),
-    },
-  ),
-  tool(
-    "update_transaction",
-    "Change a saved transaction by its id (from '[saved t_…]' lines or search results). status 'void' keeps the row but stops it counting (only when the user wants to keep a record); to delete, use delete_rows. Pass null for fields that don't change.",
-    {
-      id: str,
-      date: nullable(str),
-      amount: nullable(num),
-      type: nullable(typeEnum),
-      category: nullable(categoryEnum),
-      subcategory: nullable(str),
-      merchant: nullable(str),
-      note: nullable(str),
-      account: nullable(str),
-      status: nullable({ type: "string", enum: ["active", "void"] }),
-    },
-  ),
-  tool(
-    "import_statement",
-    "Import the bank or credit card statement attached to this message: every transaction line. The app's code then skips lines already in the sheet, links lines to the user's notes, adds the rest and puts unclear ones in 'To review'. Call once per account in the file. Statement text comes with numbered lines: give 'rows' (short, the code copies the printed text from the line) and lines []. Only for a statement sent as pictures (no numbered text): give 'lines' and rows ''.",
-    {
-      account: {
-        ...str,
-        description: "The exact name from the user's Accounts (match the last 4 digits on the statement). If it is a new account, call save_account first (with type, last 4 and statement day from the statement).",
+    tool(
+      "add_transaction",
+      "Record one expense or income in the user's sheet. Use for quick notes like 'ข้าว 60'. One call per item.",
+      {
+        date: {
+          ...str,
+          description:
+            "YYYY-MM-DD (Bangkok). Today unless the user said otherwise.",
+        },
+        amount: { ...num, description: "Positive amount in THB." },
+        type: typeEnum,
+        category: categoryEnum,
+        subcategory: sub,
+        merchant: {
+          ...str,
+          description: "Shop or payee as the user wrote it, or '' if none.",
+        },
+        note: {
+          ...str,
+          description: "What it was, short (e.g. 'ข้าวมันไก่'), or ''.",
+        },
+        account: {
+          ...str,
+          description:
+            "Account or payment method. The default account unless the user named another.",
+        },
+        allow_duplicate: nullable({
+          type: "boolean",
+          description:
+            "null normally. true only after the user confirmed that a possible duplicate is a separate payment.",
+        }),
       },
-      rows: {
-        ...str,
-        description: `One transaction per row, in statement order, rows separated by a newline: ${ROW_FORMAT}. line = the number in front of the statement line (a transaction printed over two lines: "12-13"). date YYYY-MM-DD (Buddhist years: 2569 → 2026). amount positive, as printed on that line. type expense (money out / card charge) or income (money in / card payment or refund). category only when you are sure (well-known merchant, salary, own-account or card payment = Transfer), else empty: then question = a short question for the user ('โอนให้ นาย ก. 500 คืออะไร?'). subcategory from the list or empty. merchant = clean name if recognisable, else empty. ref = the reference number on the line, or empty. Exactly 9 fields, never a "|" inside one. No other text. Leave out opening/closing balance and total rows. Example: "12|2026-10-01|85|expense|Food|Convenience store|7-Eleven||" and "13|2026-10-01|500|expense||||ABC123|โอนให้ นาย ก. 500 คืออะไร?"`,
+    ),
+    tool(
+      "update_transaction",
+      "Change a saved transaction by its id (from '[saved t_…]' lines or search results). status 'void' keeps the row but stops it counting (only when the user wants to keep a record); to delete, use delete_rows. Pass null for fields that don't change.",
+      {
+        id: str,
+        date: nullable(str),
+        amount: nullable(num),
+        type: nullable(typeEnum),
+        category: nullable(categoryEnum),
+        subcategory: nullable(str),
+        merchant: nullable(str),
+        note: nullable(str),
+        account: nullable(str),
+        status: nullable({ type: "string", enum: ["active", "void"] }),
       },
-      lines: {
-        type: "array",
-        description: "Only for a statement sent as pictures: every transaction line, in statement order. Leave out opening/closing balance and total rows. Else [].",
-        items: {
-          type: "object",
-          properties: {
-            date: { ...str, description: "Transaction date YYYY-MM-DD (convert Buddhist years: 2569 → 2026)." },
-            amount: { ...num, description: "Positive amount." },
-            type: { type: "string", enum: ["expense", "income"], description: "expense = money out / card charge; income = money in / card payment or refund." },
-            description: { ...str, description: "The line's text as printed (merchant, channel, details)." },
-            ref: { ...str, description: "Reference number on the line, or ''." },
-            category: nullable({ ...categoryEnum, description: "Only when you are sure (well-known merchant, salary, own-account or card payment = Transfer). null = ask the user." }),
-            subcategory: sub,
-            merchant: { ...str, description: "Clean merchant name if recognisable, else ''." },
-            question: { ...str, description: "When category is null: a short question for the user, e.g. 'โอนให้ นาย ก. 500 คืออะไร?'. Else ''." },
+    ),
+    tool(
+      "import_statement",
+      "Import the bank or credit card statement attached to this message: every transaction line. The app's code then skips lines already in the sheet, links lines to the user's notes, adds the rest and puts unclear ones in 'To review'. Call once per account in the file. Statement text comes with numbered lines: give 'rows' (short, the code copies the printed text from the line) and lines []. Only for a statement sent as pictures (no numbered text): give 'lines' and rows ''.",
+      {
+        account: {
+          ...str,
+          description:
+            "The exact name from the user's Accounts (match the last 4 digits on the statement). If it is a new account, call save_account first (with type, last 4 and statement day from the statement).",
+        },
+        rows: {
+          ...str,
+          description: `One transaction per row, in statement order, rows separated by a newline: ${ROW_FORMAT}. line = the number in front of the statement line (a transaction printed over two lines: "12-13"). date YYYY-MM-DD (Buddhist years: 2569 → 2026). amount positive, as printed on that line. type expense (money out / card charge) or income (money in / card payment or refund). category only when you are sure (well-known merchant, salary, own-account or card payment = Transfer), else empty: then question = a short question for the user ('โอนให้ นาย ก. 500 คืออะไร?'). subcategory from the list or empty. merchant = clean name if recognisable, else empty. ref = the reference number on the line, or empty. Exactly 9 fields, never a "|" inside one. No other text. Leave out opening/closing balance and total rows. Example: "12|2026-10-01|85|expense|Food|Convenience store|7-Eleven||" and "13|2026-10-01|500|expense||||ABC123|โอนให้ นาย ก. 500 คืออะไร?"`,
+        },
+        lines: {
+          type: "array",
+          description:
+            "Only for a statement sent as pictures: every transaction line, in statement order. Leave out opening/closing balance and total rows. Else [].",
+          items: {
+            type: "object",
+            properties: {
+              date: {
+                ...str,
+                description:
+                  "Transaction date YYYY-MM-DD (convert Buddhist years: 2569 → 2026).",
+              },
+              amount: { ...num, description: "Positive amount." },
+              type: {
+                type: "string",
+                enum: ["expense", "income"],
+                description:
+                  "expense = money out / card charge; income = money in / card payment or refund.",
+              },
+              description: {
+                ...str,
+                description:
+                  "The line's text as printed (merchant, channel, details).",
+              },
+              ref: {
+                ...str,
+                description: "Reference number on the line, or ''.",
+              },
+              category: nullable({
+                ...categoryEnum,
+                description:
+                  "Only when you are sure (well-known merchant, salary, own-account or card payment = Transfer). null = ask the user.",
+              }),
+              subcategory: sub,
+              merchant: {
+                ...str,
+                description: "Clean merchant name if recognisable, else ''.",
+              },
+              question: {
+                ...str,
+                description:
+                  "When category is null: a short question for the user, e.g. 'โอนให้ นาย ก. 500 คืออะไร?'. Else ''.",
+              },
+            },
+            required: [
+              "date",
+              "amount",
+              "type",
+              "description",
+              "ref",
+              "category",
+              "subcategory",
+              "merchant",
+              "question",
+            ],
+            additionalProperties: false,
           },
-          required: ["date", "amount", "type", "description", "ref", "category", "subcategory", "merchant", "question"],
-          additionalProperties: false,
         },
       },
-    },
-  ),
-  plainTool(
-    "decide_matches",
-    "After import_statement: decide every possible match in its 'toDecide' list, in one call. For each, is the statement line the same payment as one of its candidate notes? Judge by merchant names and descriptions (use the statement names the user taught you: People, and Memory's name_…), dates (cards often post 1-5 days later) and amounts (tips, fees, typos, exchange rates). 'unsure' when in doubt: the user is asked.",
-    {
-      decisions: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            match_id: { ...str, description: "m1, m2, … from toDecide" },
-            decision: { type: "string", enum: ["same", "different", "unsure"] },
-            same_as_id: { ...str, description: "For 'same' (or your best guess when 'unsure'): the candidate's id. Else ''." },
-            reason: { ...str, description: "A few words, in the user's language, e.g. 'TrueMoney ที่ 7-11 วันเดียวกัน'." },
+    ),
+    plainTool(
+      "decide_matches",
+      "After import_statement: decide every possible match in its 'toDecide' list, in one call. For each, is the statement line the same payment as one of its candidate notes? Judge by merchant names and descriptions (use the statement names the user taught you: People, and Memory's name_…), dates (cards often post 1-5 days later) and amounts (tips, fees, typos, exchange rates). 'unsure' when in doubt: the user is asked.",
+      {
+        decisions: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              match_id: { ...str, description: "m1, m2, … from toDecide" },
+              decision: {
+                type: "string",
+                enum: ["same", "different", "unsure"],
+              },
+              same_as_id: {
+                ...str,
+                description:
+                  "For 'same' (or your best guess when 'unsure'): the candidate's id. Else ''.",
+              },
+              reason: {
+                ...str,
+                description:
+                  "A few words, in the user's language, e.g. 'TrueMoney ที่ 7-11 วันเดียวกัน'.",
+              },
+            },
+            required: ["match_id", "decision", "same_as_id", "reason"],
+            additionalProperties: false,
           },
-          required: ["match_id", "decision", "same_as_id", "reason"],
-          additionalProperties: false,
         },
       },
-    },
-  ),
-  tool(
-    "resolve_review",
-    "Settle an item from 'To review' (ids r_…) after the user answers. 'add' records it with the category; 'same_as' means it is the same payment as an existing transaction (same_as_id), which gets linked and corrected to the statement's amount and account instead of adding a double; 'skip' records nothing (not a real expense, or already counted). Pass null for unused fields.",
-    {
-      id: str,
-      action: { type: "string", enum: ["add", "same_as", "skip"] },
-      category: nullable(categoryEnum),
-      subcategory: nullable(str),
-      merchant: nullable(str),
-      note: nullable(str),
-      same_as_id: nullable(str),
-    },
-  ),
-  tool(
-    "read_month_totals",
-    "Totals for one month: spent (excluding transfers), income, and spending by category. Follows the user's month start day: the result's from/to give the dates covered.",
-    { month: { ...str, description: "YYYY-MM, the month's name (e.g. this month from the context)" } },
-  ),
-  looseTool(
-    "search_transactions",
-    "Find saved transactions (newest first). Use for questions about older or specific spending. Leave out unused filters.",
-    {
-      text: { ...str, description: "Matches merchant, note, category, account or the statement/slip text (e.g. a name as the bank printed it)." },
-      from: { ...str, description: "YYYY-MM-DD inclusive" },
-      to: { ...str, description: "YYYY-MM-DD inclusive" },
-      category: categoryEnum,
-      min_amount: num,
-      max_amount: num,
-      include_void: { type: "boolean" },
-      limit: { type: "integer", description: "1-50, default 20" },
-    },
-  ),
-  tool(
-    "save_rule",
-    "Remember how to categorize a word or merchant, so the same note is logged instantly next time. 'exact' = the whole note label equals the pattern (e.g. 'ข้าว'); 'contains' = the pattern appears inside a longer description (e.g. 'GRAB' in bank statements).",
-    {
-      pattern: { ...str, description: "The label as the user writes it, without amount, date or account." },
-      match: { type: "string", enum: ["exact", "contains"] },
-      category: categoryEnum,
-      subcategory: sub,
-      merchant: { ...str, description: "Clean merchant name, or ''." },
-      type: typeEnum,
-    },
-  ),
-  plainTool(
-    "save_memory",
-    `Remember a fact or setting in the user's Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), '${DUPLICATE_MODE_KEY}' (auto/ask), '${AUTO_RULES_KEY}' (on/off), '${INSTRUCTIONS_KEY}' (the user's own instructions for you, the full text), goals, debts, budgets, what a statement name means ('name_…'). Overwrites the same key.`,
-    {
-      key: { ...str, description: `Short snake_case key, e.g. '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}', 'goal_trip_japan'.` },
-      value: str,
-    },
-  ),
-  plainTool(
-    "set_budget",
-    `Set a monthly budget for a spending category, or '${TOTAL_BUDGET}' for all spending. It applies every month until changed. amount 0 removes it.`,
-    {
-      category: { ...str, description: `A spending category from the list, or '${TOTAL_BUDGET}'.` },
-      amount: { type: "number", description: "Baht per month; 0 = no budget." },
-    },
-  ),
-  plainTool(
-    "show_chart",
-    "Show a card in the chat, computed from the sheet: 'budget' (spent vs budget per category, days left), 'categories' (spending by category for a month), 'trend' (spending per month for the last few months, all or one category), 'compare' (a month against the one before, by category). The card shows the numbers, so your reply only needs the takeaway.",
-    {
-      kind: { type: "string", enum: ["budget", "categories", "trend", "compare"] },
-      month: { ...str, description: "YYYY-MM (the period's name), or '' for this month." },
-      months: { type: "integer", description: "For 'trend': how many months, 2-12 (6 if unsure). Else 0." },
-      category: { ...str, description: "For 'trend': one category, or '' for all spending. Else ''." },
-    },
-  ),
-  plainTool(
-    "record_shared",
-    "Track money shared with someone, only when the user says it (\"Aom owes me 598\", \"I owe Mum 300\"). Record the purchase itself with add_transaction first (the full amount the user paid) and pass its id.",
-    {
-      person: { ...str, description: "Who, as the user calls them." },
-      amount: { type: "number", description: "Baht still owed." },
-      direction: { type: "string", enum: ["they_owe", "i_owe"], description: "they_owe: they owe the user; i_owe: the user owes them." },
-      description: { ...str, description: "What for, e.g. 'dinner at MK'." },
-      date: { ...str, description: "YYYY-MM-DD, or '' for today." },
-      transaction_id: { ...str, description: "The purchase's id (t_…), or ''." },
-    },
-  ),
-  plainTool(
-    "settle_shared",
-    "Someone paid back (they_owe), or the user paid someone back (i_owe). Marks the item settled (or lowers it for a part payment) and records the money: a payback under the purchase's spending category (lowers that spending, not income), or the user's own spending when they pay.",
-    {
-      id: { ...str, description: "The shared item (s_…) from the context." },
-      amount: { type: "number", description: "Baht paid back; 0 = all of it." },
-      date: { ...str, description: "YYYY-MM-DD, or '' for today." },
-      account: { ...str, description: "Account the money went into or out of, or '' for the default." },
-      category: { ...str, description: "Spending category, or '' to use the purchase's category." },
-      payback_transaction_id: {
-        ...str,
-        description: "If the money is already in the sheet (e.g. a statement line just added), its id; '' to record it now.",
+    ),
+    tool(
+      "resolve_review",
+      "Settle an item from 'To review' (ids r_…) after the user answers. 'add' records it with the category; 'same_as' means it is the same payment as an existing transaction (same_as_id), which gets linked and corrected to the statement's amount and account instead of adding a double; 'skip' records nothing (not a real expense, or already counted). Pass null for unused fields.",
+      {
+        id: str,
+        action: { type: "string", enum: ["add", "same_as", "skip"] },
+        category: nullable(categoryEnum),
+        subcategory: nullable(str),
+        merchant: nullable(str),
+        note: nullable(str),
+        same_as_id: nullable(str),
       },
-    },
-  ),
-  plainTool(
-    "save_account",
-    "Add one of the user's accounts to their Accounts tab, or update it (same name). Use when the user names a new bank account, card or wallet, or a statement is for an account not in the list. Ask the user for a short name if unsure (e.g. 'KBank', 'KTC card').",
-    {
-      name: { ...str, description: "Short, exact name the user will recognise, e.g. 'KBank', 'KTC card', 'TrueMoney', 'Cash'." },
-      type: { type: "string", enum: [...ACCOUNT_TYPES] },
-      last4: { ...str, description: "Last 4 digits of the account or card number, or ''." },
-      statement_day: { type: "integer", description: "Day of the month the statement closes (cards), or 0 if unknown." },
-      note: { ...str, description: "Anything useful, e.g. 'salary account', 'shared with partner', or ''." },
-    },
-  ),
-  plainTool(
-    "save_person",
-    "Remember someone the user sends money to or gets money from (their People tab), or change what is saved: the name the user calls them, the names banks print for them on statements and slips, who they are, and the usual category of money sent to them. Use when the user tells you (\"Guitar is my girlfriend\", \"NATTHAPAT K is Guitar\", \"that name is me\") or says yes to remembering. Statement lines naming them are then labelled with their name, and sorted by their usual category.",
-    {
-      name: { ...str, description: "The name the user calls them (or a statement name already saved for them)." },
-      new_name: { ...str, description: "To rename them, the new name. Else ''." },
-      add_names: { type: "array", items: str, description: "Names as printed on statements or slips to add (e.g. 'NATTHAPAT K', 'นาย ธนกร ส'), or []." },
-      remove_names: { type: "array", items: str, description: "Statement names to take off them, or []." },
-      who: nullable({ type: "string", enum: [...PERSON_WHO], description: "me = the user's own name (money between their own accounts at different banks is Transfer). null = unchanged (new people: 'other')." }),
-      category: nullable({ ...str, description: "Usual category for money sent to them, only when the user said so (e.g. their partner: 'Family & partner'). '' = none, null = unchanged." }),
-      subcategory: nullable({ ...str, description: "A subcategory of that category, '' or null." }),
-      note: nullable({ ...str, description: "Anything useful, '' or null." }),
-      is_new: { type: "boolean", description: "true only when the user said this is a different person from a similar saved name. Else false." },
-    },
-  ),
-  plainTool(
-    "look_into",
-    "Gather what the sheet says about one record the user or you don't recognise: earlier records with the same name or printed text, records with the same amount in the last year, a monthly payment it fits (subscription, bill), and other spending that day. Use for 'what was this?' and for review items before asking the user. Facts only: you make the guess.",
-    { id: { ...str, description: "A transaction id (t_…) or review id (r_…)." } },
-  ),
-  plainTool(
-    "rename_merchant",
-    "Write one spelling for a merchant or person on all its transactions (e.g. 'Starbuck' → 'Starbucks', 'Ize' → 'ไอซ์'). More than one transaction needs the user's yes first: the tool says so.",
-    {
-      from: { ...str, description: "The merchant as written on the transactions." },
-      to: { ...str, description: "The spelling to use." },
-    },
-  ),
-  plainTool(
-    "edit_category",
-    "Change the user's own category list (their Categories tab), only when they ask: add a category or subcategory, rename one (past transactions, rules and budgets follow), hide one they don't use (old entries keep it), or unhide it. A new or renamed one can be used straight away in this reply.",
-    {
-      action: { type: "string", enum: ["add", "rename", "hide", "unhide"] },
-      category: { ...str, description: "The category (for 'add': the new one, or the existing one a subcategory goes under)." },
-      subcategory: { ...str, description: "A subcategory of it, or '' for the whole category." },
-      new_name: { ...str, description: "For 'rename': the new name. Else ''." },
-      kind: { type: "string", enum: ["expense", "income", "transfer", ""], description: "For adding a new category: expense (spending), income, or transfer (neither). Else ''." },
-    },
-  ),
-  plainTool(
-    "delete_rows",
-    "Delete rows from the user's sheet when they ask. Undoing a transaction just saved (this reply or the '[saved t_…]' lines of the previous one) is done at once; anything else needs the user's yes first: the tool says so, then list exactly what will go and ask. A category or account still used by transactions needs move_to (another one; this is also how two categories are merged) or with_transactions true (delete those too): ask the user which.",
-    {
-      what: { type: "string", enum: [...DELETABLE] },
-      items: {
-        type: "array",
-        items: str,
-        description:
-          "What to delete: transaction ids (t_…), rule patterns, category names ('Food', or 'Food > Coffee' for a subcategory), account names, budget categories, memory keys, review ids (r_…), shared ids (s_…) or people's names.",
+    ),
+    tool(
+      "read_month_totals",
+      "Totals for one month: spent (excluding transfers), income, and spending by category. Follows the user's month start day: the result's from/to give the dates covered.",
+      {
+        month: {
+          ...str,
+          description:
+            "YYYY-MM, the month's name (e.g. this month from the context)",
+        },
       },
-      move_to: { ...str, description: "For a category or account in use: where its transactions go (a category, 'Food > Coffee'-style subcategory of the same category, or an account). Else ''." },
-      with_transactions: { type: "boolean", description: "For a category or account: delete its transactions too. Else false." },
-    },
-  ),
-  plainTool(
-    "switch_rule",
-    "Turn a saved rule off (it stays in the Rules tab but is no longer used) or back on, when the user asks. To change what a rule does, use save_rule with the same pattern instead.",
-    {
-      pattern: { ...str, description: "The rule's pattern, as in the context." },
-      on: { type: "boolean", description: "false = turn off, true = turn back on." },
-    },
-  ),
-  plainTool(
-    "rename_account",
-    "Rename one of the user's accounts when they ask (e.g. to the bank's real name). Past transactions, statement imports and the default account follow.",
-    {
-      name: { ...str, description: "The account, as in the context." },
-      new_name: { ...str, description: "The new name." },
-    },
-  ),
-  plainTool(
-    "close_account",
-    "Mark an account closed when the user stops using it (kept for old entries and statements; new entries can't use it), or reopen it.",
-    {
-      name: { ...str, description: "The account, as in the context." },
-      closed: { type: "boolean", description: "true = close, false = reopen." },
-    },
-  ),
-];
+    ),
+    looseTool(
+      "search_transactions",
+      "Find saved transactions (newest first). Use for questions about older or specific spending. Leave out unused filters.",
+      {
+        text: {
+          ...str,
+          description:
+            "Matches merchant, note, category, account or the statement/slip text (e.g. a name as the bank printed it).",
+        },
+        from: { ...str, description: "YYYY-MM-DD inclusive" },
+        to: { ...str, description: "YYYY-MM-DD inclusive" },
+        category: categoryEnum,
+        min_amount: num,
+        max_amount: num,
+        include_void: { type: "boolean" },
+        limit: { type: "integer", description: "1-50, default 20" },
+      },
+    ),
+    tool(
+      "save_rule",
+      "Remember how to categorize a word or merchant, so the same note is logged instantly next time. 'exact' = the whole note label equals the pattern (e.g. 'ข้าว'); 'contains' = the pattern appears inside a longer description (e.g. 'GRAB' in bank statements).",
+      {
+        pattern: {
+          ...str,
+          description:
+            "The label as the user writes it, without amount, date or account.",
+        },
+        match: { type: "string", enum: ["exact", "contains"] },
+        category: categoryEnum,
+        subcategory: sub,
+        merchant: { ...str, description: "Clean merchant name, or ''." },
+        type: typeEnum,
+      },
+    ),
+    plainTool(
+      "save_memory",
+      `Remember a fact or setting in the user's Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), '${DUPLICATE_MODE_KEY}' (auto/ask), '${AUTO_RULES_KEY}' (on/off), '${INSTRUCTIONS_KEY}' (the user's own instructions for you, the full text), goals, debts, budgets, what a statement name means ('name_…'). Overwrites the same key.`,
+      {
+        key: {
+          ...str,
+          description: `Short snake_case key, e.g. '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}', 'goal_trip_japan'.`,
+        },
+        value: str,
+      },
+    ),
+    plainTool(
+      "set_budget",
+      `Set a monthly budget for a spending category, or '${TOTAL_BUDGET}' for all spending. It applies every month until changed. amount 0 removes it.`,
+      {
+        category: {
+          ...str,
+          description: `A spending category from the list, or '${TOTAL_BUDGET}'.`,
+        },
+        amount: {
+          type: "number",
+          description: "Baht per month; 0 = no budget.",
+        },
+      },
+    ),
+    plainTool(
+      "show_chart",
+      "Show a card in the chat, computed from the sheet: 'budget' (spent vs budget per category, days left), 'categories' (spending by category for a month), 'trend' (spending per month for the last few months, all or one category), 'compare' (a month against the one before, by category). The card shows the numbers, so your reply only needs the takeaway.",
+      {
+        kind: {
+          type: "string",
+          enum: ["budget", "categories", "trend", "compare"],
+        },
+        month: {
+          ...str,
+          description: "YYYY-MM (the period's name), or '' for this month.",
+        },
+        months: {
+          type: "integer",
+          description:
+            "For 'trend': how many months, 2-12 (6 if unsure). Else 0.",
+        },
+        category: {
+          ...str,
+          description:
+            "For 'trend': one category, or '' for all spending. Else ''.",
+        },
+      },
+    ),
+    plainTool(
+      "record_shared",
+      'Track money shared with someone, only when the user says it ("Aom owes me 598", "I owe Mum 300"). Record the purchase itself with add_transaction first (the full amount the user paid) and pass its id.',
+      {
+        person: { ...str, description: "Who, as the user calls them." },
+        amount: { type: "number", description: "Baht still owed." },
+        direction: {
+          type: "string",
+          enum: ["they_owe", "i_owe"],
+          description:
+            "they_owe: they owe the user; i_owe: the user owes them.",
+        },
+        description: { ...str, description: "What for, e.g. 'dinner at MK'." },
+        date: { ...str, description: "YYYY-MM-DD, or '' for today." },
+        transaction_id: {
+          ...str,
+          description: "The purchase's id (t_…), or ''.",
+        },
+      },
+    ),
+    plainTool(
+      "settle_shared",
+      "Someone paid back (they_owe), or the user paid someone back (i_owe). Marks the item settled (or lowers it for a part payment) and records the money: a payback under the purchase's spending category (lowers that spending, not income), or the user's own spending when they pay.",
+      {
+        id: { ...str, description: "The shared item (s_…) from the context." },
+        amount: {
+          type: "number",
+          description: "Baht paid back; 0 = all of it.",
+        },
+        date: { ...str, description: "YYYY-MM-DD, or '' for today." },
+        account: {
+          ...str,
+          description:
+            "Account the money went into or out of, or '' for the default.",
+        },
+        category: {
+          ...str,
+          description:
+            "Spending category, or '' to use the purchase's category.",
+        },
+        payback_transaction_id: {
+          ...str,
+          description:
+            "If the money is already in the sheet (e.g. a statement line just added), its id; '' to record it now.",
+        },
+      },
+    ),
+    plainTool(
+      "save_account",
+      "Add one of the user's accounts to their Accounts tab, or update it (same name). Use when the user names a new bank account, card or wallet, or a statement is for an account not in the list. Name it 'Bank · Type · last 4' (e.g. 'KBank · Savings · 1111', 'KTC · Card · 2222'; 'Cash' for cash), never after the app or channel a payment was made in ('MAKE by KBank', 'K PLUS').",
+      {
+        name: {
+          ...str,
+          description:
+            "'Bank · Type · last 4', e.g. 'KBank · Savings · 1111', 'KTC · Card · 2222', 'TrueMoney · Wallet · 1234'; 'Cash' for cash.",
+        },
+        type: { type: "string", enum: [...ACCOUNT_TYPES] },
+        last4: {
+          ...str,
+          description: "Last 4 digits of the account or card number, or ''.",
+        },
+        statement_day: {
+          type: "integer",
+          description:
+            "Day of the month the statement closes (cards), or 0 if unknown.",
+        },
+        note: {
+          ...str,
+          description:
+            "Anything useful, e.g. 'salary account', 'shared with partner', or ''.",
+        },
+      },
+    ),
+    plainTool(
+      "save_person",
+      'Remember someone the user sends money to or gets money from (their People tab), or change what is saved: the name the user calls them, the names banks print for them on statements and slips, who they are, and the usual category of money sent to them. Use when the user tells you ("Guitar is my girlfriend", "NATTHAPAT K is Guitar", "that name is me") or says yes to remembering. Statement lines naming them are then labelled with their name, and sorted by their usual category.',
+      {
+        name: {
+          ...str,
+          description:
+            "The name the user calls them (or a statement name already saved for them).",
+        },
+        new_name: {
+          ...str,
+          description: "To rename them, the new name. Else ''.",
+        },
+        add_names: {
+          type: "array",
+          items: str,
+          description:
+            "Names as printed on statements or slips to add (e.g. 'NATTHAPAT K', 'นาย ธนกร ส'), or [].",
+        },
+        remove_names: {
+          type: "array",
+          items: str,
+          description: "Statement names to take off them, or [].",
+        },
+        who: nullable({
+          type: "string",
+          enum: [...PERSON_WHO],
+          description:
+            "me = the user's own name (money between their own accounts at different banks is Transfer). null = unchanged (new people: 'other').",
+        }),
+        category: nullable({
+          ...str,
+          description:
+            "Usual category for money sent to them, only when the user said so (e.g. their partner: 'Family & partner'). '' = none, null = unchanged.",
+        }),
+        subcategory: nullable({
+          ...str,
+          description: "A subcategory of that category, '' or null.",
+        }),
+        note: nullable({ ...str, description: "Anything useful, '' or null." }),
+        is_new: {
+          type: "boolean",
+          description:
+            "true only when the user said this is a different person from a similar saved name. Else false.",
+        },
+      },
+    ),
+    plainTool(
+      "look_into",
+      "Gather what the sheet says about one record the user or you don't recognise: earlier records with the same name or printed text, records with the same amount in the last year, a monthly payment it fits (subscription, bill), and other spending that day. Use for 'what was this?' and for review items before asking the user. Facts only: you make the guess.",
+      {
+        id: {
+          ...str,
+          description: "A transaction id (t_…) or review id (r_…).",
+        },
+      },
+    ),
+    plainTool(
+      "rename_merchant",
+      "Write one spelling for a merchant or person on all its transactions (e.g. 'Starbuck' → 'Starbucks', 'Ize' → 'ไอซ์'). More than one transaction needs the user's yes first: the tool says so.",
+      {
+        from: {
+          ...str,
+          description: "The merchant as written on the transactions.",
+        },
+        to: { ...str, description: "The spelling to use." },
+      },
+    ),
+    plainTool(
+      "edit_category",
+      "Change the user's own category list (their Categories tab), only when they ask: add a category or subcategory, rename one (past transactions, rules and budgets follow), hide one they don't use (old entries keep it), or unhide it. A new or renamed one can be used straight away in this reply.",
+      {
+        action: { type: "string", enum: ["add", "rename", "hide", "unhide"] },
+        category: {
+          ...str,
+          description:
+            "The category (for 'add': the new one, or the existing one a subcategory goes under).",
+        },
+        subcategory: {
+          ...str,
+          description: "A subcategory of it, or '' for the whole category.",
+        },
+        new_name: {
+          ...str,
+          description: "For 'rename': the new name. Else ''.",
+        },
+        kind: {
+          type: "string",
+          enum: ["expense", "income", "transfer", ""],
+          description:
+            "For adding a new category: expense (spending), income, or transfer (neither). Else ''.",
+        },
+      },
+    ),
+    plainTool(
+      "delete_rows",
+      "Delete rows from the user's sheet when they ask. Undoing a transaction just saved (this reply or the '[saved t_…]' lines of the previous one) is done at once; anything else needs the user's yes first: the tool says so, then list exactly what will go and ask. A category or account still used by transactions needs move_to (another one; this is also how two categories are merged) or with_transactions true (delete those too): ask the user which.",
+      {
+        what: { type: "string", enum: [...DELETABLE] },
+        items: {
+          type: "array",
+          items: str,
+          description:
+            "What to delete: transaction ids (t_…), rule patterns, category names ('Food', or 'Food > Coffee' for a subcategory), account names, budget categories, memory keys, review ids (r_…), shared ids (s_…) or people's names.",
+        },
+        move_to: {
+          ...str,
+          description:
+            "For a category or account in use: where its transactions go (a category, 'Food > Coffee'-style subcategory of the same category, or an account). Else ''.",
+        },
+        with_transactions: {
+          type: "boolean",
+          description:
+            "For a category or account: delete its transactions too. Else false.",
+        },
+      },
+    ),
+    plainTool(
+      "switch_rule",
+      "Turn a saved rule off (it stays in the Rules tab but is no longer used) or back on, when the user asks. To change what a rule does, use save_rule with the same pattern instead.",
+      {
+        pattern: {
+          ...str,
+          description: "The rule's pattern, as in the context.",
+        },
+        on: {
+          type: "boolean",
+          description: "false = turn off, true = turn back on.",
+        },
+      },
+    ),
+    plainTool(
+      "rename_account",
+      "Rename one of the user's accounts when they ask (e.g. to the bank's real name). Past transactions, statement imports and the default account follow.",
+      {
+        name: { ...str, description: "The account, as in the context." },
+        new_name: { ...str, description: "The new name." },
+      },
+    ),
+    plainTool(
+      "close_account",
+      "Mark an account closed when the user stops using it (kept for old entries and statements; new entries can't use it), or reopen it.",
+      {
+        name: { ...str, description: "The account, as in the context." },
+        closed: {
+          type: "boolean",
+          description: "true = close, false = reopen.",
+        },
+      },
+    ),
+  ];
 }
 
 /** The tools with the default categories (tests). */
@@ -366,7 +621,9 @@ export const WEB_SEARCH_TOOL: Anthropic.Beta.BetaWebSearchTool20260318 = {
 
 // --- validation -------------------------------------------------------------
 
-const isoDate = z.string().refine(isIsoDate, "must be a real date as YYYY-MM-DD");
+const isoDate = z
+  .string()
+  .refine(isIsoDate, "must be a real date as YYYY-MM-DD");
 const amount = z.number().positive().max(10_000_000);
 const category = z.string().trim().min(1).max(40); // checked against the user's list in runTool
 const subcategory = z.string().trim().max(40);
@@ -475,13 +732,19 @@ const schemas = {
     amount: z.number().positive().max(100_000_000),
     direction: z.enum(["they_owe", "i_owe"]),
     description: z.string().trim().max(200),
-    date: z.string().trim().refine((d) => d === "" || isIsoDate(d), "date must be YYYY-MM-DD or ''"),
+    date: z
+      .string()
+      .trim()
+      .refine((d) => d === "" || isIsoDate(d), "date must be YYYY-MM-DD or ''"),
     transaction_id: z.string().trim().max(40),
   }),
   settle_shared: z.object({
     id: z.string().trim().min(1).max(40),
     amount: z.number().min(0).max(100_000_000),
-    date: z.string().trim().refine((d) => d === "" || isIsoDate(d), "date must be YYYY-MM-DD or ''"),
+    date: z
+      .string()
+      .trim()
+      .refine((d) => d === "" || isIsoDate(d), "date must be YYYY-MM-DD or ''"),
     account: z.string().trim().max(60),
     category: z.string().trim().max(40),
     payback_transaction_id: z.string().trim().max(40),
@@ -489,7 +752,10 @@ const schemas = {
   save_account: z.object({
     name: z.string().trim().min(1).max(40),
     type: z.enum(ACCOUNT_TYPES),
-    last4: z.string().trim().regex(/^(\d{4})?$/, "last4 must be 4 digits or ''"),
+    last4: z
+      .string()
+      .trim()
+      .regex(/^(\d{4})?$/, "last4 must be 4 digits or ''"),
     statement_day: z.number().int().min(0).max(31),
     note: z.string().max(200),
   }),
@@ -505,7 +771,10 @@ const schemas = {
     is_new: z.boolean().default(false),
   }),
   look_into: z.object({ id: z.string().trim().min(1).max(40) }),
-  rename_merchant: z.object({ from: z.string().trim().min(1).max(100), to: z.string().trim().min(1).max(100) }),
+  rename_merchant: z.object({
+    from: z.string().trim().min(1).max(100),
+    to: z.string().trim().min(1).max(100),
+  }),
   edit_category: z.object({
     action: z.enum(["add", "rename", "hide", "unhide"]),
     category: z.string().trim().min(1).max(40),
@@ -519,17 +788,32 @@ const schemas = {
     move_to: z.string().trim().max(80),
     with_transactions: z.boolean(),
   }),
-  switch_rule: z.object({ pattern: z.string().trim().min(1).max(60), on: z.boolean() }),
-  rename_account: z.object({ name: z.string().trim().min(1).max(60), new_name: z.string().trim().min(1).max(40) }),
-  close_account: z.object({ name: z.string().trim().min(1).max(60), closed: z.boolean() }),
+  switch_rule: z.object({
+    pattern: z.string().trim().min(1).max(60),
+    on: z.boolean(),
+  }),
+  rename_account: z.object({
+    name: z.string().trim().min(1).max(60),
+    new_name: z.string().trim().min(1).max(40),
+  }),
+  close_account: z.object({
+    name: z.string().trim().min(1).max(60),
+    closed: z.boolean(),
+  }),
 } as const;
 
 export type ToolName = keyof typeof schemas;
 
 export type ToolResult = { content: string; isError: boolean };
 
-const ok = (v: unknown): ToolResult => ({ content: JSON.stringify(v), isError: false });
-const fail = (message: string): ToolResult => ({ content: message, isError: true });
+const ok = (v: unknown): ToolResult => ({
+  content: JSON.stringify(v),
+  isError: false,
+});
+const fail = (message: string): ToolResult => ({
+  content: message,
+  isError: true,
+});
 
 /** Checks a category (and subcategory) against the user's list; returns the names as written there. */
 function checkCategory(
@@ -545,15 +829,24 @@ function checkCategory(
       `Unknown category '${category}'. Use one from the user's list: ${cats.names.join(", ")}. If the user wants a new one, add it with edit_category first.`,
     );
   }
-  if (cats.isHidden(name)) return fail(`The user hid '${name}'. Use another category, or ask whether to unhide it (edit_category).`);
+  if (cats.isHidden(name))
+    return fail(
+      `The user hid '${name}'. Use another category, or ask whether to unhide it (edit_category).`,
+    );
   // Money in under a spending category is a payback or refund (it lowers that spending).
   const payback = type === "income" && cats.kindOf(name) === "expense";
-  if (!payback && !cats.fits(type, name)) return fail(`'${name}' is not a spending category.`);
+  if (!payback && !cats.fits(type, name))
+    return fail(`'${name}' is not a spending category.`);
   const subcategory = cats.findSub(name, sub ?? "");
   if (subcategory === undefined) {
-    if (cats.findHiddenSub(name, sub ?? "")) return fail(`The user hid '${name} > ${sub}'. Use another subcategory or ''.`);
+    if (cats.findHiddenSub(name, sub ?? ""))
+      return fail(
+        `The user hid '${name} > ${sub}'. Use another subcategory or ''.`,
+      );
     const options = cats.subcategories(name);
-    return fail(`'${sub}' is not a subcategory of ${name}. Use one of: ${options.join(", ") || "(none)"}, or ''.`);
+    return fail(
+      `'${sub}' is not a subcategory of ${name}. Use one of: ${options.join(", ") || "(none)"}, or ''.`,
+    );
   }
   return { category: name, subcategory };
 }
@@ -570,10 +863,14 @@ const splitCategory = (s: string): [string, string] => {
  * Deletes what the user asked for. Everything is checked first, so either all of it goes or nothing does.
  * Without the user's yes, only an undo of one just-saved transaction (or something made in this reply) goes.
  */
-function deleteRows(session: Session, i: z.infer<typeof schemas.delete_rows>): ToolResult {
+function deleteRows(
+  session: Session,
+  i: z.infer<typeof schemas.delete_rows>,
+): ToolResult {
   const items = [...new Set(i.items)];
   const opts = { moveTo: i.move_to, withTransactions: i.with_transactions };
-  const made = (o: { kind: string }, match: boolean) => o.kind.startsWith("add-") && match;
+  const made = (o: { kind: string }, match: boolean) =>
+    o.kind.startsWith("add-") && match;
 
   // 1. Find everything (and what would happen) without changing anything.
   const found: { item: string; label: string; fresh: boolean }[] = [];
@@ -582,12 +879,25 @@ function deleteRows(session: Session, i: z.infer<typeof schemas.delete_rows>): T
     if (i.what === "transaction") {
       const t = session.data.transactions.find((x) => x.id === item);
       if (!t) missing.push(item);
-      else found.push({ item, label: `${t.date} ${t.merchant || t.note || t.category} ฿${t.amount} (${t.account})`, fresh: session.isFresh(t.id) });
+      else
+        found.push({
+          item,
+          label: `${t.date} ${t.merchant || t.note || t.category} ฿${t.amount} (${t.account})`,
+          fresh: session.isFresh(t.id),
+        });
     } else if (i.what === "category") {
       const [c, s] = splitCategory(item);
       const r = session.deleteCategory(c, s, { ...opts, check: true });
       if ("error" in r) return fail(r.error);
-      const fresh = session.ops.some((o) => o.kind === "add-category" && o.row.category.toLowerCase() === c.toLowerCase()) && !session.data.transactions.some((t) => t.category.toLowerCase() === c.toLowerCase());
+      const fresh =
+        session.ops.some(
+          (o) =>
+            o.kind === "add-category" &&
+            o.row.category.toLowerCase() === c.toLowerCase(),
+        ) &&
+        !session.data.transactions.some(
+          (t) => t.category.toLowerCase() === c.toLowerCase(),
+        );
       found.push({ item, label: r.ok, fresh });
     } else if (i.what === "account") {
       const r = session.deleteAccount(item, { ...opts, check: true });
@@ -597,17 +907,70 @@ function deleteRows(session: Session, i: z.infer<typeof schemas.delete_rows>): T
       const lower = item.toLowerCase();
       const d = session.data;
       const hit =
-        i.what === "rule" ? d.rules.find((r) => r.pattern.trim().toLowerCase() === lower) && { label: `rule "${item}"`, fresh: session.ops.some((o) => made(o, o.kind === "add-rule" && o.rule.pattern.toLowerCase() === lower)) }
-        : i.what === "budget" ? d.budgets.find((b) => b.category.toLowerCase() === lower) && { label: `budget ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-budget" && o.budget.category.toLowerCase() === lower)) }
-        : i.what === "memory" ? d.memory.find((m) => m.key.toLowerCase() === lower) && { label: `memory ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-memory" && o.entry.key.toLowerCase() === lower)) }
-        : i.what === "review" ? d.reviews.find((r) => r.id === item) && { label: `review item ${item}`, fresh: false }
-        : i.what === "person" ? session.people.find(item) && { label: `${session.people.find(item)!.name} from People`, fresh: session.ops.some((o) => made(o, o.kind === "add-person" && o.person.name.toLowerCase() === session.people.find(item)!.name.toLowerCase())) }
-        : d.shared.find((x) => x.id === item) && { label: `shared item ${item}`, fresh: session.ops.some((o) => made(o, o.kind === "add-shared" && o.item.id === item)) };
+        i.what === "rule"
+          ? d.rules.find((r) => r.pattern.trim().toLowerCase() === lower) && {
+              label: `rule "${item}"`,
+              fresh: session.ops.some((o) =>
+                made(
+                  o,
+                  o.kind === "add-rule" &&
+                    o.rule.pattern.toLowerCase() === lower,
+                ),
+              ),
+            }
+          : i.what === "budget"
+            ? d.budgets.find((b) => b.category.toLowerCase() === lower) && {
+                label: `budget ${item}`,
+                fresh: session.ops.some((o) =>
+                  made(
+                    o,
+                    o.kind === "add-budget" &&
+                      o.budget.category.toLowerCase() === lower,
+                  ),
+                ),
+              }
+            : i.what === "memory"
+              ? d.memory.find((m) => m.key.toLowerCase() === lower) && {
+                  label: `memory ${item}`,
+                  fresh: session.ops.some((o) =>
+                    made(
+                      o,
+                      o.kind === "add-memory" &&
+                        o.entry.key.toLowerCase() === lower,
+                    ),
+                  ),
+                }
+              : i.what === "review"
+                ? d.reviews.find((r) => r.id === item) && {
+                    label: `review item ${item}`,
+                    fresh: false,
+                  }
+                : i.what === "person"
+                  ? session.people.find(item) && {
+                      label: `${session.people.find(item)!.name} from People`,
+                      fresh: session.ops.some((o) =>
+                        made(
+                          o,
+                          o.kind === "add-person" &&
+                            o.person.name.toLowerCase() ===
+                              session.people.find(item)!.name.toLowerCase(),
+                        ),
+                      ),
+                    }
+                  : d.shared.find((x) => x.id === item) && {
+                      label: `shared item ${item}`,
+                      fresh: session.ops.some((o) =>
+                        made(o, o.kind === "add-shared" && o.item.id === item),
+                      ),
+                    };
       if (!hit) missing.push(item);
       else found.push({ item, ...hit });
     }
   }
-  if (missing.length) return fail(`Not found: ${missing.join(", ")}. Nothing was deleted. Check the ids or names in the context (search_transactions for older transactions).`);
+  if (missing.length)
+    return fail(
+      `Not found: ${missing.join(", ")}. Nothing was deleted. Check the ids or names in the context (search_transactions for older transactions).`,
+    );
 
   // 2. The user's yes, unless it is an undo of one thing just made.
   const isUndo = found.length === 1 && found[0].fresh && !opts.withTransactions;
@@ -620,7 +983,8 @@ function deleteRows(session: Session, i: z.infer<typeof schemas.delete_rows>): T
   // 3. Delete.
   for (const f of found) {
     if (i.what === "transaction") session.deleteTransaction(f.item);
-    else if (i.what === "category") session.deleteCategory(...splitCategory(f.item), opts);
+    else if (i.what === "category")
+      session.deleteCategory(...splitCategory(f.item), opts);
     else if (i.what === "account") session.deleteAccount(f.item, opts);
     else {
       if (i.what === "rule") session.deleteRule(f.item);
@@ -634,28 +998,41 @@ function deleteRows(session: Session, i: z.infer<typeof schemas.delete_rows>): T
   }
   return ok({
     deleted: found.map((f) => f.label),
-    ...(isUndo ? {} : { note: "Tell the user it's deleted, and once (briefly) that the sheet's File → Version history can bring it back." }),
+    ...(isUndo
+      ? {}
+      : {
+          note: "Tell the user it's deleted, and once (briefly) that the sheet's File → Version history can bring it back.",
+        }),
   });
 }
 
 /** New money can't go to an account the user closed. */
 function closedError(session: Session, name: string): ToolResult | undefined {
   if (!session.accounts.find(name)?.closed) return undefined;
-  return fail(`The user closed ${name}. Ask which account it was; if they still use ${name}, reopen it with close_account (closed false).`);
+  return fail(
+    `The user closed ${name}. Ask which account it was; if they still use ${name}, reopen it with close_account (closed false).`,
+  );
 }
 
 /** Runs one tool call against this message's session. */
-export function runTool(session: Session, name: string, rawInput: unknown, today: string): ToolResult {
+export function runTool(
+  session: Session,
+  name: string,
+  rawInput: unknown,
+  today: string,
+): ToolResult {
   if (!(name in schemas)) return fail(`Unknown tool ${name}`);
   const parsed = schemas[name as ToolName].safeParse(rawInput);
-  if (!parsed.success) return fail(`Invalid input: ${z.prettifyError(parsed.error)}`);
+  if (!parsed.success)
+    return fail(`Invalid input: ${z.prettifyError(parsed.error)}`);
   const input = parsed.data;
   const latest = addDays(today, 1); // allow 'tomorrow' at most (time zone slack)
 
   switch (name as ToolName) {
     case "add_transaction": {
       const i = input as z.infer<typeof schemas.add_transaction>;
-      if (i.date > latest) return fail(`Date ${i.date} is in the future; today is ${today}.`);
+      if (i.date > latest)
+        return fail(`Date ${i.date} is in the future; today is ${today}.`);
       const named = i.account.trim() || session.defaultAccount || "";
       if (!named) {
         return fail(
@@ -675,14 +1052,21 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
           return fail(
             `Not saved: this may already be in the sheet: ${dupes
               .slice(0, 3)
-              .map((t) => `${t.id} ${t.date} ${t.merchant || t.note} ฿${t.amount} (${t.account})`)
-              .join("; ")}. Ask the user if it is the same payment. If it is, update that one instead (e.g. merchant/account); if not, call add_transaction again with allow_duplicate true.`,
+              .map(
+                (t) =>
+                  `${t.id} ${t.date} ${t.merchant || t.note} ฿${t.amount} (${t.account})`,
+              )
+              .join(
+                "; ",
+              )}. Ask the user if it is the same payment. If it is, update that one instead (e.g. merchant/account); if not, call add_transaction again with allow_duplicate true.`,
           );
         }
       }
       const acc = session.resolveAccount(named); // adds it for a brand-new user
       if ("error" in acc) return fail(acc.error);
-      const close = i.merchant.trim() ? similarNames(i.merchant, knownNames(session.data)) : [];
+      const close = i.merchant.trim()
+        ? similarNames(i.merchant, knownNames(session.data))
+        : [];
       const tx = session.addTransaction({
         date: i.date,
         amount: i.amount,
@@ -709,30 +1093,50 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     case "import_statement": {
       const i = input as z.infer<typeof schemas.import_statement>;
       const file = session.statement;
-      if (!file) return fail("No statement file is attached to this message. Ask the user to attach the PDF.");
+      if (!file)
+        return fail(
+          "No statement file is attached to this message. Ask the user to attach the PDF.",
+        );
       const before = session.importedBefore(file.fileHash);
       // A file sent in parts is checked line by line instead (a part may be sent again after a failure).
       if (before && !session.imports.length && !file.part) {
-        return fail(`This exact file was already imported on ${before.importedAt.slice(0, 10)} (${before.account}). Nothing was added. Tell the user.`);
+        return fail(
+          `This exact file was already imported on ${before.importedAt.slice(0, 10)} (${before.account}). Nothing was added. Tell the user.`,
+        );
       }
       // Rows point at numbered lines of the statement text: the code copies the printed text from there.
-      const fromRows = i.rows.trim() ? parseRows(i.rows, file.text ?? "") : { lines: [], errors: [] };
+      const fromRows = i.rows.trim()
+        ? parseRows(i.rows, file.text ?? "")
+        : { lines: [], errors: [] };
       if (fromRows.errors.length) {
-        return fail(`Nothing was imported: ${fromRows.errors.length} row(s) need fixing. Send all rows again with these fixed: ${fromRows.errors.slice(0, 8).join("; ")}`);
+        return fail(
+          `Nothing was imported: ${fromRows.errors.length} row(s) need fixing. Send all rows again with these fixed: ${fromRows.errors.slice(0, 8).join("; ")}`,
+        );
       }
       const given = [...fromRows.lines, ...i.lines];
-      if (!given.length) return fail("No transactions given: put them in rows (one per line).");
-      if (given.length > 600) return fail("At most 600 lines per call: split the import into two calls.");
+      if (!given.length)
+        return fail("No transactions given: put them in rows (one per line).");
+      if (given.length > 600)
+        return fail(
+          "At most 600 lines per call: split the import into two calls.",
+        );
       const future = given.filter((l) => l.date > latest);
-      if (future.length) return fail(`Some dates are in the future (${future[0].date}); today is ${today}. Check the year (Buddhist years: subtract 543).`);
+      if (future.length)
+        return fail(
+          `Some dates are in the future (${future[0].date}); today is ${today}. Check the year (Buddhist years: subtract 543).`,
+        );
       // A category that isn't in the user's list is treated as unsure: the line goes to To review.
       const lines = given.map((l) => ({
         ...l,
-        category: l.category && session.categories.find(l.category) ? l.category : null,
+        category:
+          l.category && session.categories.find(l.category) ? l.category : null,
         subcategory: l.subcategory ?? "",
-        question: l.category && !session.categories.find(l.category) && !l.question ? "What was this?" : l.question,
+        question:
+          l.category && !session.categories.find(l.category) && !l.question
+            ? "What was this?"
+            : l.question,
       }));
-      const acc = session.resolveAccount(i.account);
+      const acc = statementAccountFor(session, i.account, file.text ?? "");
       if ("error" in acc) return fail(acc.error);
       const summary = session.importStatement(acc.name, lines, file);
       const review = summary.review.map((r) => {
@@ -744,7 +1148,9 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         ...summary,
         review,
         note:
-          (summary.toDecide.length ? "First call decide_matches for every item in toDecide. " : "") +
+          (summary.toDecide.length
+            ? "First call decide_matches for every item in toDecide. "
+            : "") +
           "Then: receipts and matches are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly; where clues help, give your best guess with how sure you are and why). If notOnStatement has items, list them briefly and ask: wrong account (update_transaction account), cancelled (void), or paid another way (leave as is)?",
       });
     }
@@ -764,10 +1170,16 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       const i = input as z.infer<typeof schemas.resolve_review>;
       const item = session.data.reviews.find((r) => r.id === i.id);
       if (!item) return fail(`No review item ${i.id}.`);
-      if (item.status === "resolved") return fail(`${i.id} is already resolved.`);
+      if (item.status === "resolved")
+        return fail(`${i.id} is already resolved.`);
       if (i.action === "add") {
         if (!i.category) return fail("category is required for 'add'.");
-        const cat = checkCategory(session, item.type, i.category, i.subcategory);
+        const cat = checkCategory(
+          session,
+          item.type,
+          i.category,
+          i.subcategory,
+        );
         if (isFail(cat)) return cat;
         const tx = session.addTransaction({
           date: item.date,
@@ -785,10 +1197,19 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         return ok({ resolved: true, added: tx.id });
       }
       if (i.action === "same_as") {
-        const existing = session.data.transactions.find((t) => t.id === i.same_as_id);
-        if (!existing) return fail(`No transaction ${i.same_as_id}. Use search_transactions to find it.`);
+        const existing = session.data.transactions.find(
+          (t) => t.id === i.same_as_id,
+        );
+        if (!existing)
+          return fail(
+            `No transaction ${i.same_as_id}. Use search_transactions to find it.`,
+          );
         // The statement is right about the account and amount: correct the note and record the ref.
-        session.updateTransaction(existing.id, { account: item.account, amount: item.amount, statementRef: item.ref });
+        session.updateTransaction(existing.id, {
+          account: item.account,
+          amount: item.amount,
+          statementRef: item.ref,
+        });
         session.resolveReview(item.id);
         return ok({ resolved: true, linked: existing.id });
       }
@@ -797,15 +1218,25 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "update_transaction": {
       const i = input as z.infer<typeof schemas.update_transaction>;
-      if (i.date && i.date > latest) return fail(`Date ${i.date} is in the future; today is ${today}.`);
+      if (i.date && i.date > latest)
+        return fail(`Date ${i.date} is in the future; today is ${today}.`);
       const current = session.data.transactions.find((t) => t.id === i.id);
-      if (!current) return fail(`No transaction with id ${i.id}. Use search_transactions to find it.`);
+      if (!current)
+        return fail(
+          `No transaction with id ${i.id}. Use search_transactions to find it.`,
+        );
       let cat: { category?: string; subcategory?: string } = {};
       if (i.category !== null || i.subcategory != null || i.type !== null) {
         const category = i.category ?? current.category;
         // A new category without a subcategory clears the old one.
-        const sub = i.subcategory ?? (i.category !== null ? "" : current.subcategory);
-        const checked = checkCategory(session, i.type ?? current.type, category, sub);
+        const sub =
+          i.subcategory ?? (i.category !== null ? "" : current.subcategory);
+        const checked = checkCategory(
+          session,
+          i.type ?? current.type,
+          category,
+          sub,
+        );
         if (isFail(checked)) return checked;
         cat = checked;
       }
@@ -829,13 +1260,30 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         }).filter(([, v]) => v !== null),
       );
       const tx = session.updateTransaction(i.id, patch);
-      if (!tx) return fail(`No transaction with id ${i.id}. Use search_transactions to find it.`);
-      return ok({ updated: true, id: tx.id, date: tx.date, amount: tx.amount, category: tx.category, status: tx.status });
+      if (!tx)
+        return fail(
+          `No transaction with id ${i.id}. Use search_transactions to find it.`,
+        );
+      return ok({
+        updated: true,
+        id: tx.id,
+        date: tx.date,
+        amount: tx.amount,
+        category: tx.category,
+        status: tx.status,
+      });
     }
     case "read_month_totals": {
       const i = input as z.infer<typeof schemas.read_month_totals>;
       const cats = session.categories;
-      return ok(monthTotals(session.data.transactions, i.month, startDayOf(session.data), (c) => cats.kindOf(c)));
+      return ok(
+        monthTotals(
+          session.data.transactions,
+          i.month,
+          startDayOf(session.data),
+          (c) => cats.kindOf(c),
+        ),
+      );
     }
     case "search_transactions": {
       const i = input as z.infer<typeof schemas.search_transactions>;
@@ -851,24 +1299,38 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       });
       return ok({
         count: rows.length,
-        transactions: rows.map(({ id, date, amount, type, category, merchant, note, account, status }) => ({
-          id,
-          date,
-          amount,
-          type,
-          category,
-          merchant,
-          note,
-          account,
-          ...(status === "void" ? { status } : {}),
-        })),
+        transactions: rows.map(
+          ({
+            id,
+            date,
+            amount,
+            type,
+            category,
+            merchant,
+            note,
+            account,
+            status,
+          }) => ({
+            id,
+            date,
+            amount,
+            type,
+            category,
+            merchant,
+            note,
+            account,
+            ...(status === "void" ? { status } : {}),
+          }),
+        ),
       });
     }
     case "save_rule": {
       const i = input as z.infer<typeof schemas.save_rule>;
       // Auto-save rules off: only when the user asked for it or agreed in this message.
       if (!autoRulesOf(session.data) && !AGREES.test(session.userText)) {
-        return fail("Auto-save rules is off: don't save rules by yourself. Ask the user whether to save it as a rule; save it when they agree.");
+        return fail(
+          "Auto-save rules is off: don't save rules by yourself. Ask the user whether to save it as a rule; save it when they agree.",
+        );
       }
       const cat = checkCategory(session, i.type, i.category, i.subcategory);
       if (isFail(cat)) return cat;
@@ -877,16 +1339,31 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     }
     case "save_memory": {
       const i = input as z.infer<typeof schemas.save_memory>;
-      if (i.key.trim().toLowerCase() === DUPLICATE_MODE_KEY && !["auto", "ask"].includes(i.value.trim().toLowerCase())) {
-        return fail(`${DUPLICATE_MODE_KEY} must be "auto" (the AI decides possible duplicates) or "ask" (the user decides each one).`);
+      if (
+        i.key.trim().toLowerCase() === DUPLICATE_MODE_KEY &&
+        !["auto", "ask"].includes(i.value.trim().toLowerCase())
+      ) {
+        return fail(
+          `${DUPLICATE_MODE_KEY} must be "auto" (the AI decides possible duplicates) or "ask" (the user decides each one).`,
+        );
       }
-      if (i.key.trim().toLowerCase() === MONTH_START_KEY && !/^(last|[1-9]|[12]\d|3[01])$/.test(i.value.trim())) {
-        return fail(`${MONTH_START_KEY} must be a day 1-31 or "last" (paid on the last day of the month).`);
+      if (
+        i.key.trim().toLowerCase() === MONTH_START_KEY &&
+        !/^(last|[1-9]|[12]\d|3[01])$/.test(i.value.trim())
+      ) {
+        return fail(
+          `${MONTH_START_KEY} must be a day 1-31 or "last" (paid on the last day of the month).`,
+        );
       }
       const key = i.key.trim().toLowerCase();
       let value = i.value;
-      if (key === AUTO_RULES_KEY && !["on", "off"].includes(value.trim().toLowerCase())) {
-        return fail(`${AUTO_RULES_KEY} must be "on" (save rules for everyday items by yourself) or "off" (ask the user first).`);
+      if (
+        key === AUTO_RULES_KEY &&
+        !["on", "off"].includes(value.trim().toLowerCase())
+      ) {
+        return fail(
+          `${AUTO_RULES_KEY} must be "on" (save rules for everyday items by yourself) or "off" (ask the user first).`,
+        );
       }
       if (key === DEFAULT_ACCOUNT_KEY) {
         const acc = session.resolveAccount(value);
@@ -896,55 +1373,92 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
         value = acc.name;
       }
       if (key === INSTRUCTIONS_KEY && value.trim().length > MAX_INSTRUCTIONS) {
-        return fail(`${INSTRUCTIONS_KEY} is ${value.trim().length} characters; keep it under ${MAX_INSTRUCTIONS}.`);
+        return fail(
+          `${INSTRUCTIONS_KEY} is ${value.trim().length} characters; keep it under ${MAX_INSTRUCTIONS}.`,
+        );
       }
       if (key === PROFILE_KEY && value.trim().length > MAX_PROFILE) {
-        return fail(`${PROFILE_KEY} is ${value.trim().length} characters; keep it under ${MAX_PROFILE}: merge, shorten, drop what no longer matters.`);
+        return fail(
+          `${PROFILE_KEY} is ${value.trim().length} characters; keep it under ${MAX_PROFILE}: merge, shorten, drop what no longer matters.`,
+        );
       }
       session.saveMemory(i.key, value);
-      return ok({ saved: true, ...(key === INSTRUCTIONS_KEY ? { note: "Follow these from the next message on." } : {}) });
+      return ok({
+        saved: true,
+        ...(key === INSTRUCTIONS_KEY
+          ? { note: "Follow these from the next message on." }
+          : {}),
+      });
     }
     case "set_budget": {
       const i = input as z.infer<typeof schemas.set_budget>;
       const isTotal = i.category.toLowerCase() === TOTAL_BUDGET.toLowerCase();
       const name = isTotal ? TOTAL_BUDGET : session.categories.find(i.category);
-      if (!name) return fail(`Unknown category '${i.category}'. Use a spending category from the list, or '${TOTAL_BUDGET}'.`);
-      if (!isTotal && session.categories.kindOf(name) !== "expense") return fail(`'${name}' is not a spending category.`);
+      if (!name)
+        return fail(
+          `Unknown category '${i.category}'. Use a spending category from the list, or '${TOTAL_BUDGET}'.`,
+        );
+      if (!isTotal && session.categories.kindOf(name) !== "expense")
+        return fail(`'${name}' is not a spending category.`);
       const { created } = session.setBudget(name, Math.round(i.amount));
       const maker = new CardMaker(session.data, today);
       const card = maker.budget(maker.currentMonth);
       session.cards.push(card);
-      return ok({ saved: true, created, category: name, amount: Math.round(i.amount), shown: "budget card", ...CardMaker.summary(card) });
+      return ok({
+        saved: true,
+        created,
+        category: name,
+        amount: Math.round(i.amount),
+        shown: "budget card",
+        ...CardMaker.summary(card),
+      });
     }
     case "show_chart": {
       const i = input as z.infer<typeof schemas.show_chart>;
       const maker = new CardMaker(session.data, today);
       const month = maker.monthOf(i.month);
       if (!month) return fail(`month must be YYYY-MM or ''.`);
-      if (month > maker.currentMonth) return fail(`${month} hasn't started yet; this month is ${maker.currentMonth}.`);
+      if (month > maker.currentMonth)
+        return fail(
+          `${month} hasn't started yet; this month is ${maker.currentMonth}.`,
+        );
       let card: Card;
       if (i.kind === "budget") {
         card = maker.budget(month);
         if (!card.lines.length && !card.total) {
-          return fail("No budgets are set yet. Ask the user if they want to set some (e.g. a total per month, or Food), or show 'categories' instead.");
+          return fail(
+            "No budgets are set yet. Ask the user if they want to set some (e.g. a total per month, or Food), or show 'categories' instead.",
+          );
         }
       } else if (i.kind === "categories") card = maker.categories(month);
       else if (i.kind === "compare") card = maker.compare(month);
       else {
         const category = i.category ? session.categories.find(i.category) : "";
-        if (category === undefined) return fail(`Unknown category '${i.category}'.`);
-        card = maker.trend(month, Math.min(12, Math.max(2, i.months || 6)), category);
+        if (category === undefined)
+          return fail(`Unknown category '${i.category}'.`);
+        card = maker.trend(
+          month,
+          Math.min(12, Math.max(2, i.months || 6)),
+          category,
+        );
       }
-      if (session.cards.length >= 3) return fail("Already showing 3 cards in this reply; that's enough.");
+      if (session.cards.length >= 3)
+        return fail("Already showing 3 cards in this reply; that's enough.");
       session.cards.push(card);
       return ok({ shown: true, ...CardMaker.summary(card) });
     }
     case "record_shared": {
       const i = input as z.infer<typeof schemas.record_shared>;
       const date = i.date || today;
-      if (date > latest) return fail(`Date ${date} is in the future; today is ${today}.`);
-      const tx = i.transaction_id ? session.data.transactions.find((t) => t.id === i.transaction_id) : undefined;
-      if (i.transaction_id && !tx) return fail(`No transaction ${i.transaction_id}. Record the purchase with add_transaction first, or pass ''.`);
+      if (date > latest)
+        return fail(`Date ${date} is in the future; today is ${today}.`);
+      const tx = i.transaction_id
+        ? session.data.transactions.find((t) => t.id === i.transaction_id)
+        : undefined;
+      if (i.transaction_id && !tx)
+        return fail(
+          `No transaction ${i.transaction_id}. Record the purchase with add_transaction first, or pass ''.`,
+        );
       const item = session.recordShared({
         date,
         person: i.person,
@@ -961,21 +1475,42 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (!item) return fail(`No shared item ${i.id}.`);
       if (item.status === "settled") return fail(`${i.id} is already settled.`);
       const paid = i.amount || item.amount;
-      if (paid > item.amount + 0.005) return fail(`Only ฿${item.amount} is owed on ${i.id}. For more, settle this one and record the rest separately.`);
+      if (paid > item.amount + 0.005)
+        return fail(
+          `Only ฿${item.amount} is owed on ${i.id}. For more, settle this one and record the rest separately.`,
+        );
       const date = i.date || today;
-      if (date > latest) return fail(`Date ${date} is in the future; today is ${today}.`);
+      if (date > latest)
+        return fail(`Date ${date} is in the future; today is ${today}.`);
       let txId = i.payback_transaction_id;
       if (txId) {
-        if (!session.data.transactions.some((t) => t.id === txId)) return fail(`No transaction ${txId}.`);
+        if (!session.data.transactions.some((t) => t.id === txId))
+          return fail(`No transaction ${txId}.`);
       } else {
-        const purchase = session.data.transactions.find((t) => t.id === item.transactionId);
+        const purchase = session.data.transactions.find(
+          (t) => t.id === item.transactionId,
+        );
         const named = i.category || purchase?.category || "";
-        if (!named) return fail("Which spending category was it (e.g. Food)? Pass category.");
+        if (!named)
+          return fail(
+            "Which spending category was it (e.g. Food)? Pass category.",
+          );
         const type = item.direction === "they_owe" ? "income" : "expense";
-        const cat = checkCategory(session, type, named, purchase && !i.category ? purchase.subcategory : "");
+        const cat = checkCategory(
+          session,
+          type,
+          named,
+          purchase && !i.category ? purchase.subcategory : "",
+        );
         if (isFail(cat)) return cat;
-        if (type === "income" && session.categories.kindOf(cat.category) !== "expense") return fail("A payback needs a spending category (e.g. Food).");
-        const acc = session.resolveAccount(i.account || session.defaultAccount || "");
+        if (
+          type === "income" &&
+          session.categories.kindOf(cat.category) !== "expense"
+        )
+          return fail("A payback needs a spending category (e.g. Food).");
+        const acc = session.resolveAccount(
+          i.account || session.defaultAccount || "",
+        );
         if ("error" in acc) return fail(acc.error);
         const closed = closedError(session, acc.name);
         if (closed) return closed;
@@ -985,23 +1520,43 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
           type,
           ...cat,
           merchant: "",
-          note: `${type === "income" ? "payback from" : "paid back"} ${item.person}${item.description ? ` (${item.description})` : ""}`.slice(0, 200),
+          note: `${type === "income" ? "payback from" : "paid back"} ${item.person}${item.description ? ` (${item.description})` : ""}`.slice(
+            0,
+            200,
+          ),
           account: acc.name,
         });
         txId = tx.id;
       }
       const after = session.settleShared(item.id, paid)!;
-      return ok({ settled: after.status === "settled", stillOwed: after.status === "open" ? after.amount : 0, transaction: txId });
+      return ok({
+        settled: after.status === "settled",
+        stillOwed: after.status === "open" ? after.amount : 0,
+        transaction: txId,
+      });
     }
     case "save_account": {
       const i = input as z.infer<typeof schemas.save_account>;
       // Another name for an account already listed (same last 4) would split it in two.
-      const same = i.last4 ? session.data.accounts.find((a) => a.last4 === i.last4 && a.name.toLowerCase() !== i.name.trim().toLowerCase()) : undefined;
-      if (same) return fail(`'${same.name}' already has last 4 ${i.last4}. Use that name (update it with save_account name '${same.name}' if needed).`);
+      const same = i.last4
+        ? session.data.accounts.find(
+            (a) =>
+              a.last4 === i.last4 &&
+              a.name.toLowerCase() !== i.name.trim().toLowerCase(),
+          )
+        : undefined;
+      if (same)
+        return fail(
+          `'${same.name}' already has last 4 ${i.last4}. Use that name (update it with save_account name '${same.name}' if needed).`,
+        );
       // A second name for the same bank account ("Kasikorn" next to "KBank"), unless the last 4 digits differ.
-      const isNew = !session.data.accounts.some((a) => a.name.toLowerCase() === i.name.trim().toLowerCase());
+      const isNew = !session.data.accounts.some(
+        (a) => a.name.toLowerCase() === i.name.trim().toLowerCase(),
+      );
       const twin = isNew
-        ? session.accounts.sameInstitution(i.name).find((a) => !(i.last4 && a.last4 && a.last4 !== i.last4))
+        ? session.accounts
+            .sameInstitution(i.name)
+            .find((a) => !(i.last4 && a.last4 && a.last4 !== i.last4))
         : undefined;
       if (twin) {
         return fail(
@@ -1020,15 +1575,25 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     case "save_person": {
       const i = input as z.infer<typeof schemas.save_person>;
       if (!session.people.find(i.name) && !i.is_new) {
-        const close = similarNames(i.name, knownNames(session.data).filter((k) => k.kind === "person"));
+        const close = similarNames(
+          i.name,
+          knownNames(session.data).filter((k) => k.kind === "person"),
+        );
         if (close.length) {
-          return fail(`'${i.name}' isn't saved, but ${close.map((k) => `'${k.name}'`).join(", ")} is. If the user means that person, use that name; if it is clearly a typo, just use it. If it could be someone else, ask; call again with is_new true only when they say it's a different person.`);
+          return fail(
+            `'${i.name}' isn't saved, but ${close.map((k) => `'${k.name}'`).join(", ")} is. If the user means that person, use that name; if it is clearly a typo, just use it. If it could be someone else, ask; call again with is_new true only when they say it's a different person.`,
+          );
         }
       }
       let category: string | null = i.category;
       let subcategory: string | null = i.subcategory;
       if (i.category) {
-        const c = checkCategory(session, "expense", i.category, i.subcategory ?? "");
+        const c = checkCategory(
+          session,
+          "expense",
+          i.category,
+          i.subcategory ?? "",
+        );
         if (isFail(c)) return c;
         ({ category, subcategory } = c);
       }
@@ -1048,11 +1613,41 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       const i = input as z.infer<typeof schemas.look_into>;
       const t = session.data.transactions.find((x) => x.id === i.id);
       const r = session.data.reviews.find((x) => x.id === i.id);
-      if (!t && !r) return fail(`No transaction or review item ${i.id}. Use search_transactions to find it.`);
+      if (!t && !r)
+        return fail(
+          `No transaction or review item ${i.id}. Use search_transactions to find it.`,
+        );
       const record = t
-        ? { id: t.id, date: t.date, amount: t.amount, type: t.type, name: labelOf(t), printed: t.description, category: t.category, account: t.account, note: t.note }
-        : { id: r!.id, date: r!.date, amount: r!.amount, type: r!.type, printed: r!.description, account: r!.account };
-      const clues = cluesFor(session.data, { id: t?.id, date: record.date, amount: record.amount, description: record.printed, merchant: t?.merchant }, today);
+        ? {
+            id: t.id,
+            date: t.date,
+            amount: t.amount,
+            type: t.type,
+            name: labelOf(t),
+            printed: t.description,
+            category: t.category,
+            account: t.account,
+            note: t.note,
+          }
+        : {
+            id: r!.id,
+            date: r!.date,
+            amount: r!.amount,
+            type: r!.type,
+            printed: r!.description,
+            account: r!.account,
+          };
+      const clues = cluesFor(
+        session.data,
+        {
+          id: t?.id,
+          date: record.date,
+          amount: record.amount,
+          description: record.printed,
+          merchant: t?.merchant,
+        },
+        today,
+      );
       return ok({
         record,
         weekday: weekdayOf(record.date),
@@ -1063,16 +1658,29 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     case "rename_merchant": {
       const i = input as z.infer<typeof schemas.rename_merchant>;
       const uses = session.merchantUses(i.from);
-      if (!uses.length) return fail(`No transactions with merchant '${i.from}'. Use search_transactions to find how it is written.`);
+      if (!uses.length)
+        return fail(
+          `No transactions with merchant '${i.from}'. Use search_transactions to find how it is written.`,
+        );
       if (uses.length > 1 && !confirmsDelete(session.userText)) {
-        return fail(`Not changed yet: ${uses.length} transactions use '${i.from}'. Ask the user one yes/no question: rename all ${uses.length} to '${i.to}'? Call again after they say yes.`);
+        return fail(
+          `Not changed yet: ${uses.length} transactions use '${i.from}'. Ask the user one yes/no question: rename all ${uses.length} to '${i.to}'? Call again after they say yes.`,
+        );
       }
       const n = session.renameMerchant(i.from, i.to);
-      return ok({ done: `renamed ${i.from} to ${i.to} on ${n} transaction${n === 1 ? "" : "s"}` });
+      return ok({
+        done: `renamed ${i.from} to ${i.to} on ${n} transaction${n === 1 ? "" : "s"}`,
+      });
     }
     case "edit_category": {
       const i = input as z.infer<typeof schemas.edit_category>;
-      const r = session.editCategory({ action: i.action, category: i.category, subcategory: i.subcategory, newName: i.new_name, kind: i.kind });
+      const r = session.editCategory({
+        action: i.action,
+        category: i.category,
+        subcategory: i.subcategory,
+        newName: i.new_name,
+        kind: i.kind,
+      });
       return "error" in r ? fail(r.error) : ok({ done: r.ok });
     }
     case "delete_rows":
@@ -1093,4 +1701,40 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       return "error" in r ? fail(r.error) : ok({ done: r.ok });
     }
   }
+}
+
+/**
+ * The account a statement is for. The number printed in its header decides when there is one: the
+ * account with those last 4 digits, whatever name the AI gave (a statement's channel column, e.g.
+ * "MAKE by KBank" or "K PLUS", is not an account). An account without digits yet gets them. Never a
+ * different account than the number says.
+ */
+export function statementAccountFor(
+  session: Session,
+  named: string,
+  text: string,
+): { name: string } | { error: string } {
+  const printed = statementAccount(text);
+  if (printed) {
+    const open = session.data.accounts.filter(
+      (a) => !a.closed && numberMatches(a, printed.digits),
+    );
+    const any = open.length
+      ? open
+      : session.data.accounts.filter((a) => numberMatches(a, printed.digits));
+    if (any.length === 1) return { name: any[0].name };
+  }
+  const acc = session.resolveAccount(named);
+  if ("error" in acc || !printed) return acc;
+  const row = session.data.accounts.find((a) => a.name === acc.name);
+  if (row && !row.last4) {
+    session.saveAccount({ ...row, last4: printed.last4 });
+    return acc;
+  }
+  if (row && !numberMatches(row, printed.digits)) {
+    return {
+      error: `This statement is for the account ending ${printed.last4}, but '${row.name}' ends ${row.last4}. Add it first with save_account (name like 'Bank · Savings · ${printed.last4}', last4 '${printed.last4}'), then import again.`,
+    };
+  }
+  return acc;
 }

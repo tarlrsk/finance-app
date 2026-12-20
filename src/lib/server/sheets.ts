@@ -1,5 +1,6 @@
 import "server-only";
 import { DEFAULT_CATEGORIES } from "@/lib/finance/categories";
+import { lookRequests } from "@/lib/sheet-look";
 import {
   SHEET_LOCALE,
   SHEET_TIME_ZONE,
@@ -27,7 +28,11 @@ export class GoogleApiError extends Error {
   }
 }
 
-export async function google<T>(accessToken: string, url: string, init?: RequestInit): Promise<T> {
+export async function google<T>(
+  accessToken: string,
+  url: string,
+  init?: RequestInit,
+): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: {
@@ -39,7 +44,10 @@ export async function google<T>(accessToken: string, url: string, init?: Request
   });
   if (!res.ok) {
     const body = await res.text();
-    throw new GoogleApiError(res.status, `Google API ${res.status}: ${body.slice(0, 300)}`);
+    throw new GoogleApiError(
+      res.status,
+      `Google API ${res.status}: ${body.slice(0, 300)}`,
+    );
   }
   return (await res.json()) as T;
 }
@@ -63,19 +71,31 @@ export class SheetMissingError extends Error {
  * when `mayCreate`: for a first sign-in, or when the user chose to start a new one. Otherwise a sheet that
  * has gone missing is reported (SheetMissingError), so data is never quietly split across two sheets.
  */
-export async function ensureSheet(accessToken: string, knownId?: string, opts: { mayCreate?: boolean } = {}): Promise<SheetInfo> {
+export async function ensureSheet(
+  accessToken: string,
+  knownId?: string,
+  opts: { mayCreate?: boolean } = {},
+): Promise<SheetInfo> {
   if (knownId) {
     try {
       return await ensureSheetById(accessToken, knownId, false);
     } catch (err) {
       // The remembered sheet is gone (trashed or access removed): look for another one this app made.
-      if (!(err instanceof GoogleApiError) || (err.status !== 404 && err.status !== 403)) throw err;
+      if (
+        !(err instanceof GoogleApiError) ||
+        (err.status !== 404 && err.status !== 403)
+      )
+        throw err;
     }
   }
   return ensureSheetById(accessToken, undefined, opts.mayCreate ?? false);
 }
 
-async function ensureSheetById(accessToken: string, knownId: string | undefined, mayCreate: boolean): Promise<SheetInfo> {
+async function ensureSheetById(
+  accessToken: string,
+  knownId: string | undefined,
+  mayCreate: boolean,
+): Promise<SheetInfo> {
   let spreadsheetId = knownId ?? (await findSheet(accessToken));
   let created = false;
   if (!spreadsheetId) {
@@ -105,13 +125,21 @@ async function findSheet(accessToken: string): Promise<string | undefined> {
     orderBy: "createdTime",
     pageSize: "10",
   });
-  const data = await google<{ files?: { id: string }[] }>(accessToken, `${DRIVE}?${params}`);
+  const data = await google<{ files?: { id: string }[] }>(
+    accessToken,
+    `${DRIVE}?${params}`,
+  );
   return data.files?.[0]?.id; // oldest first, if somehow there are two
 }
 
 /** The default categories written into a new Categories tab (text cells, so nothing becomes a formula). */
 function defaultCategoryValues(): string[][] {
-  return DEFAULT_CATEGORIES.map((c) => [c.category, c.subcategory, c.kind, c.note]);
+  return DEFAULT_CATEGORIES.map((c) => [
+    c.category,
+    c.subcategory,
+    c.kind,
+    c.note,
+  ]);
 }
 
 function headerRow(tab: TabName) {
@@ -127,7 +155,11 @@ async function createSheet(accessToken: string): Promise<string> {
   const sheet = await google<{ spreadsheetId: string }>(accessToken, SHEETS, {
     method: "POST",
     body: JSON.stringify({
-      properties: { title: SHEET_TITLE, locale: SHEET_LOCALE, timeZone: SHEET_TIME_ZONE },
+      properties: {
+        title: SHEET_TITLE,
+        locale: SHEET_LOCALE,
+        timeZone: SHEET_TIME_ZONE,
+      },
       sheets: TAB_NAMES.map((tab) => ({
         properties: { title: tab, gridProperties: { frozenRowCount: 1 } },
         data: [
@@ -137,7 +169,11 @@ async function createSheet(accessToken: string): Promise<string> {
             rowData: [
               headerRow(tab),
               ...(tab === "Categories"
-                ? defaultCategoryValues().map((r) => ({ values: r.map((v) => ({ userEnteredValue: { stringValue: v } })) }))
+                ? defaultCategoryValues().map((r) => ({
+                    values: r.map((v) => ({
+                      userEnteredValue: { stringValue: v },
+                    })),
+                  }))
                 : []),
             ],
           },
@@ -147,7 +183,9 @@ async function createSheet(accessToken: string): Promise<string> {
   });
   await google(accessToken, `${DRIVE}/${sheet.spreadsheetId}?fields=id`, {
     method: "PATCH",
-    body: JSON.stringify({ appProperties: { [APP_PROPERTY.key]: APP_PROPERTY.value } }),
+    body: JSON.stringify({
+      appProperties: { [APP_PROPERTY.key]: APP_PROPERTY.value },
+    }),
   });
   return sheet.spreadsheetId;
 }
@@ -156,27 +194,33 @@ async function createSheet(accessToken: string): Promise<string> {
  * Checks every tab and header row. Adds missing tabs and fills empty header rows.
  * Never deletes or overwrites anything: a header that differs is reported, not changed.
  */
-async function repairTabs(accessToken: string, spreadsheetId: string): Promise<TabCheck[]> {
-  const meta = await google<{ sheets: { properties: { title: string } }[] }>(
-    accessToken,
-    `${SHEETS}/${spreadsheetId}?fields=sheets.properties.title`,
-  );
+async function repairTabs(
+  accessToken: string,
+  spreadsheetId: string,
+): Promise<TabCheck[]> {
+  const meta = await sheetMeta(accessToken, spreadsheetId);
   const existing = new Set(meta.sheets.map((s) => s.properties.title));
   const present = TAB_NAMES.filter((t) => existing.has(t));
 
   const found = new Map<string, string[] | undefined>();
   if (present.length > 0) {
-    const ranges = present.map((t) => `ranges=${encodeURIComponent(`'${t}'!1:1`)}`).join("&");
+    const ranges = present
+      .map((t) => `ranges=${encodeURIComponent(`'${t}'!1:1`)}`)
+      .join("&");
     const values = await google<{ valueRanges: { values?: string[][] }[] }>(
       accessToken,
       `${SHEETS}/${spreadsheetId}/values:batchGet?${ranges}`,
     );
-    present.forEach((t, i) => found.set(t, values.valueRanges[i]?.values?.[0] ?? []));
+    present.forEach((t, i) =>
+      found.set(t, values.valueRanges[i]?.values?.[0] ?? []),
+    );
   }
 
   const checks = checkTabs(found);
   const missing = checks.filter((c) => c.state === "missing").map((c) => c.tab);
-  const emptyHeader = checks.filter((c) => c.state === "empty-header").map((c) => c.tab);
+  const emptyHeader = checks
+    .filter((c) => c.state === "empty-header")
+    .map((c) => c.tab);
   const shortHeader = checks.filter((c) => c.state === "missing-columns");
 
   if (missing.length > 0) {
@@ -184,7 +228,9 @@ async function repairTabs(accessToken: string, spreadsheetId: string): Promise<T
       method: "POST",
       body: JSON.stringify({
         requests: missing.map((tab) => ({
-          addSheet: { properties: { title: tab, gridProperties: { frozenRowCount: 1 } } },
+          addSheet: {
+            properties: { title: tab, gridProperties: { frozenRowCount: 1 } },
+          },
         })),
       }),
     });
@@ -193,7 +239,12 @@ async function repairTabs(accessToken: string, spreadsheetId: string): Promise<T
   const data = [
     // A Categories tab added to an existing sheet starts with the default list.
     ...(missing.includes("Categories")
-      ? [{ range: `'Categories'!A2:D${DEFAULT_CATEGORIES.length + 1}`, values: defaultCategoryValues() }]
+      ? [
+          {
+            range: `'Categories'!A2:D${DEFAULT_CATEGORIES.length + 1}`,
+            values: defaultCategoryValues(),
+          },
+        ]
       : []),
     ...toWrite.map((tab) => ({
       range: `'${tab}'!A1:${columnLetter(TABS[tab].length)}1`,
@@ -211,7 +262,68 @@ async function repairTabs(accessToken: string, spreadsheetId: string): Promise<T
       body: JSON.stringify({ valueInputOption: "RAW", data }),
     });
   }
+  await styleTabs(
+    accessToken,
+    spreadsheetId,
+    missing.length ? await sheetMeta(accessToken, spreadsheetId) : meta,
+  );
   // Report what is there now: repaired tabs count as ok.
-  const repaired = new Set<string>([...toWrite, ...shortHeader.map((c) => c.tab)]);
-  return checks.map((c) => (repaired.has(c.tab) ? { tab: c.tab, state: "ok" } : c));
+  const repaired = new Set<string>([
+    ...toWrite,
+    ...shortHeader.map((c) => c.tab),
+  ]);
+  return checks.map((c) =>
+    repaired.has(c.tab) ? { tab: c.tab, state: "ok" } : c,
+  );
+}
+
+type SheetMeta = {
+  sheets: {
+    properties: { title: string; sheetId: number };
+    bandedRanges?: unknown[];
+  }[];
+};
+
+function sheetMeta(
+  accessToken: string,
+  spreadsheetId: string,
+): Promise<SheetMeta> {
+  const fields =
+    "sheets.properties.title,sheets.properties.sheetId,sheets.bandedRanges.bandedRangeId";
+  return google<SheetMeta>(
+    accessToken,
+    `${SHEETS}/${spreadsheetId}?fields=${encodeURIComponent(fields)}`,
+  );
+}
+
+/**
+ * Gives the app's tabs their look (sheet-look.ts) once: a tab without banding hasn't had it yet. Only
+ * formatting, so a failure is logged and the app still opens.
+ */
+async function styleTabs(
+  accessToken: string,
+  spreadsheetId: string,
+  meta: SheetMeta,
+): Promise<void> {
+  const requests = meta.sheets
+    .filter(
+      (s) =>
+        (TAB_NAMES as string[]).includes(s.properties.title) &&
+        !s.bandedRanges?.length,
+    )
+    .flatMap((s) =>
+      lookRequests(s.properties.title as TabName, s.properties.sheetId),
+    );
+  if (!requests.length) return;
+  try {
+    await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({ requests }),
+    });
+  } catch (err) {
+    console.error(
+      "sheet look not applied",
+      err instanceof Error ? err.message : err,
+    );
+  }
 }

@@ -310,3 +310,16 @@ only when the printed text shows it's the same (same codes or words), and added 
 (other time or other code). Anything in between (e.g. the saved row has no printed text) is no longer decided
 silently: it becomes a possible match for decide_matches, so the AI judges it, the user does in "ask" mode, and an
 "unsure" one is a question in To review ("Same as the row already imported from a statement …?").
+
+**2026-12-20 · Accounts are named "Bank · Type · last 4"; the statement's printed number decides** — by: user
+(like their own tracker) The first import named the account "MAKE by KBank", the bank's channel column (the app
+the payment was made in), not the account. With several accounts at one bank, the last 4 digits are what tells
+them apart. import_statement now reads the account or card number printed in the header: the account with those
+digits is used whatever name the AI gave; an account without digits gets them; an account with other digits is
+refused. New accounts are named like "KBank · Savings · 1111".
+
+**2026-12-20 · The sheet gets a readable look, no dashboard** — by: user
+Coloured header, banded rows, no gridlines, dates "1 Sep 26", amounts "1,234.00", income green / expense red /
+transfers and void rows grey, the app's own columns (ID, refs, timestamps) hidden. Applied once per tab when the
+app checks the sheet (a tab with banding is left alone). Only formatting: the app reads raw values by position,
+so columns are not reordered. No dashboard tab: totals and charts belong in the app.
