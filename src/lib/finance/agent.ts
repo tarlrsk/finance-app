@@ -94,7 +94,25 @@ export async function runChat(input: ChatInput) {
       return;
     }
 
-    // 2. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
+    // 2. The same statement file sent again: the sheet already has it, so say so without paying the AI to
+    // read it all again (a long file costs ~$0.30). A file in parts is checked line by line instead, since
+    // a part may be sent again after a failure.
+    const file = attachments?.statement;
+    const before =
+      file && !file.part ? session.importedBefore(file.fileHash) : undefined;
+    if (before) {
+      const when = before.importedAt.slice(0, 10);
+      send({
+        type: "text",
+        text: isThai(last)
+          ? `ไฟล์นี้นำเข้าไปแล้วเมื่อ ${when} (${before.account}): เพิ่ม ${before.rowsAdded} รายการ ไม่ได้เพิ่มอะไรซ้ำค่ะ`
+          : `This file was already imported on ${when} (${before.account}): ${before.rowsAdded} added. Nothing was added again.`,
+      });
+      send({ type: "route", route: "rule" });
+      return;
+    }
+
+    // 3. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
     const route = hasFiles
       ? "sonnet"
       : routeMessage(
@@ -109,7 +127,7 @@ export async function runChat(input: ChatInput) {
       send({ type: "error", message: friendlyError(err) });
     }
   } finally {
-    // 3. Write everything from this message to the sheet, even if the reply was cut short.
+    // 4. Write everything from this message to the sheet, even if the reply was cut short.
     session.settleUndecided(); // possible matches nobody decided become questions, never guesses
     if (usage.calls) {
       send({ type: "usage", usd: usage.usd });
