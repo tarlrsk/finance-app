@@ -160,3 +160,9 @@ is found, the app shows "Your finance sheet can't be found" (look again / open D
 instead of creating a new empty one. A sheet is still created automatically on a first sign-in: when neither the
 sign-in cookie nor this phone (a marker kept after sign-out) has used one before.
 
+
+**2026-12-20 · Reminders and per-user limits wait** — by: user
+Push reminders and the per-user monthly AI limit are put off until after the phone test. When built, both use a
+small key-value store on our side (Upstash Redis via Vercel) holding only usage counts and push subscriptions,
+never money data; the reminder carries no amounts, so no Google sign-in is kept on the server. The Google file
+picker is skipped for now (it would put a Google token in the browser).

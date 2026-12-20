@@ -115,9 +115,9 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] `npm run ai-check` passes with budgets and charts (38 checks)
 
 ## Step 5 — reminders, then multi-user limits
-- [ ] Daily evening push notification with budget left
+- [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)
 - [x] Anthropic workspace spend cap documented (docs/setup.md)
-- [ ] Per-user monthly AI limit (needs a place to count usage: decision pending)
+- [ ] Per-user monthly AI limit (later, user's call; plan: Upstash Redis counter, ~$2/friend/month, owner exempt)
 - [x] Sheet recovery: if a known sheet can't be found, ask instead of creating a new one (look again, open
       Drive trash, or start a new sheet on purpose)
-- [ ] "Pick my existing sheet" with Google's file picker (needs a Google token in the browser: decision pending)
+- [ ] "Pick my existing sheet" with Google's file picker (skipped for now: needs a Google token in the browser; revisit with the old-sheet import)
