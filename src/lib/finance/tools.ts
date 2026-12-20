@@ -705,7 +705,8 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       const file = session.statement;
       if (!file) return fail("No statement file is attached to this message. Ask the user to attach the PDF.");
       const before = session.importedBefore(file.fileHash);
-      if (before && !session.imports.length) {
+      // A file sent in parts is checked line by line instead (a part may be sent again after a failure).
+      if (before && !session.imports.length && !file.part) {
         return fail(`This exact file was already imported on ${before.importedAt.slice(0, 10)} (${before.account}). Nothing was added. Tell the user.`);
       }
       const future = i.lines.filter((l) => l.date > latest);

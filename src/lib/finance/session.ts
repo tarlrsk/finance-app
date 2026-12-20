@@ -61,7 +61,7 @@ type PendingMatch = {
   summary: ImportSummary;
 };
 
-export type StatementFile = { fileName: string; fileHash: string };
+export type StatementFile = { fileName: string; fileHash: string; part?: { index: number; count: number } };
 
 export type ImportSummary = {
   account: string;
@@ -821,7 +821,9 @@ export class Session {
     }));
     const months = monthsOf(lines);
     const monthsSeenBefore = months.filter((m) =>
-      this.data.imports.some((r) => r.month === m && r.account.trim().toLowerCase() === account.trim().toLowerCase()),
+      this.data.imports.some(
+        (r) => r.month === m && r.account.trim().toLowerCase() === account.trim().toLowerCase() && r.fileHash !== file.fileHash, // earlier parts of this file don't count
+      ),
     );
     const summary: ImportSummary = {
       account,

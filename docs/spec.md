@@ -81,6 +81,7 @@ Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "�
 - [x] Unclear lines go to "To review"; answers settle them (add / same as a note / skip) and become rules
 - [x] `npm run ai-check` covers a slip, a duplicate slip, a statement and a review answer
 - [x] `npm run ai-check` passes (25 checks)
+- [x] Long statements are sent in parts (one request each, within the server time limit)
 - [ ] Tested by the user on the phone with a real statement
 
 **How to test:** 📎 → a transfer slip → receipt card with the amount and payee. Send the same slip again →

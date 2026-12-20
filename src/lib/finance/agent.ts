@@ -172,10 +172,18 @@ function withAttachments(text: string, a: Attachments): Anthropic.Beta.BetaConte
   const blocks: Anthropic.Beta.BetaContentBlockParam[] = (a.images ?? []).map(image);
   if (a.statement) {
     const st = a.statement;
+    const part = st.part;
     blocks.push({
       type: "text",
       text:
         `Statement file "${st.fileName}" (${st.pageCount} pages).` +
+        (part
+          ? ` It is long, so the app sends it in ${part.count} parts, one message each; this is part ${part.index} of ${part.count}.` +
+            " Import every transaction line in this part with import_statement (the account is in the header)." +
+            (part.index < part.count
+              ? ` More parts follow automatically: after importing (and decide_matches if needed), reply in one short line like "Part ${part.index} of ${part.count}: 52 added, 3 to review" and ask nothing yet.`
+              : " This is the last part: summarise the whole statement in one or two lines (earlier parts' replies are above), then ask about the review items from all parts (they are in To review in the context).")
+          : "") +
         (st.text.trim()
           ? ` Text read from the PDF on the phone (columns may be spaced out):\n<statement>\n${st.text}\n</statement>`
           : " The text could not be read; pictures of the pages follow."),

@@ -239,3 +239,18 @@ The AI gets the last 10 chat messages (from a user message) plus a fresh read of
 longer, a thin divider sits above the oldest message the next send will include: "Older messages aren't sent to
 the AI · what's saved in your sheet still counts". The divider and the request use the same function
 (historyStart), so they can't disagree. Older messages are not greyed out (harder to read, and the line is enough).
+
+**2026-12-20 · Long statements go in parts** — by: user
+A 3-month statement (~350 lines) failed with "Load failed": the AI writes every line into one import_statement
+call, which took longer than a request may run on Vercel (~5 minutes), so the connection was cut (nothing was
+saved: writes happen only after a reply finishes). The phone now splits the PDF's text at page breaks into parts of
+about 6,000 characters (~50-60 lines; statement-parts.ts) and sends them one after another, each its own request,
+each saved when it finishes. Later parts repeat the statement's header (up to the first dated line) so the account
+is known. Earlier parts get a one-line reply; the last part sums up and asks about all review items. A failed part
+can be retried on its own; parts skip the "same file already imported" check (lines are checked one by one), and
+a file's own earlier parts don't count as "months imported before". AI check: a 55-line part takes well under
+3 minutes.
+
+**2026-12-20 · Day dividers and message times** — by: user
+"Today" / "Yesterday" / "Sat 19 Dec" where the day changes, and a small time under each message, from the time
+already stored with every message. Not sent to the AI (it gets today's date in the context).

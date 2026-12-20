@@ -15,6 +15,7 @@ import {
   type Attachments,
   type ChatEvent,
 } from "@/lib/chat-protocol";
+import { splitStatement } from "@/lib/statement-parts";
 import {
   PdfPasswordError,
   readStatement,
@@ -56,6 +57,16 @@ export function Chat({
   const [streaming, setStreaming] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  // The chat as it is now (a statement's parts are sent one after another, each needing the one before).
+  const messagesRef = useRef<ChatMessage[]>([]);
+  // Parts of a long statement still to send, by the user message that sends the next one (for Retry).
+  const [partJobs, setPartJobs] = useState(
+    () =>
+      new Map<
+        string,
+        { text: string; files: SentFile[]; parts: Statement[]; next: number }
+      >(),
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
@@ -135,17 +146,69 @@ export function Chat({
   function update(fn: (m: ChatMessage[]) => ChatMessage[], persist = false) {
     setMessages((prev) => {
       const next = fn(prev);
+      messagesRef.current = next;
       if (persist) saveMessages(email, next);
       return next;
     });
   }
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
-  async function send(
+  /** Sends a message; a long statement goes in parts, one after another. */
+  async function sendMessage(
     text: string,
     extra?: { attachments: Attachments; files: SentFile[] },
   ) {
+    const statement = extra?.attachments.statement;
+    const parts = statement ? splitStatement(statement) : [];
+    if (!extra || parts.length < 2) return void (await send(text, extra));
+    await sendParts(
+      { text, files: extra.files, parts, next: 0 },
+      extra.attachments,
+    );
+  }
+
+  async function sendParts(
+    job: { text: string; files: SentFile[]; parts: Statement[]; next: number },
+    attachments: Attachments = {},
+  ) {
+    const count = job.parts.length;
+    for (let i = job.next; i < count; i++) {
+      const files = job.files.map((f) =>
+        f.kind === "statement"
+          ? { ...f, name: `${f.name} (part ${i + 1} of ${count})` }
+          : f,
+      );
+      const text =
+        i === 0
+          ? job.text || `Import this statement (${count} parts)`
+          : `Statement part ${i + 1} of ${count}`;
+      const sent = await send(
+        text,
+        {
+          attachments: {
+            ...(i === 0 ? attachments : {}),
+            statement: job.parts[i],
+          },
+          files,
+        },
+        (userId) =>
+          setPartJobs((m) => new Map(m).set(userId, { ...job, next: i })),
+      );
+      if (!sent) return; // stopped or failed: Retry on that reply sends this part again, then the rest
+    }
+  }
+
+  /** Returns whether the reply finished without an error. */
+  async function send(
+    text: string,
+    extra?: { attachments: Attachments; files: SentFile[] },
+    onUserMessage?: (id: string) => void,
+  ): Promise<boolean> {
     const content = text.trim();
-    if ((!content && !extra) || streaming) return;
+    if (!content && !extra) return false;
+    let failed = false;
     const userMsg: ChatMessage = {
       id: newId(),
       role: "user",
@@ -159,7 +222,10 @@ export function Chat({
       content: "",
       createdAt: Date.now(),
     };
-    const history = historyToSend([...messages, userMsg].map(forHistory));
+    onUserMessage?.(userMsg.id);
+    const history = historyToSend(
+      [...messagesRef.current, userMsg].map(forHistory),
+    );
     update((m) => [...m, userMsg, reply], true);
     stickToBottom.current = true;
 
@@ -186,7 +252,7 @@ export function Chat({
       });
       if (res.status === 401) {
         onAuthLost();
-        return;
+        return false;
       }
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
@@ -239,21 +305,25 @@ export function Chat({
               }),
               true,
             );
-          else if (event.type === "save_failed")
+          else if (event.type === "save_failed") {
+            failed = true;
             setReply((r) => ({
               ...r,
               saveError: event.message,
               status: undefined,
             }));
-          else if (event.type === "error")
+          } else if (event.type === "error") {
+            failed = true;
             setReply((r) => ({
               ...r,
               error: event.message,
               status: undefined,
             }));
+          }
         }
       }
     } catch (err) {
+      failed = true;
       if (controller.signal.aborted) {
         setReply((r) => ({
           ...r,
@@ -270,14 +340,19 @@ export function Chat({
       setStreaming(false);
       abortRef.current = null;
     }
+    return !failed;
   }
 
   function retry(id: string) {
     const i = messages.findIndex((m) => m.id === id);
     const lastUser = messages.slice(0, i).findLast((m) => m.role === "user");
-    if (!lastUser || lastUser.files?.length) return; // files aren't kept: the user attaches them again
+    if (!lastUser) return;
+    const job = partJobs.get(lastUser.id);
+    if (lastUser.files?.length && !job) return; // files aren't kept: the user attaches them again
     update((m) => m.filter((x) => x.id !== id && x.id !== lastUser.id), true);
-    void send(lastUser.content);
+    if (job)
+      void sendParts(job); // this part again, then the rest
+    else void send(lastUser.content);
   }
 
   return (
@@ -388,17 +463,27 @@ export function Chat({
           ) : (
             messages.map((m, i) => (
               <Fragment key={m.id}>
+                {dayOf(m.createdAt) !== dayOf(messages[i - 1]?.createdAt) && (
+                  <DayDivider at={m.createdAt} />
+                )}
                 {i === contextFrom && <ContextDivider />}
                 <Message
                   message={m}
                   live={streaming && i === messages.length - 1}
                   streaming={streaming}
                   onRetry={() => retry(m.id)}
-                  canRetry={
-                    !messages.slice(0, i).findLast((x) => x.role === "user")
-                      ?.files?.length
-                  }
+                  canRetry={(() => {
+                    const lastUser = messages
+                      .slice(0, i)
+                      .findLast((x) => x.role === "user");
+                    return (
+                      !lastUser?.files?.length || partJobs.has(lastUser.id)
+                    );
+                  })()}
                 />
+                {!(streaming && i === messages.length - 1) && (
+                  <MessageTime at={m.createdAt} mine={m.role === "user"} />
+                )}
               </Fragment>
             ))
           )}
@@ -408,7 +493,7 @@ export function Chat({
       <Composer
         disabled={false}
         streaming={streaming}
-        onSend={send}
+        onSend={sendMessage}
         onStop={() => abortRef.current?.abort()}
       />
     </div>
@@ -1220,3 +1305,54 @@ function ContextDivider() {
 
 const isPdf = (f: File) =>
   f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+
+/** The local day of a time ("2026-12-20"), to put a divider where the day changes. */
+function dayOf(at?: number): string {
+  if (!at) return "";
+  const d = new Date(at);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+/** "Today", "Yesterday", "Sat 19 Dec", or with the year when it isn't this year. */
+function DayDivider({ at }: { at: number }) {
+  const d = new Date(at);
+  const now = new Date();
+  const yesterday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - 1,
+  ).getTime();
+  const label =
+    dayOf(at) === dayOf(now.getTime())
+      ? "Today"
+      : dayOf(at) === dayOf(yesterday)
+        ? "Yesterday"
+        : d.toLocaleDateString("en-GB", {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+            ...(d.getFullYear() === now.getFullYear()
+              ? {}
+              : { year: "numeric" }),
+          });
+  return (
+    <div className="my-3 flex justify-center">
+      <span className="rounded-full bg-muted px-3 py-0.5 text-xs text-subtle">
+        {label}
+      </span>
+    </div>
+  );
+}
+
+/** A small "15:33" under a message. */
+function MessageTime({ at, mine }: { at: number; mine: boolean }) {
+  const time = new Date(at).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return (
+    <div className={`-mt-4 text-xs text-subtle/80 ${mine ? "text-right" : ""}`}>
+      {time}
+    </div>
+  );
+}

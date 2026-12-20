@@ -30,6 +30,8 @@ export const attachmentsSchema = z.object({
       pageCount: z.number().int().min(1),
       text: z.string().max(MAX_STATEMENT_TEXT), // read on the phone (the PDF password never leaves it)
       pageImages: z.array(imageSchema).max(8).optional(), // when the text can't be read, pictures of the pages
+      // A long statement is sent in parts, one request each (see statement-parts.ts).
+      part: z.object({ index: z.number().int().min(1), count: z.number().int().min(2).max(60) }).refine((p) => p.index <= p.count).optional(),
     })
     .optional(),
 });
