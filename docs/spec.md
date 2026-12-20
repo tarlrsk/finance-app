@@ -162,6 +162,11 @@ Answer them → "review items settled". Import the same PDF again → "already i
       a new list (the AI says which was dropped) or after 7 days unused. A "Going through · 7/23 ✕" bar on the phone
 - [x] 30 messages of history instead of 10; search shows up to 300, oldest first if asked, with the total
 - [x] AI checks (tests-ai/worklist.ai.ts, 4 checks) pass
+- [x] "Leave these for later": skipped items stay as they are and come back when the list ends; "for now"
+      instructions (Memory for_now) are shown with every message until lifted, the list ends, or a week passes;
+      the bar shows them and its ✕ drops them too
+- [x] An answer right after the AI asked about an item is about that item (food or a place = what it was for;
+      "อาหารมั้ง" is enough); AI checks (tests-ai/answers.ai.ts, 3 checks) pass on Haiku
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)

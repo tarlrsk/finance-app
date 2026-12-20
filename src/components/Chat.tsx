@@ -513,11 +513,16 @@ export function Chat({
       {workList && (
         <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-6 pt-2 text-xs text-subtle">
           <span className="truncate">
-            Going through: {workList.title} · {workList.done}/{workList.total}
+            {[
+              workList.title
+                ? `Going through: ${workList.title} · ${workList.done}/${workList.total}`
+                : "For now",
+              ...(workList.notes ?? []),
+            ].join(" · ")}
           </span>
           <button
             type="button"
-            aria-label="Stop going through this list"
+            aria-label="Stop this list and the for-now notes"
             disabled={streaming}
             onClick={() =>
               void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
@@ -606,6 +611,7 @@ const STATUS_TEXT: Record<string, string> = {
   save_person: "Remembering who that is…",
   look_into: "Looking through your records…",
   work_list: "Keeping your place…",
+  for_now: "Noting that for now…",
   rename_merchant: "Fixing the name…",
   edit_category: "Updating your categories…",
   switch_rule: "Updating the rule…",

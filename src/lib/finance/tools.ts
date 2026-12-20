@@ -35,11 +35,17 @@ import {
   monthTotals,
 } from "@/lib/finance/queries";
 import {
+  FOR_NOW_KEY,
+  MAX_FOR_NOW,
   MAX_WORK_LIST,
   WORK_LIST_KEY,
+  forNowOf,
+  itemLine,
   nextLines,
+  progressOf,
   remaining,
   serialize,
+  serializeNotes,
   workListOf,
 } from "@/lib/finance/worklist";
 import type { Session } from "@/lib/finance/session";
@@ -319,11 +325,20 @@ export function buildTools(): Tool[] {
     ),
     looseTool(
       "work_list",
-      `A list the user goes through one by one ("ไล่ทีละรายการ"), kept in their sheet so it isn't forgotten when the chat gets long. 'start': title (a few words in the user's language, e.g. 'โอนให้สมชาย') and ids (transactions t_… or review items r_…, in the order to go through, at most ${MAX_WORK_LIST}); replaces any open list. 'done': ids just settled; the result gives the next ones (the list in the context is from before this reply), and the list ends by itself after the last. 'stop': the user wants to stop.`,
+      `A list the user goes through one by one ("ไล่ทีละรายการ"), kept in their sheet so it isn't forgotten when the chat gets long. 'start': title (a few words in the user's language, e.g. 'โอนให้สมชาย', 'To review') and ids (transactions t_… or review items r_…, in the order to go through, at most ${MAX_WORK_LIST}); replaces any open list. 'done': ids just settled. 'skip': ids the user wants to leave for later (they stay as they are; with a for_now note saying why). The result of done/skip gives the next ones (the list in the context is from before this reply); the list ends by itself when nothing is left, and the result then lists what was skipped. 'stop': the user wants to stop. title '' and ids [] when not needed.`,
       {
-        action: { type: "string", enum: ["start", "done", "stop"] },
+        action: { type: "string", enum: ["start", "done", "skip", "stop"] },
         title: str,
         ids: { type: "array", items: str },
+      },
+    ),
+    looseTool(
+      "for_now",
+      `An instruction the user gives for this stretch, not for always ("ข้ามของต้าไว้ก่อน", "วันนี้ไม่ต้องถามเรื่อง Shopee", "โอนต่ำกว่า 50 ลง Food ไปก่อน"). Kept in their sheet and shown with every message until they lift it, for a week at most (at most ${MAX_FOR_NOW}). 'add': text = the instruction in a few words, in the user's language; with_list true when it is about the list being gone through (it ends with the list). 'remove': text = the one to drop (as shown in the context). For always ("ตลอดไป", "from now on"), save it to instructions instead; not sure which: ask once.`,
+      {
+        action: { type: "string", enum: ["add", "remove"] },
+        text: str,
+        with_list: { type: "boolean" },
       },
     ),
     tool(
@@ -811,8 +826,13 @@ const schemas = {
     oldest_first: z.boolean().nullish(),
     limit: z.number().int().nullish(),
   }),
+  for_now: z.object({
+    action: z.enum(["add", "remove"]),
+    text: z.string().trim().min(1).max(120),
+    with_list: z.boolean().nullish(),
+  }),
   work_list: z.object({
-    action: z.enum(["start", "done", "stop"]),
+    action: z.enum(["start", "done", "skip", "stop"]),
     title: z.string().trim().max(80).nullish(),
     ids: z.array(z.string().min(1)).max(MAX_WORK_LIST).default([]),
   }),
@@ -1477,8 +1497,12 @@ export function runTool(
     case "work_list": {
       const i = input as z.infer<typeof schemas.work_list>;
       const open = workListOf(session.data, today);
-      const progress = (l: { ids: string[]; done: string[] }) =>
-        `${l.done.length} of ${l.ids.length} done`;
+      // A list that ends takes its "for now" notes with it.
+      const endList = () => {
+        session.saveMemory(WORK_LIST_KEY, "");
+        const kept = forNowOf(session.data, today).filter((n) => !n.list);
+        session.saveMemory(FOR_NOW_KEY, serializeNotes(kept));
+      };
       if (i.action === "start") {
         if (!i.title) return fail("title is required for 'start'.");
         const ids = [...new Set(i.ids)];
@@ -1495,7 +1519,8 @@ export function runTool(
           return fail(
             `Not in the sheet: ${unknown.slice(0, 10).join(", ")}. Use ids from search_transactions or To review.`,
           );
-        const list = { title: i.title, ids, done: [] };
+        if (open) endList();
+        const list = { title: i.title, ids, done: [], skipped: [] };
         session.saveMemory(WORK_LIST_KEY, serialize(list));
         return ok({
           started: true,
@@ -1503,7 +1528,7 @@ export function runTool(
           next: nextLines(session.data, list),
           ...(open
             ? {
-                replaced: `"${open.title}" (${progress(open)}): tell the user it was dropped.`,
+                replaced: `"${open.title}" (${progressOf(open)}): tell the user it was dropped${open.skipped.length ? " and which were skipped" : ""}.`,
               }
             : {}),
         });
@@ -1513,30 +1538,84 @@ export function runTool(
           "No list is open (finished, stopped or unused for a week).",
         );
       if (i.action === "stop") {
-        session.saveMemory(WORK_LIST_KEY, "");
+        endList();
         return ok({
           stopped: true,
           title: open.title,
-          progress: progress(open),
+          progress: progressOf(open),
         });
       }
       const notIn = i.ids.filter((id) => !open.ids.includes(id));
       if (notIn.length) return fail(`Not in the list: ${notIn.join(", ")}.`);
-      const list = { ...open, done: [...new Set([...open.done, ...i.ids])] };
+      const list =
+        i.action === "done"
+          ? {
+              ...open,
+              done: [...new Set([...open.done, ...i.ids])],
+              skipped: open.skipped.filter((id) => !i.ids.includes(id)),
+            }
+          : {
+              ...open,
+              skipped: [
+                ...new Set([
+                  ...open.skipped,
+                  ...i.ids.filter((id) => !open.done.includes(id)),
+                ]),
+              ],
+            };
       if (!remaining(list).length) {
-        session.saveMemory(WORK_LIST_KEY, "");
+        endList();
         return ok({
           finished: true,
           title: list.title,
           total: list.ids.length,
+          ...(list.skipped.length
+            ? {
+                skipped: list.skipped.map((id) => itemLine(session.data, id)),
+                note: "Tell the user these were left for later and ask: go through them now, or later? (Open review items stay in To review.)",
+              }
+            : {}),
         });
       }
       session.saveMemory(WORK_LIST_KEY, serialize(list));
       return ok({
-        progress: progress(list),
+        progress: progressOf(list),
         next: nextLines(session.data, list),
         note: "Go on with the next one; the list in the context is from before this reply.",
       });
+    }
+    case "for_now": {
+      const i = input as z.infer<typeof schemas.for_now>;
+      const notes = forNowOf(session.data, today);
+      if (i.action === "add") {
+        if (notes.length >= MAX_FOR_NOW)
+          return fail(
+            `Already ${MAX_FOR_NOW} "for now" notes: ask the user which one to drop.`,
+          );
+        const withList = Boolean(i.with_list);
+        if (withList && !workListOf(session.data, today))
+          return fail(
+            "No list is open: with_list false, or start the list first.",
+          );
+        const next = [
+          ...notes.filter((n) => n.text !== i.text),
+          { text: i.text, added: today, list: withList },
+        ];
+        session.saveMemory(FOR_NOW_KEY, serializeNotes(next));
+        return ok({ for_now: next.map((n) => n.text) });
+      }
+      const k = i.text.toLowerCase();
+      const next = notes.filter(
+        (n) =>
+          !n.text.toLowerCase().includes(k) &&
+          !k.includes(n.text.toLowerCase()),
+      );
+      if (next.length === notes.length)
+        return fail(
+          `No "for now" note like "${i.text}". They are: ${notes.map((n) => n.text).join("; ") || "none"}.`,
+        );
+      session.saveMemory(FOR_NOW_KEY, serializeNotes(next));
+      return ok({ removed: true, for_now: next.map((n) => n.text) });
     }
     case "search_transactions": {
       const i = input as z.infer<typeof schemas.search_transactions>;
@@ -1628,8 +1707,8 @@ export function runTool(
         );
       }
       const key = i.key.trim().toLowerCase();
-      if (key === WORK_LIST_KEY)
-        return fail("Use work_list for the list the user is going through.");
+      if (key === WORK_LIST_KEY || key === FOR_NOW_KEY)
+        return fail("Use work_list / for_now for these.");
       let value = i.value;
       if (
         key === AUTO_RULES_KEY &&

@@ -12,7 +12,13 @@ import { searchTransactions } from "@/lib/finance/queries";
 import { Session } from "@/lib/finance/session";
 import { MemoryStore } from "@/lib/finance/store";
 import { runTool } from "@/lib/finance/tools";
-import { WORK_LIST_KEY, workListOf } from "@/lib/finance/worklist";
+import {
+  FOR_NOW_KEY,
+  WORK_LIST_KEY,
+  forNowOf,
+  statusOf,
+  workListOf,
+} from "@/lib/finance/worklist";
 
 const TODAY = "2026-12-20";
 const tx = (n: number): Transaction => ({
@@ -144,6 +150,128 @@ describe("going through a list one by one", () => {
     });
     expect(events).toContainEqual({ type: "work_list", list: null });
     expect(workListOf(store.data, TODAY)).toBeUndefined();
+  });
+});
+
+describe("leaving some for later, and instructions for now", () => {
+  it("skipped items aren't asked about, and come back when the list ends", () => {
+    const s = new Session(data());
+    run(s, "work_list", {
+      action: "start",
+      title: "To review",
+      ids: ["t_1", "t_2", "t_3"],
+    });
+    const skip = run(s, "work_list", {
+      action: "skip",
+      title: "",
+      ids: ["t_2"],
+    });
+    expect(skip.json.progress).toBe("0 of 3 done, 1 skipped for later");
+    expect(skip.json.next.map((l: string) => l.slice(2, 5))).toEqual([
+      "t_1",
+      "t_3",
+    ]);
+    const end = run(s, "work_list", {
+      action: "done",
+      title: "",
+      ids: ["t_1", "t_3"],
+    });
+    expect(end.json).toMatchObject({ finished: true });
+    expect(end.json.skipped[0]).toContain("t_2:");
+    expect(end.json.note).toMatch(/now, or later/);
+  });
+
+  it("a 'for now' note is in every message's context until lifted, and one tied to the list ends with it", () => {
+    const s = new Session(data());
+    run(s, "work_list", {
+      action: "start",
+      title: "To review",
+      ids: ["t_1", "t_2"],
+    });
+    run(s, "for_now", {
+      action: "add",
+      text: "ข้ามของต้าไว้ก่อน",
+      with_list: true,
+    });
+    run(s, "for_now", {
+      action: "add",
+      text: "ต่ำกว่า 50 ลง Food",
+      with_list: false,
+    });
+    const context = buildContext(s.data, TODAY);
+    expect(context).toContain("1. ข้ามของต้าไว้ก่อน");
+    expect(context).toContain("2. ต่ำกว่า 50 ลง Food");
+    expect(statusOf(s.data, TODAY)?.notes).toEqual([
+      "ข้ามของต้าไว้ก่อน",
+      "ต่ำกว่า 50 ลง Food",
+    ]);
+
+    run(s, "work_list", { action: "done", title: "", ids: ["t_1", "t_2"] }); // the list ends
+    expect(forNowOf(s.data, TODAY).map((n) => n.text)).toEqual([
+      "ต่ำกว่า 50 ลง Food",
+    ]);
+    expect(
+      run(s, "for_now", { action: "remove", text: "ต่ำกว่า 50 ลง Food" }).json
+        .for_now,
+    ).toEqual([]);
+    expect(statusOf(s.data, TODAY)).toBeNull();
+  });
+
+  it("a 'for now' note ends after a week", () => {
+    const s = new Session(data());
+    s.saveMemory(
+      FOR_NOW_KEY,
+      JSON.stringify([
+        { text: "old", added: "2026-12-12", list: false },
+        { text: "new", added: "2026-12-14", list: false },
+      ]),
+    );
+    expect(forNowOf(s.data, TODAY).map((n) => n.text)).toEqual(["new"]);
+  });
+
+  it("marks skipped review items in the To review list", () => {
+    const review = {
+      id: "r_1",
+      date: "2026-11-01",
+      amount: 159,
+      type: "expense" as const,
+      description: "โอนให้ ต้า",
+      account: "KBank",
+      question: "?",
+      status: "open" as const,
+      createdAt: "",
+      resolvedAt: "",
+      ref: "",
+      source: "statement" as const,
+    };
+    const s = new Session(
+      data({ reviews: [review, { ...review, id: "r_2", amount: 40 }] }),
+    );
+    run(s, "work_list", {
+      action: "start",
+      title: "To review",
+      ids: ["r_1", "r_2"],
+    });
+    run(s, "work_list", { action: "skip", title: "", ids: ["r_1"] });
+    expect(buildContext(s.data, TODAY)).toMatch(/r_1: .*\(skipped for now\)/);
+    expect(buildContext(s.data, TODAY)).not.toMatch(/r_2: .*skipped/);
+  });
+
+  it("the ✕ also drops the 'for now' notes", async () => {
+    const s = new Session(data());
+    run(s, "for_now", { action: "add", text: "ข้ามของต้า", with_list: false });
+    const store = new MemoryStore(s.data);
+    const events: ChatEvent[] = [];
+    await runChat({
+      messages: [{ role: "user", content: "หยุดไล่รายการนี้ก่อน" }],
+      stopList: true,
+      store,
+      client: {} as Anthropic,
+      send: (e) => events.push(e),
+      today: TODAY,
+    });
+    expect(events).toContainEqual({ type: "work_list", list: null });
+    expect(forNowOf(store.data, TODAY)).toEqual([]);
   });
 });
 

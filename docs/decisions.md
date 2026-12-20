@@ -344,3 +344,9 @@ fell out of the history. Instead of sending the whole chat every time (cost grow
 its order and how far the user got are kept in the Memory tab and shown with every message; the history went
 from 10 to 30 messages for ordinary back-references. One list at a time; it ends when done, on stop (✕ on the
 phone or by chat), when replaced, or after 7 days unused.
+
+**2026-12-20 · "For now" instructions are written down too, and nothing skipped is lost** — by: user
+"Skip Ta's for now" fell out of the chat history and the skipped items came back. Instructions for a stretch are
+saved (Memory for_now) and shown with every message until the user lifts them, the list they belong to ends, or
+a week passes; lasting ones stay in instructions. Skipped items are never dropped: they stay open, are listed when
+the list ends ("now or later?"), marked when the user asks what's left, and asked about again after the week.

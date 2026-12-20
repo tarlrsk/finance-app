@@ -23,7 +23,13 @@ import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
 import { describeStep, webStep } from "@/lib/finance/steps";
 import { addUsage, emptyUsage, type Usage } from "@/lib/finance/usage";
 import { numberLines } from "@/lib/finance/statement-rows";
-import { WORK_LIST_KEY, statusOf, workListOf } from "@/lib/finance/worklist";
+import {
+  FOR_NOW_KEY,
+  WORK_LIST_KEY,
+  forNowOf,
+  statusOf,
+  workListOf,
+} from "@/lib/finance/worklist";
 
 export const MODELS: Record<Route, string> = {
   haiku: "claude-haiku-5-5",
@@ -71,23 +77,36 @@ export async function runChat(input: ChatInput) {
   if (attachments?.images?.length) session.source = "slip";
   if (attachments?.statement) session.statement = attachments.statement;
 
-  const listBefore = statusOf(workListOf(session.data, today));
+  const listBefore = statusOf(session.data, today);
 
   try {
-    // 0. The ✕ on the "Going through" bar: end the list, no AI call.
+    // 0. The ✕ on the bar: end the list and the "for now" notes, no AI call.
     if (stopList) {
       const open = workListOf(session.data, today);
+      const notes = forNowOf(session.data, today);
       if (open) session.saveMemory(WORK_LIST_KEY, "");
+      if (notes.length) session.saveMemory(FOR_NOW_KEY, "");
       const thai = isThai(last);
+      const skipped = open?.skipped.length ?? 0;
       send({
         type: "text",
-        text: open
-          ? thai
-            ? `หยุดไล่ "${open.title}" แล้ว (ทำไป ${open.done.length} จาก ${open.ids.length})`
-            : `Stopped "${open.title}" (${open.done.length} of ${open.ids.length} done).`
-          : thai
-            ? "ไม่มีรายการที่กำลังไล่อยู่"
-            : "No list is open.",
+        text: thai
+          ? [
+              open &&
+                `หยุดไล่ "${open.title}" แล้ว (ทำไป ${open.done.length} จาก ${open.ids.length}${skipped ? `, ข้ามไว้ ${skipped} รายการ` : ""})`,
+              notes.length &&
+                `ยกเลิกที่สั่งไว้ชั่วคราว: ${notes.map((n) => n.text).join(", ")}`,
+            ]
+              .filter(Boolean)
+              .join("\n") || "ไม่มีรายการที่กำลังไล่อยู่"
+          : [
+              open &&
+                `Stopped "${open.title}" (${open.done.length} of ${open.ids.length} done${skipped ? `, ${skipped} skipped` : ""}).`,
+              notes.length &&
+                `Dropped the "for now" notes: ${notes.map((n) => n.text).join(", ")}.`,
+            ]
+              .filter(Boolean)
+              .join("\n") || "No list is open.",
       });
       send({ type: "route", route: "rule" });
       return;
@@ -153,7 +172,7 @@ export async function runChat(input: ChatInput) {
   } finally {
     // 4. Write everything from this message to the sheet, even if the reply was cut short.
     session.settleUndecided(); // possible matches nobody decided become questions, never guesses
-    const listAfter = statusOf(workListOf(session.data, today));
+    const listAfter = statusOf(session.data, today);
     if (listBefore || listAfter) send({ type: "work_list", list: listAfter });
     if (usage.calls) {
       send({ type: "usage", usd: usage.usd });

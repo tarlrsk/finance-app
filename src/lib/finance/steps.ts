@@ -57,7 +57,13 @@ export function describeStep(
           return `Going through “${str(i.title)}”: ${Number(r.total)} items`;
         if (r.finished) return `Finished “${str(r.title)}”`;
         if (r.stopped) return `Stopped “${str(r.title)}” (${str(r.progress)})`;
-        return `Done: ${str(r.progress)}`;
+        return i.action === "skip"
+          ? `Left for later: ${str(r.progress)}`
+          : `Done: ${str(r.progress)}`;
+      case "for_now":
+        return r.removed
+          ? `No longer: “${str(i.text)}”`
+          : `For now: “${str(i.text)}”`;
       case "read_month_totals":
         return `Added up ${str(i.month)}: spent ${baht(r.spent)}, income ${baht(r.income)}`;
       case "import_statement": {
