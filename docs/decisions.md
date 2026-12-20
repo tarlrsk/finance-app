@@ -191,3 +191,10 @@ Requests use thinking display "summarized" (no extra cost: thinking is billed th
 Open while the reply streams, folded under it when done; kept on the phone, never sent back as history.
 At the efforts we use (Haiku low, Sonnet medium) the model often skips thinking on easy messages, so thinking
 shows mostly on harder questions and statements; effort was not raised for it.
+
+**2026-12-20 · Fixes from the first phone test** — by: user
+The AI once said it had looked something up and saved the default account when it had done neither. Now: a new
+user's first account is saved as the default by code; the prompt requires web_search when the user asks to look
+something up and forbids claiming searches or saves no tool result shows (the step list makes any gap visible).
+Accounts can be renamed by chat (rename_account); before, the AI worked around it by closing the old account and
+adding a new one.

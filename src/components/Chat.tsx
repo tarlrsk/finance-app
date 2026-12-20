@@ -300,6 +300,7 @@ const STATUS_TEXT: Record<string, string> = {
   edit_category: "Updating your categories…",
   switch_rule: "Updating the rule…",
   close_account: "Updating the account…",
+  rename_account: "Renaming the account…",
   delete_rows: "Deleting…",
 };
 

@@ -70,6 +70,7 @@ export type ImportRecord = {
   rowsAdded: number;
   rowsSkipped: number;
   importedAt: string;
+  row?: number;
 };
 
 export type Snapshot = {
@@ -130,8 +131,9 @@ export type WriteOp =
   | { kind: "add-review"; item: ReviewItem }
   | { kind: "update-review"; item: ReviewItem }
   | { kind: "add-import"; record: ImportRecord }
+  | { kind: "update-import"; record: ImportRecord; was: string } // was: the account name before a rename
   | { kind: "add-account"; account: AccountRow }
-  | { kind: "update-account"; account: AccountRow; quiet?: boolean }
+  | { kind: "update-account"; account: AccountRow; quiet?: boolean; was?: string } // was: the name before a rename
   | { kind: "add-budget"; budget: BudgetRow }
   | { kind: "update-budget"; budget: BudgetRow; was?: string } // was: the category before a rename
   | { kind: "add-shared"; item: SharedItem }

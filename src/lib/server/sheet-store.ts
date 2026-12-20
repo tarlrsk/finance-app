@@ -54,7 +54,7 @@ export class SheetStore implements FinanceStore {
       rules: rowsOf(rules).map(([cells, row]) => toRule(cells, row)).filter((r) => r.pattern),
       memory: rowsOf(memory).map(([cells, row]) => toMemory(cells, row)).filter((m) => m.key),
       reviews: rowsOf(reviews).map(([cells, row]) => toReview(cells, row)).filter((r) => r.id),
-      imports: rowsOf(imports).map(([cells]) => toImport(cells)).filter((r) => r.account || r.fileHash),
+      imports: rowsOf(imports).map(([cells, row]) => toImport(cells, row)).filter((r) => r.account || r.fileHash),
       categories: rowsOf(categories).map(([cells, row]) => toCategory(cells, row)).filter((c) => c.category),
       accounts: rowsOf(accounts).map(([cells, row]) => toAccount(cells, row)).filter((a) => a.name),
       budgets: rowsOf(budgets).map(([cells, row]) => toBudget(cells, row)).filter((b) => b.category),
@@ -114,6 +114,10 @@ export class SheetStore implements FinanceStore {
           break;
         case "add-import":
           adds.Imported.push(importCells(op.record));
+          break;
+        case "update-import":
+          if (!op.record.row) throw new Error(`import ${op.record.fileName} has no row`);
+          updates.push({ range: `'Imported'!A${op.record.row}:${LAST.Imported}${op.record.row}`, values: [importCells(op.record)] });
           break;
         case "add-shared":
           adds.Shared.push(sharedCells(op.item));
@@ -345,7 +349,7 @@ function toReview(c: Cell[], row: number): ReviewItem {
   };
 }
 
-function toImport(c: Cell[]): ImportRecord {
+function toImport(c: Cell[], row: number): ImportRecord {
   const month = typeof c[1] === "number" ? fromSheetSerial(c[1]).slice(0, 7) : text(c[1]);
   return {
     account: text(c[0]),
@@ -355,6 +359,7 @@ function toImport(c: Cell[]): ImportRecord {
     rowsAdded: Number(c[4]) || 0,
     rowsSkipped: Number(c[5]) || 0,
     importedAt: dateTimeOf(c[6]),
+    row,
   };
 }
 

@@ -299,6 +299,14 @@ export function buildTools(): Tool[] {
     },
   ),
   plainTool(
+    "rename_account",
+    "Rename one of the user's accounts when they ask (e.g. to the bank's real name). Past transactions, statement imports and the default account follow.",
+    {
+      name: { ...str, description: "The account, as in the context." },
+      new_name: { ...str, description: "The new name." },
+    },
+  ),
+  plainTool(
     "close_account",
     "Mark an account closed when the user stops using it (kept for old entries and statements; new entries can't use it), or reopen it.",
     {
@@ -462,6 +470,7 @@ const schemas = {
     with_transactions: z.boolean(),
   }),
   switch_rule: z.object({ pattern: z.string().trim().min(1).max(60), on: z.boolean() }),
+  rename_account: z.object({ name: z.string().trim().min(1).max(60), new_name: z.string().trim().min(1).max(40) }),
   close_account: z.object({ name: z.string().trim().min(1).max(60), closed: z.boolean() }),
 } as const;
 
@@ -933,6 +942,11 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
     case "switch_rule": {
       const i = input as z.infer<typeof schemas.switch_rule>;
       const r = session.switchRule(i.pattern, i.on);
+      return "error" in r ? fail(r.error) : ok({ done: r.ok });
+    }
+    case "rename_account": {
+      const i = input as z.infer<typeof schemas.rename_account>;
+      const r = session.renameAccount(i.name, i.new_name);
       return "error" in r ? fail(r.error) : ok({ done: r.ok });
     }
     case "close_account": {

@@ -102,9 +102,14 @@ export class MemoryStore implements FinanceStore {
         case "delete":
           this.remove(op.tab, op.key);
           break;
-        case "update-account":
-          this.data.accounts = this.data.accounts.map((a) =>
-            a.name.toLowerCase() === op.account.name.toLowerCase() ? op.account : a,
+        case "update-account": {
+          const name = (op.was ?? op.account.name).toLowerCase();
+          this.data.accounts = this.data.accounts.map((a) => (a.name.toLowerCase() === name ? op.account : a));
+          break;
+        }
+        case "update-import":
+          this.data.imports = this.data.imports.map((r) =>
+            r.account === op.was && r.fileHash === op.record.fileHash && r.month === op.record.month ? op.record : r,
           );
           break;
       }

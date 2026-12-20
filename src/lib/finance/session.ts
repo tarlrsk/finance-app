@@ -196,6 +196,8 @@ export class Session {
     if (!this.data.accounts.length && name.trim()) {
       if (opts.check) return { name: name.trim() }; // only checking: nothing is added yet
       const added = this.addAccount({ name, type: guessType(name), last4: "", statementDay: 0, note: "" });
+      // The first account a new user pays with is their usual one (the AI asked which account they usually use).
+      if (!this.defaultAccount) this.saveMemory(DEFAULT_ACCOUNT_KEY, added.name);
       return { name: added.name };
     }
     return {
@@ -565,6 +567,50 @@ export class Session {
     this.patchRule(rule, { off: !on });
     this.notes.push(`Rule ${on ? "on" : "off"}: “${rule.pattern}”`);
     return { ok: `rule '${rule.pattern}' is now ${on ? "on" : "off"}` };
+  }
+
+  /**
+   * Renames an account everywhere: the Accounts row, past transactions, open review items, statement imports
+   * and the default account.
+   */
+  renameAccount(name: string, newName: string): { ok: string } | { error: string } {
+    const found = this.accounts.find(name);
+    if (!found) return { error: `Unknown account '${name}'. The user's accounts: ${this.accounts.names.join(", ")}.` };
+    const to = newName.trim().replace(/\s+/g, " ");
+    if (!to) return { error: "new_name is required." };
+    const lower = (s: string) => s.trim().toLowerCase();
+    const clash = this.data.accounts.find((a) => lower(a.name) === lower(to) && a !== found);
+    if (clash) return { error: `'${clash.name}' already exists. To put ${found.name}'s entries under it, delete ${found.name} with move_to '${clash.name}' (asks the user first).` };
+    const account = this.data.accounts.find((a) => a.name === found.name)!;
+    const was = account.name;
+    if (was === to) return { ok: `${was} already has that name` };
+    account.name = to;
+    const queued = this.ops.findIndex((o) => (o.kind === "add-account" || o.kind === "update-account") && lower(o.account.name) === lower(was));
+    const op = this.ops[queued];
+    if (op?.kind === "add-account") this.ops[queued] = { kind: "add-account", account: { ...account } };
+    else if (op?.kind === "update-account") this.ops[queued] = { kind: "update-account", account: { ...account }, quiet: true, was: op.was ?? was };
+    else this.ops.push({ kind: "update-account", account: { ...account }, quiet: true, was });
+    let txs = 0;
+    for (const t of this.data.transactions) if (lower(t.account) === lower(was)) txs += this.patchQuietly(t.id, { account: to });
+    this.data.reviews.forEach((r, i) => {
+      if (lower(r.account) !== lower(was)) return;
+      const item = { ...r, account: to };
+      this.data.reviews[i] = item;
+      const q = this.ops.findIndex((o) => (o.kind === "add-review" || o.kind === "update-review") && o.item.id === r.id);
+      if (q !== -1) this.ops[q] = this.ops[q].kind === "add-review" ? { kind: "add-review", item } : { kind: "update-review", item };
+      else this.ops.push({ kind: "update-review", item });
+    });
+    for (const rec of this.data.imports) {
+      if (lower(rec.account) !== lower(was)) continue;
+      const before = rec.account;
+      rec.account = to;
+      const q = this.ops.findIndex((o) => o.kind === "add-import" && o.record === rec);
+      if (q === -1) this.ops.push({ kind: "update-import", record: { ...rec }, was: before });
+    }
+    if (lower(this.defaultAccount ?? "") === lower(was)) this.saveMemory(DEFAULT_ACCOUNT_KEY, to);
+    const also = [txs && count(txs, "transaction"), lower(this.defaultAccount ?? "") === lower(to) && "the default account"].filter(Boolean).join(", ");
+    this.notes.push(`Renamed account ${was} → ${to}${also ? ` (${also} updated)` : ""}`);
+    return { ok: `renamed ${was} to ${to}${also ? `; updated ${also}` : ""}` };
   }
 
   /** Closes an account (kept for old entries and statements, not used for new ones) or reopens it. */

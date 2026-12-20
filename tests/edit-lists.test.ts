@@ -197,3 +197,50 @@ describe("closing accounts", () => {
     expect(runTool(s, "save_memory", { key: "default_account", value: "KBank" }, TODAY).isError).toBe(true);
   });
 });
+
+describe("renaming accounts", () => {
+  it("renames everywhere: transactions, review items, imports and the default", async () => {
+    const store = new MemoryStore(
+      snap({
+        accounts: [acct("Cash", { type: "cash" }), acct("Kbank make")],
+        memory: [{ key: "default_account", value: "Kbank make", updatedAt: "" }],
+        transactions: [tx("t_1", { account: "Kbank make" }), tx("t_2")],
+        reviews: [{ id: "r_1", date: TODAY, amount: 10, description: "X", account: "Kbank make", question: "?", status: "open", createdAt: "", resolvedAt: "", type: "expense", ref: "", source: "statement" }],
+        imports: [{ account: "Kbank make", month: "2026-11", fileName: "nov.pdf", fileHash: "h1", rowsAdded: 3, rowsSkipped: 0, importedAt: "" }],
+      }),
+    );
+    const s = new Session(await store.load());
+    const r = runTool(s, "rename_account", { name: "kbank make", new_name: "MAKE by KBank" }, TODAY);
+    expect(r.isError).toBe(false);
+    expect(s.receipts).toEqual([]);
+    expect(s.notes).toEqual(["Renamed account Kbank make → MAKE by KBank (1 transaction, the default account updated)"]);
+    await store.commit(s.ops);
+    const after = await store.load();
+    expect(after.accounts.map((a) => a.name)).toEqual(["Cash", "MAKE by KBank"]);
+    expect(after.transactions.map((t) => t.account)).toEqual(["MAKE by KBank", "Cash"]);
+    expect(after.reviews[0].account).toBe("MAKE by KBank");
+    expect(after.imports[0].account).toBe("MAKE by KBank");
+    expect(after.memory.find((m) => m.key === "default_account")?.value).toBe("MAKE by KBank");
+  });
+
+  it("refuses a name another account already has", () => {
+    const s = new Session(snap({ accounts: [acct("Cash", { type: "cash" }), acct("KBank")] }));
+    expect(runTool(s, "rename_account", { name: "KBank", new_name: "cash" }, TODAY).isError).toBe(true);
+    expect(runTool(s, "rename_account", { name: "KBank", new_name: "KBANK" }, TODAY).isError).toBe(false); // case only
+  });
+});
+
+describe("the first account", () => {
+  it("becomes the default account in code, not only when the AI remembers to", () => {
+    const s = new Session({ ...emptySnapshot(), categories: [cat("Food")] });
+    expect(runTool(s, "add_transaction", { ...add, category: "Food", account: "Kbank make" }, TODAY).isError).toBe(false);
+    expect(s.defaultAccount).toBe("Kbank make");
+    expect(s.data.accounts.map((a) => a.name)).toEqual(["Kbank make"]);
+  });
+
+  it("doesn't replace a default the user already has", () => {
+    const s = new Session({ ...emptySnapshot(), categories: [cat("Food")], memory: [{ key: "default_account", value: "Cash", updatedAt: "" }] });
+    runTool(s, "add_transaction", { ...add, category: "Food", account: "Cash" }, TODAY);
+    expect(s.defaultAccount).toBe("Cash");
+  });
+});

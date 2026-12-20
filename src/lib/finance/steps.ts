@@ -65,6 +65,7 @@ export function describeStep(name: string, rawInput: unknown, result: ToolResult
         return `Deleted ${Array.isArray(r.deleted) ? r.deleted.join("; ") : ""}`;
       case "edit_category":
       case "switch_rule":
+      case "rename_account":
       case "close_account":
         return str(r.done).replace(/^./, (c) => c.toUpperCase());
       default:
@@ -93,6 +94,7 @@ const LABELS: Record<string, string> = {
   save_account: "Save account",
   edit_category: "Categories",
   switch_rule: "Rule",
+  rename_account: "Rename account",
   close_account: "Account",
   delete_rows: "Delete",
 };

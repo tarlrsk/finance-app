@@ -115,6 +115,8 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] While waiting: Claude's thinking summary streams live and each tool adds a step line written by code
       ("Recorded ข้าว ฿60"); folded into "Thought · N steps" under the reply when done
 - [x] `npm run ai-check` passes with thinking and steps (55 checks)
+- [x] From the phone test: first account becomes the default in code; rename an account by chat (transactions,
+      review items, imports and the default follow); "look it up" really searches the web (57 checks)
 - [ ] Import from my old sheet (later)
 
 ## Step 4 — Memory tab, budget, in-chat charts

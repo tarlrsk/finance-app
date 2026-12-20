@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORIES } from "@/lib/finance/categories";
 import { asksSomething } from "@/lib/finance/notes";
-import { YESTERDAY, chat, saved, withDefault } from "./helpers";
+import { TODAY, YESTERDAY, chat, saved, withDefault } from "./helpers";
 
 const cash = { name: "Cash", type: "cash" as const, last4: "", statementDay: 0, note: "" };
 
@@ -86,5 +86,37 @@ describe("deleting by chat", () => {
     const rule = { pattern: "ข้าว", match: "exact" as const, category: "Food", subcategory: "", merchant: "", type: "expense" as const, createdAt: "", note: "" };
     const { store } = await chat("ลบกฎ ข้าว ทิ้งไปเลย ได้เลย", { ...withDefault(), rules: [rule] });
     expect(store.data.rules).toHaveLength(0);
+  });
+});
+
+describe("from the user's phone test", () => {
+  it("renames an account and its entries follow", async () => {
+    const { store } = await chat("เปลี่ยนชื่อบัญชี Kbank make เป็น MAKE by KBank", {
+      memory: [{ key: "default_account", value: "Kbank make", updatedAt: "" }],
+      accounts: [{ name: "Kbank make", type: "bank", last4: "", statementDay: 0, note: "" }],
+      transactions: [saved({ account: "Kbank make" })],
+    });
+    expect(store.data.accounts.map((a) => a.name)).toEqual(["MAKE by KBank"]);
+    expect(store.data.transactions[0].account).toBe("MAKE by KBank");
+    expect(store.data.memory.find((m) => m.key === "default_account")?.value).toBe("MAKE by KBank");
+  });
+
+  it("really searches when asked to look something up", async () => {
+    const { events } = await chat(
+      [
+        { role: "user", content: "ข้าว 60" },
+        { role: "assistant", content: "ปกติคุณจ่ายด้วยบัญชีไหนคะ?" },
+        { role: "user", content: "Kbank make" },
+        { role: "assistant", content: `บันทึกแล้วค่ะ\n[saved t_abc123: ${TODAY} ข้าว ฿60 Food (Kbank make)]` },
+        { role: "user", content: "ไม่แน่ใจว่าชื่อ kbank make ไหมอ่ะ ลองหาดูให้หน่อย มันเป็น app" },
+      ],
+      {
+        memory: [{ key: "default_account", value: "Kbank make", updatedAt: "" }],
+        accounts: [{ name: "Kbank make", type: "bank", last4: "", statementDay: 0, note: "" }],
+        transactions: [saved({ account: "Kbank make" })],
+      },
+    );
+    const steps = events.flatMap((e) => (e.type === "step" ? [e.step.text] : []));
+    expect(steps.some((t) => t.startsWith("Searched the web")), JSON.stringify(steps)).toBe(true);
   });
 });
