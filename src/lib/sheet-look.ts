@@ -34,6 +34,93 @@ const WIDE = new Set([
   "Names on statements",
 ]);
 
+export const HEADER_FORMULA = "=ROW()=1";
+
+function headerRule(sheetId: number, n: number): Request {
+  return {
+    ranges: [
+      {
+        sheetId,
+        startRowIndex: 0,
+        endRowIndex: 1,
+        startColumnIndex: 0,
+        endColumnIndex: n,
+      },
+    ],
+    booleanRule: {
+      condition: {
+        type: "CUSTOM_FORMULA",
+        values: [{ userEnteredValue: HEADER_FORMULA }],
+      },
+      format: {
+        textFormat: { foregroundColorStyle: { rgbColor: WHITE }, bold: true },
+      },
+    },
+  };
+}
+
+type Rule = {
+  booleanRule?: { condition?: { values?: { userEnteredValue?: string }[] } };
+};
+
+/**
+ * Repairs a tab styled by the first version of the look. Its header rule ("=TRUE", header cells bold)
+ * spread over the rows inserted under the header of a new sheet (white, bold entries), and its colour
+ * rules started at row 2, so those rows got pushed out of them. Its rules (row-2 formulas and "=TRUE")
+ * are replaced by this version's, the stray bold is taken off the rows, and the column formats are put on
+ * the header too. Nothing to do once repaired (no "=TRUE" rule left), so this runs once per tab.
+ */
+export function lookFixRequests(
+  tab: TabName,
+  sheetId: number,
+  rules: Rule[] = [],
+): Request[] {
+  const formula = (r: Rule) =>
+    r.booleanRule?.condition?.values?.[0]?.userEnteredValue ?? "";
+  if (!rules.some((r) => formula(r) === "=TRUE")) return [];
+  const n = TABS[tab].length;
+  const fresh = lookRequests(tab, sheetId);
+  // Rules this app added: "=TRUE", and this version's formulas as they were written for row 2.
+  const ours = new Set([
+    "=TRUE",
+    ...fresh.flatMap((r) => {
+      const f = formula(
+        ((r as { addConditionalFormatRule?: { rule: Rule } })
+          .addConditionalFormatRule?.rule ?? {}) as Rule,
+      );
+      return f && f !== HEADER_FORMULA
+        ? [f.replace(/\$([A-Z])1\b/g, "$$$12")]
+        : [];
+    }),
+  ]);
+  return [
+    ...rules
+      .map((r, index) => ({ r, index }))
+      .filter(({ r }) => ours.has(formula(r)))
+      .reverse() // highest index first, so the others keep theirs
+      .map(({ index }) => ({
+        deleteConditionalFormatRule: { sheetId, index },
+      })),
+    {
+      repeatCell: {
+        range: {
+          sheetId,
+          startRowIndex: 1,
+          startColumnIndex: 0,
+          endColumnIndex: n,
+        },
+        cell: { userEnteredFormat: { textFormat: { bold: false } } },
+        fields: "userEnteredFormat.textFormat.bold",
+      },
+    },
+    ...fresh.filter(
+      (r) =>
+        (r as { repeatCell?: unknown }).repeatCell ||
+        (r as { addConditionalFormatRule?: unknown }).addConditionalFormatRule,
+    ),
+  ];
+}
+
 const letter = (i: number) => String.fromCharCode(65 + i); // tabs have fewer than 26 columns
 
 /** The formatting requests for one tab (spreadsheets.batchUpdate), given its numeric sheet id. */
@@ -41,9 +128,11 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
   const headers: readonly string[] = TABS[tab];
   const n = headers.length;
   const col = (name: string) => headers.indexOf(name);
+  // From row 1 (the header) down: rows the app inserts right under the header of a new sheet are then
+  // inside every rule and format. The header never matches a rule (its cells hold column names).
   const cols = (start: number, end = start + 1) => ({
     sheetId,
-    startRowIndex: 1,
+    startRowIndex: 0,
     startColumnIndex: start,
     endColumnIndex: end,
   });
@@ -98,44 +187,10 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
         },
       },
     },
-    {
-      repeatCell: {
-        range: {
-          sheetId,
-          startRowIndex: 0,
-          endRowIndex: 1,
-          startColumnIndex: 0,
-          endColumnIndex: n,
-        },
-        cell: { userEnteredFormat: { textFormat: { bold: true } } },
-        fields: "userEnteredFormat.textFormat.bold",
-      },
-    },
-    // White header text as a rule on row 1 only: a cell format could be copied to rows the app adds
-    // below it (the first entry of a new sheet would be white on white).
-    {
-      addConditionalFormatRule: {
-        index: 0,
-        rule: {
-          ranges: [
-            {
-              sheetId,
-              startRowIndex: 0,
-              endRowIndex: 1,
-              startColumnIndex: 0,
-              endColumnIndex: n,
-            },
-          ],
-          booleanRule: {
-            condition: {
-              type: "CUSTOM_FORMULA",
-              values: [{ userEnteredValue: "=TRUE" }],
-            },
-            format: text(WHITE, { bold: true }),
-          },
-        },
-      },
-    },
+    // White bold header text as a rule, not a cell format: rows the app adds to a new sheet are inserted
+    // right under the header and copy its formats (and Google stretches its rules over them), so the
+    // rule itself says "row 1 only".
+    { addConditionalFormatRule: { index: 0, rule: headerRule(sheetId, n) } },
   ];
 
   headers.forEach((h, i) => {
@@ -181,15 +236,15 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
     // Added in reverse order of priority (each goes first): a void row wins over the others.
     requests.push(
       rule(
-        `=$${letter(type)}2="income"`,
+        `=$${letter(type)}1="income"`,
         amount,
         amount + 1,
         text(GREEN, { bold: true }),
       ),
-      rule(`=$${letter(type)}2="expense"`, amount, amount + 1, text(RED)),
-      rule(`=$${letter(category)}2="Transfer"`, 0, n, text(GREY)),
+      rule(`=$${letter(type)}1="expense"`, amount, amount + 1, text(RED)),
+      rule(`=$${letter(category)}1="Transfer"`, 0, n, text(GREY)),
       rule(
-        `=$${letter(status)}2="void"`,
+        `=$${letter(status)}1="void"`,
         0,
         n,
         text(GREY, { strikethrough: true }),
@@ -198,21 +253,21 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
   }
   if (tab === "To review") {
     const status = col("Status");
-    requests.push(rule(`=$${letter(status)}2="resolved"`, 0, n, text(GREY)));
+    requests.push(rule(`=$${letter(status)}1="resolved"`, 0, n, text(GREY)));
   }
   if (tab === "Commitments") {
     const status = col("Status");
-    requests.push(rule(`=$${letter(status)}2="ended"`, 0, n, text(GREY)));
+    requests.push(rule(`=$${letter(status)}1="ended"`, 0, n, text(GREY)));
   }
   if (tab === "Shared") {
     const status = col("Status");
-    requests.push(rule(`=$${letter(status)}2="settled"`, 0, n, text(GREY)));
+    requests.push(rule(`=$${letter(status)}1="settled"`, 0, n, text(GREY)));
   }
   if (tab === "Accounts" || tab === "Rules" || tab === "Categories") {
     const status = col("Status");
     const off =
       tab === "Accounts" ? "closed" : tab === "Rules" ? "off" : "hidden";
-    requests.push(rule(`=$${letter(status)}2="${off}"`, 0, n, text(GREY)));
+    requests.push(rule(`=$${letter(status)}1="${off}"`, 0, n, text(GREY)));
   }
   return requests;
 }

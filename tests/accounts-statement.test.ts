@@ -88,9 +88,9 @@ describe("the sheet's look", () => {
     expect(json).toContain(
       '"startColumnIndex":1,"endColumnIndex":2},"cell":{"userEnteredFormat":{"numberFormat":{"type":"DATE"',
     );
-    expect(json).toContain('=$D2=\\"income\\"');
-    expect(json).toContain('=$E2=\\"Transfer\\"');
-    expect(json).toContain('=$M2=\\"void\\"');
+    expect(json).toContain('=$D1=\\"income\\"');
+    expect(json).toContain('=$E1=\\"Transfer\\"');
+    expect(json).toContain('=$M1=\\"void\\"');
     expect(reqs.filter((r) => "addBanding" in r)).toHaveLength(1);
   });
 });

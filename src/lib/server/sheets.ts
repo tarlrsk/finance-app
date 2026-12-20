@@ -1,6 +1,6 @@
 import "server-only";
 import { DEFAULT_CATEGORIES } from "@/lib/finance/categories";
-import { lookRequests } from "@/lib/sheet-look";
+import { lookFixRequests, lookRequests } from "@/lib/sheet-look";
 import {
   SHEET_LOCALE,
   SHEET_TIME_ZONE,
@@ -281,6 +281,7 @@ type SheetMeta = {
   sheets: {
     properties: { title: string; sheetId: number };
     bandedRanges?: unknown[];
+    conditionalFormats?: Parameters<typeof lookFixRequests>[2];
   }[];
 };
 
@@ -289,7 +290,7 @@ function sheetMeta(
   spreadsheetId: string,
 ): Promise<SheetMeta> {
   const fields =
-    "sheets.properties.title,sheets.properties.sheetId,sheets.bandedRanges.bandedRangeId";
+    "sheets.properties.title,sheets.properties.sheetId,sheets.bandedRanges.bandedRangeId,sheets.conditionalFormats";
   return google<SheetMeta>(
     accessToken,
     `${SHEETS}/${spreadsheetId}?fields=${encodeURIComponent(fields)}`,
@@ -306,14 +307,14 @@ async function styleTabs(
   meta: SheetMeta,
 ): Promise<void> {
   const requests = meta.sheets
-    .filter(
-      (s) =>
-        (TAB_NAMES as string[]).includes(s.properties.title) &&
-        !s.bandedRanges?.length,
-    )
-    .flatMap((s) =>
-      lookRequests(s.properties.title as TabName, s.properties.sheetId),
-    );
+    .filter((s) => (TAB_NAMES as string[]).includes(s.properties.title))
+    .flatMap((s) => {
+      const tab = s.properties.title as TabName;
+      // Not styled yet: the whole look. Styled by the first version: its repair (usually nothing).
+      return s.bandedRanges?.length
+        ? lookFixRequests(tab, s.properties.sheetId, s.conditionalFormats)
+        : lookRequests(tab, s.properties.sheetId);
+    });
   if (!requests.length) return;
   try {
     await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
