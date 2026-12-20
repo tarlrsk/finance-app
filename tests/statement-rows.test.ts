@@ -348,3 +348,100 @@ describe("identical payments on either side of a part break", () => {
     expect([again1.r.added, again2.r.added]).toEqual([0, 0]);
   });
 });
+
+describe("deciding a possible match with a statement row", () => {
+  it("'same' adds nothing; 'unsure' asks the user in To review", async () => {
+    const { Session } = await import("@/lib/finance/session");
+    const { emptySnapshot } = await import("@/lib/finance/model");
+    const { runTool } = await import("@/lib/finance/tools");
+    const accounts = [
+      {
+        name: "KBank",
+        type: "bank" as const,
+        last4: "1234",
+        statementDay: 0,
+        note: "",
+      },
+    ];
+    const old = {
+      id: "t_old",
+      date: "2026-11-05",
+      amount: 60,
+      type: "expense",
+      category: "Transport",
+      subcategory: "",
+      merchant: "",
+      note: "",
+      account: "KBank",
+      source: "statement",
+      statementRef: "old.pdf",
+      description: "",
+      createdAt: "",
+      updatedAt: "",
+      status: "active",
+    };
+    const text =
+      "Statement Account xxx-x-x1234-x\n05-11-26  08:01  ชำระเงิน Park & Ride     60.00   1,000.00";
+    const start = () => {
+      const s = new Session({
+        ...emptySnapshot(),
+        accounts,
+        transactions: [old],
+      } as never);
+      s.statement = { fileName: "nov.pdf", fileHash: "g".repeat(64), text };
+      const r = JSON.parse(
+        runTool(
+          s,
+          "import_statement",
+          {
+            account: "KBank",
+            rows: "2|2026-11-05|60|expense|Transport||Park & Ride||",
+            lines: [],
+          },
+          "2026-12-20",
+        ).content,
+      );
+      return { s, r };
+    };
+    const a = start();
+    expect(a.r.toDecide).toHaveLength(1);
+    expect(a.r.toDecide[0].candidates[0].label).toMatch(
+      /already imported from a statement/,
+    );
+    runTool(
+      a.s,
+      "decide_matches",
+      {
+        decisions: [
+          {
+            match_id: a.r.toDecide[0].match_id,
+            decision: "same",
+            same_as_id: "t_old",
+            reason: "same parking",
+          },
+        ],
+      },
+      "2026-12-20",
+    );
+    expect(a.s.data.transactions).toHaveLength(1);
+
+    const b = start();
+    runTool(
+      b.s,
+      "decide_matches",
+      {
+        decisions: [
+          {
+            match_id: b.r.toDecide[0].match_id,
+            decision: "unsure",
+            same_as_id: "",
+            reason: "can't tell",
+          },
+        ],
+      },
+      "2026-12-20",
+    );
+    expect(b.s.data.transactions).toHaveLength(1);
+    expect(b.s.data.reviews.filter((r) => r.status === "open")).toHaveLength(1);
+  });
+});

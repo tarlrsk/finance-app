@@ -103,6 +103,15 @@ export function samePrinted(a: string, b: string): boolean | null {
   return shared / Math.min(wa.size, wb.size) >= 0.5;
 }
 
+/** Printed so that they can't be one payment: other times, or other bank codes. */
+export function printedApart(a: string, b: string): boolean {
+  const time = (s: string) => s.match(/\b\d{1,2}:\d{2}\b/)?.[0];
+  if (time(a) && time(b) && time(a) !== time(b)) return true;
+  const ca = codesOf(a);
+  const cb = codesOf(b);
+  return ca.size > 0 && cb.size > 0 && ![...ca].some((c) => cb.has(c));
+}
+
 type Seen =
   { kind: "tx"; item: Transaction } | { kind: "review"; item: ReviewItem };
 
@@ -147,10 +156,16 @@ export function planImport(
       samePrinted(textOf(s), line.description) === true
     );
   };
+  // Same date and amount but not surely the same. A note or a To review line: taken as the same (as before).
+  // A row already imported from a statement, unless printed apart: not decided here; the AI (or the user, in
+  // "ask" mode) decides it as a possible match, and an unsure one becomes a question in To review.
   const maybe = (s: Seen, line: StatementLine) =>
     s.item.date === line.date &&
-    samePrinted(textOf(s), line.description) !== false;
+    (s.kind === "tx" && !unconfirmed(s.item)
+      ? !printedApart(textOf(s), line.description)
+      : samePrinted(textOf(s), line.description) !== false);
   const found = new Map<number, Seen>();
+  const unsure = new Set<number>();
   for (const test of [surely, maybe]) {
     lines.forEach((line, i) => {
       if (found.has(i)) return;
@@ -158,6 +173,8 @@ export function planImport(
       if (s) {
         used.add(s.item.id);
         found.set(i, s);
+        if (test === maybe && s.kind === "tx" && !unconfirmed(s.item))
+          unsure.add(i);
       }
     });
   }
@@ -167,6 +184,13 @@ export function planImport(
     const dup = found.get(i);
     if (dup?.kind === "review")
       return { action: "inReview", line, existing: dup.item };
+    if (dup && unsure.has(i))
+      return {
+        action: "match",
+        line,
+        candidates: [dup.item],
+        otherwise: categorize(data, line, categories),
+      };
     if (dup)
       return unconfirmed(dup.item)
         ? { action: "link", line, existing: dup.item }

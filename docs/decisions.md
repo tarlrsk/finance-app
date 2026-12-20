@@ -303,3 +303,10 @@ part is checked against what earlier parts saved, so two identical payments on e
 parking at 08:01 and 18:30, same shop code) looked like one. The time now stays in the description, and a
 different printed time means a different payment, even with the same code. A statement sent again has the same
 times, so it is still recognised.
+
+**2026-12-20 · Not sure it's the same payment → the chat decides or asks** — by: user ("if not sure you can ask")
+A statement line with the same date, amount and account as a row already imported from a statement is skipped
+only when the printed text shows it's the same (same codes or words), and added only when it's printed apart
+(other time or other code). Anything in between (e.g. the saved row has no printed text) is no longer decided
+silently: it becomes a possible match for decide_matches, so the AI judges it, the user does in "ask" mode, and an
+"unsure" one is a question in To review ("Same as the row already imported from a statement …?").

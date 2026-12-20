@@ -17,8 +17,17 @@ import {
   instructionsOf,
   profileOf,
 } from "@/lib/finance/settings";
-import { DEFAULT_ACCOUNT_KEY, TOTAL_BUDGET, type Snapshot } from "@/lib/finance/model";
-import { MONTH_START_KEY, describeStartDay, periodContaining, startDayOf } from "@/lib/finance/periods";
+import {
+  DEFAULT_ACCOUNT_KEY,
+  TOTAL_BUDGET,
+  type Snapshot,
+} from "@/lib/finance/model";
+import {
+  MONTH_START_KEY,
+  describeStartDay,
+  periodContaining,
+  startDayOf,
+} from "@/lib/finance/periods";
 import { monthTotals } from "@/lib/finance/queries";
 
 export const SYSTEM_PROMPT = `You are the assistant inside a personal finance chat app used by a small group of friends in Thailand.
@@ -70,7 +79,7 @@ Bank and credit card statements (PDF)
 - category only when you are sure: well-known merchants, salary (Income), credit card bill payments and moves between the user's own accounts (Transfer). Everything else: category null and a short question in the user's language.
 - A line to or from someone in People: merchant = the person's name (the app's code then uses their usual category, or asks).
 - On a credit card statement, the payment received from the bank is "income" with category Transfer. Refunds and reversals: category null.
-- If the result has toDecide (possible matches with the user's notes), call decide_matches once for all of them before replying. You judge; the app's code only found the candidates.
+- If the result has toDecide (possible matches with the user's notes, or with a row already imported from a statement that may be the same payment), call decide_matches once for all of them before replying. You judge; the app's code only found the candidates. Not sure → "unsure" (the user is asked); never guess.
 - After importing: one or two lines of summary, then ask about the review items in one short numbered list (group similar ones). Don't repeat lines that were added.
 - The import result may list notOnStatement: notes logged for this account in the statement's dates that no line matched. Ask about them in the same list: wrong account → update_transaction account; cancelled → void; paid another way (e.g. cash) → leave it.
 
@@ -113,18 +122,35 @@ export function buildContext(data: Snapshot, today: string): string {
   const period = periodContaining(today, startDay);
   const month = period.month;
   const cats = new Categories(data.categories);
-  const t = monthTotals(data.transactions, month, startDay, (c) => cats.kindOf(c));
+  const t = monthTotals(data.transactions, month, startDay, (c) =>
+    cats.kindOf(c),
+  );
   const lines: string[] = [];
   lines.push(`Today: ${today} (${weekday(today)}), Asia/Bangkok.`);
 
   const memory = data.memory.filter((m) => m.key && m.value);
-  const def = memory.find((m) => m.key.toLowerCase() === DEFAULT_ACCOUNT_KEY)?.value;
+  const def = memory.find(
+    (m) => m.key.toLowerCase() === DEFAULT_ACCOUNT_KEY,
+  )?.value;
   lines.push(`Default account: ${def ? `${def} (saved)` : "not set yet"}.`);
-  const settingKeys: string[] = [DEFAULT_ACCOUNT_KEY, MONTH_START_KEY, DUPLICATE_MODE_KEY, AUTO_RULES_KEY, INSTRUCTIONS_KEY, PROFILE_KEY];
-  const others = memory.filter((m) => !settingKeys.includes(m.key.toLowerCase()));
+  const settingKeys: string[] = [
+    DEFAULT_ACCOUNT_KEY,
+    MONTH_START_KEY,
+    DUPLICATE_MODE_KEY,
+    AUTO_RULES_KEY,
+    INSTRUCTIONS_KEY,
+    PROFILE_KEY,
+  ];
+  const others = memory.filter(
+    (m) => !settingKeys.includes(m.key.toLowerCase()),
+  );
   const dupMode = duplicateModeOf(data);
-  lines.push(`Possible duplicates on statements: ${dupMode === "ask" ? "the user decides each one (you suggest)" : "you decide"} (${DUPLICATE_MODE_KEY} ${dupMode}).`);
-  lines.push(`Auto-save rules: ${autoRulesOf(data) ? "on" : "off (ask before saving a rule)"}.`);
+  lines.push(
+    `Possible duplicates on statements: ${dupMode === "ask" ? "the user decides each one (you suggest)" : "you decide"} (${DUPLICATE_MODE_KEY} ${dupMode}).`,
+  );
+  lines.push(
+    `Auto-save rules: ${autoRulesOf(data) ? "on" : "off (ask before saving a rule)"}.`,
+  );
   lines.push(
     others.length
       ? `Other memory:\n${others.map((m) => `- ${m.key}: ${m.value}`).join("\n")}`
@@ -136,15 +162,23 @@ export function buildContext(data: Snapshot, today: string): string {
   lines.push(
     (rules.length
       ? `Rules (pattern → category, merchant):\n${rules
-          .map((r) => `- "${r.pattern}" (${r.match}) → ${r.category}${r.merchant ? `, ${r.merchant}` : ""}${r.type === "income" ? ", income" : ""}`)
+          .map(
+            (r) =>
+              `- "${r.pattern}" (${r.match}) → ${r.category}${r.merchant ? `, ${r.merchant}` : ""}${r.type === "income" ? ", income" : ""}`,
+          )
           .join("\n")}`
       : "Rules: none yet.") +
-      (off.length ? `\nRules the user turned off (not used): ${off.slice(-30).map((r) => `"${r.pattern}"`).join(", ")}` : ""),
+      (off.length
+        ? `\nRules the user turned off (not used): ${off
+            .slice(-30)
+            .map((r) => `"${r.pattern}"`)
+            .join(", ")}`
+        : ""),
   );
 
   lines.push(
     `Months: ${describeStartDay(startDay)}${startDay === 1 ? "" : ` (${MONTH_START_KEY})`}.\n` +
-    `This month (${month}: ${period.from} to ${period.to}) so far: spent ฿${t.spent.toLocaleString("en-US")}, income ฿${t.income.toLocaleString("en-US")}` +
+      `This month (${month}: ${period.from} to ${period.to}) so far: spent ฿${t.spent.toLocaleString("en-US")}, income ฿${t.income.toLocaleString("en-US")}` +
       (t.byCategory.length
         ? `; by category: ${t.byCategory.map((c) => `${c.category} ฿${c.amount.toLocaleString("en-US")}`).join(", ")}`
         : "") +
@@ -158,7 +192,10 @@ export function buildContext(data: Snapshot, today: string): string {
     lines.push(
       `Shared money, still open:\n${owed
         .slice(0, 30)
-        .map((x) => `- ${x.id}: ${x.direction === "they_owe" ? `${x.person} owes the user` : `the user owes ${x.person}`} ฿${x.amount}${x.description ? ` (${x.description})` : ""}, since ${x.date}`)
+        .map(
+          (x) =>
+            `- ${x.id}: ${x.direction === "they_owe" ? `${x.person} owes the user` : `the user owes ${x.person}`} ฿${x.amount}${x.description ? ` (${x.description})` : ""}, since ${x.date}`,
+        )
         .join("\n")}`,
     );
   }
@@ -166,26 +203,45 @@ export function buildContext(data: Snapshot, today: string): string {
   lines.push(`Categories (Category (subcategories)):\n${cats.describe()}`);
 
   const people = new People(data.people ?? []);
-  lines.push(people.rows.length ? `People (as the user calls them):\n${people.describe()}` : "People: none saved yet.");
+  lines.push(
+    people.rows.length
+      ? `People (as the user calls them):\n${people.describe()}`
+      : "People: none saved yet.",
+  );
 
   const profile = profileOf(data);
-  lines.push(profile ? `About the user (${PROFILE_KEY}, your note):\n${profile}` : `About the user (${PROFILE_KEY}): nothing noted yet.`);
+  lines.push(
+    profile
+      ? `About the user (${PROFILE_KEY}, your note):\n${profile}`
+      : `About the user (${PROFILE_KEY}): nothing noted yet.`,
+  );
 
   const habits = describeHabits(data, today);
-  if (habits) lines.push(`Habits (worked out by code from the sheet):\n${habits}`);
+  if (habits)
+    lines.push(`Habits (worked out by code from the sheet):\n${habits}`);
 
   const names = frequentMerchants(data, addDays(today, -183));
-  if (names.length) lines.push(`Names used most in the last 6 months (use these spellings): ${names.map((n) => `${n.name} (${n.uses})`).join(", ")}`);
+  if (names.length)
+    lines.push(
+      `Names used most in the last 6 months (use these spellings): ${names.map((n) => `${n.name} (${n.uses})`).join(", ")}`,
+    );
 
   const accounts = new Accounts(data.accounts);
-  lines.push(accounts.rows.length ? `Accounts (use these exact names):\n${accounts.describe(data.imports)}` : "Accounts: none yet.");
+  lines.push(
+    accounts.rows.length
+      ? `Accounts (use these exact names):\n${accounts.describe(data.imports)}`
+      : "Accounts: none yet.",
+  );
 
   const open = data.reviews.filter((r) => r.status === "open");
   if (open.length) {
     lines.push(
       `To review (${open.length} open${open.length > MAX_REVIEWS_IN_CONTEXT ? `, oldest ${MAX_REVIEWS_IN_CONTEXT} shown` : ""}):\n${open
         .slice(0, MAX_REVIEWS_IN_CONTEXT)
-        .map((r) => `- ${r.id}: ${r.date} "${r.description}" ฿${r.amount}${r.type === "income" ? " in" : ""} (${r.account}): ${r.question}`)
+        .map(
+          (r) =>
+            `- ${r.id}: ${r.date} "${r.description}" ฿${r.amount}${r.type === "income" ? " in" : ""} (${r.account}): ${r.question}`,
+        )
         .join("\n")}`,
     );
   }
@@ -197,7 +253,10 @@ export function buildContext(data: Snapshot, today: string): string {
   if (recent.length) {
     lines.push(
       `Most recent transactions (newest first):\n${recent
-        .map((x) => `- ${x.id}: ${x.date} ${x.merchant || x.note} ฿${x.amount} ${x.category} (${x.account})`)
+        .map(
+          (x) =>
+            `- ${x.id}: ${x.date} ${x.merchant || x.note} ฿${x.amount} ${x.category} (${x.account})`,
+        )
         .join("\n")}`,
     );
   }
