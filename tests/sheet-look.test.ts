@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   HEADER_FORMULA,
+  NARROW,
   lookFixRequests,
   lookRequests,
 } from "@/lib/sheet-look";
+import { TABS, misplacedHeader } from "@/lib/sheet-schema";
 
 type R = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const formulas = (reqs: R[]) =>
@@ -59,5 +61,50 @@ describe("sheet look", () => {
         rule('=$D1="income"'),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("column A and the header row (rows were added above the header while column A was hidden)", () => {
+  it("never hides the first column: the ID column is made narrow instead", () => {
+    const reqs = lookRequests("Transactions", 7) as R[];
+    const colA = reqs.filter(
+      (r) => r.updateDimensionProperties?.range.startIndex === 0,
+    );
+    expect(colA).toEqual([
+      expect.objectContaining({
+        updateDimensionProperties: expect.objectContaining({
+          properties: { pixelSize: NARROW },
+        }),
+      }),
+    ]);
+    // Columns in the middle may still be hidden.
+    expect(
+      reqs.some(
+        (r) =>
+          r.updateDimensionProperties?.properties.hiddenByUser &&
+          r.updateDimensionProperties.range.startIndex > 0,
+      ),
+    ).toBe(true);
+  });
+
+  it("finds the app's own header pushed down the tab, and leaves a header in row 1 or one the user changed", () => {
+    const header = [...TABS.Transactions];
+    const row = (id: string) => [id, "2026-11-02", 60];
+    expect(
+      misplacedHeader("Transactions", [
+        row("t_3"),
+        row("t_2"),
+        header,
+        row("t_1"),
+      ]),
+    ).toBe(2);
+    expect(misplacedHeader("Transactions", [header, row("t_1")])).toBe(-1);
+    expect(
+      misplacedHeader("Transactions", [
+        row("t_2"),
+        ["My ID", ...header.slice(1)],
+        row("t_1"),
+      ]),
+    ).toBe(-1);
   });
 });

@@ -79,8 +79,8 @@ describe("the sheet's look", () => {
     return u?.properties.hiddenByUser ? [u.range.startIndex] : [];
   });
 
-  it("hides only the app's columns (ID, Statement ref, Created at, Updated at)", () => {
-    expect(hidden).toEqual([0, 9, 10, 11]);
+  it("hides only the app's columns (Statement ref, Created at, Updated at; ID can't be hidden, it's first)", () => {
+    expect(hidden).toEqual([9, 10, 11]);
   });
 
   it("formats dates and amounts, and colours by type, category and status columns", () => {

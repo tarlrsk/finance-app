@@ -27,7 +27,17 @@ export const TABS = {
     "Subcategory",
     "Description", // raw statement/slip text
   ],
-  Rules: ["Pattern", "Match", "Category", "Merchant", "Type", "Created at", "Note", "Subcategory", "Status"], // status: on | off
+  Rules: [
+    "Pattern",
+    "Match",
+    "Category",
+    "Merchant",
+    "Type",
+    "Created at",
+    "Note",
+    "Subcategory",
+    "Status",
+  ], // status: on | off
   Categories: ["Category", "Subcategory", "Kind", "Note", "Status"], // kind: expense | income | transfer; status: active | hidden
   Accounts: ["Name", "Type", "Last 4", "Statement day", "Note", "Status"], // type: bank | card | wallet | cash | other; status: open | closed
   "To review": [
@@ -44,9 +54,22 @@ export const TABS = {
     "Ref",
     "Source",
   ],
-    Budgets: ["Category", "Monthly budget", "Note"], // category "Total" = all spending
+  Budgets: ["Category", "Monthly budget", "Note"], // category "Total" = all spending
   // Regular payments. Every: month | year. Last payment: YYYY-MM ('' = ongoing). Status: active | ended.
-  Commitments: ["Name", "Kind", "Amount", "Every", "Due day", "Due month", "Account", "Last payment", "Owed total", "Status", "Note", "Updated at"],
+  Commitments: [
+    "Name",
+    "Kind",
+    "Amount",
+    "Every",
+    "Due day",
+    "Due month",
+    "Account",
+    "Last payment",
+    "Owed total",
+    "Status",
+    "Note",
+    "Updated at",
+  ],
   Shared: [
     "ID",
     "Date",
@@ -61,7 +84,15 @@ export const TABS = {
   ],
   Memory: ["Key", "Value", "Updated at"],
   // Names on statements: as banks print them, separated by ";". Who: me | partner | family | friend | other.
-  People: ["Name", "Names on statements", "Who", "Category", "Subcategory", "Note", "Updated at"],
+  People: [
+    "Name",
+    "Names on statements",
+    "Who",
+    "Category",
+    "Subcategory",
+    "Note",
+    "Updated at",
+  ],
   Imported: [
     "Account",
     "Month",
@@ -81,10 +112,17 @@ export type TabCheck =
   | { tab: TabName; state: "missing" }
   | { tab: TabName; state: "empty-header" }
   | { tab: TabName; state: "missing-columns"; from: number } // header is right but ends early
-  | { tab: TabName; state: "header-mismatch"; expected: readonly string[]; found: string[] };
+  | {
+      tab: TabName;
+      state: "header-mismatch";
+      expected: readonly string[];
+      found: string[];
+    };
 
 /** Compares the tabs and header rows found in a sheet with the expected layout. */
-export function checkTabs(found: Map<string, string[] | undefined>): TabCheck[] {
+export function checkTabs(
+  found: Map<string, string[] | undefined>,
+): TabCheck[] {
   return TAB_NAMES.map((tab): TabCheck => {
     if (!found.has(tab)) return { tab, state: "missing" };
     const header = (found.get(tab) ?? []).map((h) => h.trim());
@@ -92,12 +130,18 @@ export function checkTabs(found: Map<string, string[] | undefined>): TabCheck[] 
     const expected = TABS[tab];
     let used = header.length;
     while (used > 0 && header[used - 1] === "") used--;
-    if (used < expected.length && header.slice(0, used).every((h, i) => h === expected[i])) {
+    if (
+      used < expected.length &&
+      header.slice(0, used).every((h, i) => h === expected[i])
+    ) {
       return { tab, state: "missing-columns", from: used };
     }
     const same =
-      header.length >= expected.length && expected.every((h, i) => header[i] === h);
-    return same ? { tab, state: "ok" } : { tab, state: "header-mismatch", expected, found: header };
+      header.length >= expected.length &&
+      expected.every((h, i) => header[i] === h);
+    return same
+      ? { tab, state: "ok" }
+      : { tab, state: "header-mismatch", expected, found: header };
   });
 }
 
@@ -110,4 +154,17 @@ export function columnLetter(n: number): string {
     n = Math.floor((n - 1) / 26);
   }
   return s;
+}
+
+/**
+ * Where the app's own header row is when it isn't row 1 (0-based index into the tab's rows), else -1.
+ * Rows added while column A was hidden went above the header, pushing it down; it is moved back.
+ * Only an exact copy of the app's header counts, so a header the user changed is never moved.
+ */
+export function misplacedHeader(tab: TabName, rows: unknown[][]): number {
+  const expected = TABS[tab];
+  const same = (row: unknown[]) =>
+    expected.every((h, i) => String(row[i] ?? "").trim() === h);
+  if (rows.length && same(rows[0])) return -1;
+  return rows.findIndex((row, i) => i > 0 && same(row));
 }

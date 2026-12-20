@@ -34,6 +34,20 @@ const WIDE = new Set([
   "Names on statements",
 ]);
 
+/** Width of a first column only the app needs (it can't be hidden, see below). */
+export const NARROW = 70;
+
+/** Shows column A again in a tab styled when it was hidden (rows were then added above the header). */
+export function showFirstColumn(sheetId: number): Request {
+  return {
+    updateDimensionProperties: {
+      range: { sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 1 },
+      properties: { hiddenByUser: false, pixelSize: NARROW },
+      fields: "hiddenByUser,pixelSize",
+    },
+  };
+}
+
 export const HEADER_FORMULA = "=ROW()=1";
 
 function headerRule(sheetId: number, n: number): Request {
@@ -208,6 +222,9 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
         },
       });
     }
+    // Never hide the first column: Google then thinks the tab is empty and adds new rows at the top,
+    // above the header (tested). A first column only the app needs is made narrow instead.
+    const hide = HIDDEN.has(h) && i > 0;
     if (HIDDEN.has(h) || WIDE.has(h)) {
       requests.push({
         updateDimensionProperties: {
@@ -217,10 +234,10 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
             startIndex: i,
             endIndex: i + 1,
           },
-          properties: HIDDEN.has(h)
+          properties: hide
             ? { hiddenByUser: true }
-            : { pixelSize: 320 },
-          fields: HIDDEN.has(h) ? "hiddenByUser" : "pixelSize",
+            : { pixelSize: HIDDEN.has(h) ? NARROW : 320 },
+          fields: hide ? "hiddenByUser" : "pixelSize",
         },
       });
     }
