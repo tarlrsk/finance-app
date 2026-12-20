@@ -27,7 +27,7 @@ export function numberLines(text: string): string {
 
 const DATE = /\b\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}\b/g;
 const TIME = /\b\d{1,2}:\d{2}(:\d{2})?\b/g;
-const MONEY = /(?<![\w.])[-+]?\d{1,3}(,\d{3})*\.\d{2}(?![\w.])/g;
+const MONEY = /(?<![\w.])[-+]?(\d{1,3}(,\d{3})+|\d+)\.\d{2}(?![\w.])/g; // "1,200.00" or "49915.00"
 
 /** The bank's own words from a statement line: without dates, times and amounts (those have their own columns). */
 export function cleanDescription(text: string): string {

@@ -82,6 +82,7 @@ describe("statement rows", () => {
       cleanDescription("2026-10-01 23:59:01 GRAB* RIDE -145.00 1,000.00"),
     ).toBe("GRAB* RIDE");
     expect(cleanDescription("01/10/2569 7-ELEVEN 85.00")).toBe("7-ELEVEN");
+    expect(cleanDescription("01/10/26   POS 7-ELEVEN SUKHUMVIT      85.00          49915.00")).toBe("POS 7-ELEVEN SUKHUMVIT");
   });
 });
 

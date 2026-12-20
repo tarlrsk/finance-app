@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 import { expect } from "vitest";
 import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
@@ -42,7 +43,21 @@ export async function chat(text: string | Msg[], data: Partial<Snapshot> = withD
   const store = new MemoryStore(data);
   const events: ChatEvent[] = [];
   const messages = typeof text === "string" ? [{ role: "user" as const, content: text }] : text;
+  const started = Date.now();
   await runChat({ messages, attachments, store, client, send: (e) => events.push(e), today: TODAY });
+  // What this reply cost, one line per reply (vitest hides console output of passing tests).
+  const usd = events.flatMap((e) => (e.type === "usage" ? [e.usd] : [])).reduce((a, b) => a + b, 0);
+  appendFileSync(
+    "tests-ai/.usage.log",
+    [
+      new Date().toISOString(),
+      events.find((e) => e.type === "route")?.route ?? "",
+      attachments?.statement ? `statement ${attachments.statement.part ? `part ${attachments.statement.part.index}/${attachments.statement.part.count}` : ""}` : attachments?.images ? "photo" : "chat",
+      (typeof text === "string" ? text : text.at(-1)!.content).slice(0, 40),
+      `$${usd.toFixed(4)}`,
+      `${((Date.now() - started) / 1000).toFixed(0)}s`,
+    ].join("\t") + "\n",
+  );
   const reply = events.flatMap((e) => (e.type === "text" ? [e.text] : [])).join("");
   const route = events.find((e) => e.type === "route");
   const errors = events.filter((e) => e.type === "error" || e.type === "save_failed");
