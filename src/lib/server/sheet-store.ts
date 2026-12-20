@@ -2,7 +2,7 @@ import "server-only";
 import { fromSheetDateTime, fromSheetSerial, isIsoDate } from "@/lib/finance/dates";
 import { ACCOUNT_TYPES, type AccountRow, type AccountType } from "@/lib/finance/accounts";
 import type { CategoryKind, CategoryRow } from "@/lib/finance/categories";
-import type { BudgetRow, ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
+import type { BudgetRow, SharedItem, ImportRecord, MemoryEntry, ReviewItem, Rule, Snapshot, Transaction, WriteOp } from "@/lib/finance/model";
 import type { FinanceStore } from "@/lib/finance/store";
 import { columnLetter, TABS } from "@/lib/sheet-schema";
 import { SHEETS, google } from "@/lib/server/sheets";
@@ -18,6 +18,7 @@ const LAST = {
   Categories: columnLetter(TABS.Categories.length),
   Accounts: columnLetter(TABS.Accounts.length),
   Budgets: columnLetter(TABS.Budgets.length),
+  Shared: columnLetter(TABS.Shared.length),
 };
 
 type WritableTab = keyof typeof LAST;
@@ -39,6 +40,7 @@ export class SheetStore implements FinanceStore {
       `'Categories'!A2:${LAST.Categories}`,
       `'Accounts'!A2:${LAST.Accounts}`,
       `'Budgets'!A2:${LAST.Budgets}`,
+      `'Shared'!A2:${LAST.Shared}`,
     ];
     const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
     for (const r of ranges) params.append("ranges", r);
@@ -46,7 +48,7 @@ export class SheetStore implements FinanceStore {
       this.accessToken,
       `${SHEETS}/${this.spreadsheetId}/values:batchGet?${params}`,
     );
-    const [tx, rules, memory, reviews, imports, categories, accounts, budgets] = res.valueRanges.map((v) => v.values ?? []);
+    const [tx, rules, memory, reviews, imports, categories, accounts, budgets, shared] = res.valueRanges.map((v) => v.values ?? []);
     return {
       transactions: rowsOf(tx).map(([cells, row]) => toTransaction(cells, row)).filter((t) => t.id),
       rules: rowsOf(rules).map(([cells, row]) => toRule(cells, row)).filter((r) => r.pattern),
@@ -56,6 +58,7 @@ export class SheetStore implements FinanceStore {
       categories: rowsOf(categories).map(([cells, row]) => toCategory(cells, row)).filter((c) => c.category),
       accounts: rowsOf(accounts).map(([cells, row]) => toAccount(cells, row)).filter((a) => a.name),
       budgets: rowsOf(budgets).map(([cells, row]) => toBudget(cells, row)).filter((b) => b.category),
+      shared: rowsOf(shared).map(([cells, row]) => toShared(cells, row)).filter((x) => x.id),
     };
   }
 
@@ -70,6 +73,7 @@ export class SheetStore implements FinanceStore {
       Categories: [],
       Accounts: [],
       Budgets: [],
+      Shared: [],
     };
 
     for (const op of ops) {
@@ -107,6 +111,13 @@ export class SheetStore implements FinanceStore {
           break;
         case "add-import":
           adds.Imported.push(importCells(op.record));
+          break;
+        case "add-shared":
+          adds.Shared.push(sharedCells(op.item));
+          break;
+        case "update-shared":
+          if (!op.item.row) throw new Error(`shared ${op.item.id} has no row`);
+          updates.push({ range: `'Shared'!A${op.item.row}:${LAST.Shared}${op.item.row}`, values: [sharedCells(op.item)] });
           break;
         case "add-budget":
           adds.Budgets.push(budgetCells(op.budget));
@@ -335,6 +346,37 @@ function ruleCells(r: Rule): Cell[] {
 
 function memoryCells(m: MemoryEntry): Cell[] {
   return [asText(m.key), asText(m.value), m.updatedAt];
+}
+
+function toShared(c: Cell[], row: number): SharedItem {
+  return {
+    id: text(c[0]),
+    date: dateOf(c[1]),
+    person: text(c[2]),
+    description: text(c[3]),
+    amount: amountOf(c[4]),
+    direction: text(c[5]).toLowerCase() === "i_owe" ? "i_owe" : "they_owe",
+    status: text(c[6]).toLowerCase() === "settled" ? "settled" : "open",
+    settledAt: dateTimeOf(c[7]),
+    transactionId: text(c[8]),
+    createdAt: dateTimeOf(c[9]),
+    row,
+  };
+}
+
+function sharedCells(x: SharedItem): Cell[] {
+  return [
+    asText(x.id),
+    x.date,
+    asText(x.person),
+    asText(x.description),
+    x.amount,
+    x.direction,
+    x.status,
+    x.settledAt,
+    asText(x.transactionId),
+    x.createdAt,
+  ];
 }
 
 function reviewCells(r: ReviewItem): Cell[] {

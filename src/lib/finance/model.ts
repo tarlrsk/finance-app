@@ -80,7 +80,24 @@ export type Snapshot = {
   categories: CategoryRow[]; // empty = the default list
   accounts: AccountRow[];
   budgets: BudgetRow[];
+  shared: SharedItem[];
 };
+
+/** Money shared with someone (Shared tab): who owes whom, until it is paid back. */
+export type SharedItem = {
+  id: string; // s_…
+  date: string;
+  person: string;
+  description: string;
+  amount: number; // still owed
+  direction: "they_owe" | "i_owe";
+  status: "open" | "settled";
+  settledAt: string;
+  transactionId: string; // the purchase it came from, if recorded
+  createdAt: string;
+  row?: number;
+};
+export const newSharedId = () => randomId("s_");
 
 /** A monthly budget (Budgets tab). Category "Total" is a budget for all spending. 0 = no budget. */
 export type BudgetRow = { category: string; amount: number; note: string; row?: number };
@@ -95,6 +112,7 @@ export const emptySnapshot = (): Snapshot => ({
   categories: [],
   accounts: [],
   budgets: [],
+  shared: [],
 });
 
 /** A change to write back after the reply. Rows are only ever added or updated, never deleted. */
@@ -111,7 +129,9 @@ export type WriteOp =
   | { kind: "add-account"; account: AccountRow }
   | { kind: "update-account"; account: AccountRow }
   | { kind: "add-budget"; budget: BudgetRow }
-  | { kind: "update-budget"; budget: BudgetRow };
+  | { kind: "update-budget"; budget: BudgetRow }
+  | { kind: "add-shared"; item: SharedItem }
+  | { kind: "update-shared"; item: SharedItem };
 
 /** What the chat shows under a reply after a transaction was saved or changed. */
 export type Receipt = {

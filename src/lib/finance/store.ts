@@ -58,6 +58,12 @@ export class MemoryStore implements FinanceStore {
         case "add-account":
           this.data.accounts.push(op.account);
           break;
+        case "add-shared":
+          this.data.shared.push(op.item);
+          break;
+        case "update-shared":
+          this.data.shared = this.data.shared.map((x) => (x.id === op.item.id ? op.item : x));
+          break;
         case "add-budget":
           this.data.budgets.push(op.budget);
           break;

@@ -289,6 +289,8 @@ const STATUS_TEXT: Record<string, string> = {
   resolve_review: "Saving your answer…",
   decide_matches: "Comparing with your notes…",
   set_budget: "Saving the budget…",
+  record_shared: "Noting who owes what…",
+  settle_shared: "Settling up…",
   show_chart: "Adding up…",
   save_account: "Saving the account…",
 };

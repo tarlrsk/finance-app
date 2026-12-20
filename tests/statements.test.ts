@@ -175,8 +175,10 @@ describe("importing through the tool", () => {
     expect(runTool(s, "resolve_review", { ...none, id: b.id, action: "add", category: "Shopping" }, "2026-12-19").isError).toBe(false);
     expect(s.data.transactions.at(-1)).toMatchObject({ amount: 99, category: "Shopping", account: "KBank", source: "statement" });
 
-    expect(runTool(s, "resolve_review", { ...none, id: c.id, action: "add", category: "Shopping" }, "2026-12-19").isError).toBe(true);
-    expect(runTool(s, "resolve_review", { ...none, id: c.id, action: "skip" }, "2026-12-19").isError).toBe(false);
+    // A refund is money in under the spending category it came from: it lowers Shopping.
+    expect(runTool(s, "resolve_review", { ...none, id: c.id, action: "add", category: "Shopping" }, "2026-12-19").isError).toBe(false);
+    expect(s.data.transactions.at(-1)).toMatchObject({ amount: 10, type: "income", category: "Shopping" });
+    expect(runTool(s, "resolve_review", { ...none, id: c.id, action: "skip" }, "2026-12-19").isError).toBe(true); // already settled
 
     expect(s.data.reviews.map((r) => r.status)).toEqual(["resolved", "resolved", "resolved"]);
     // Added and resolved in the same reply: still one row each, written once.

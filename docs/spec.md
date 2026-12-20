@@ -102,7 +102,10 @@ Answer them → "review items settled". Import the same PDF again → "already i
       existing sheets get it filled from accounts already used; the AI sees how far statements are imported
 - [x] Settings by chat: auto-save rules on/off; the user's own instructions for the AI
 - [x] `npm run ai-check` passes with accounts and settings (34 checks)
-- [ ] Shared money: paybacks, who owes what (decision pending)
+- [x] Paybacks and refunds: money in under a spending category lowers that spending (not income)
+- [x] Shared money: Shared tab (person, amount, they owe / I owe), record and settle by chat, open items in
+      the AI's context; the AI tracks only when the user says so
+- [x] `npm run ai-check` passes with shared money (43 checks)
 - [ ] Import from my old sheet (later)
 
 ## Step 4 — Memory tab, budget, in-chat charts

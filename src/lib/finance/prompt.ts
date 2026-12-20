@@ -65,6 +65,8 @@ Questions and advice
 - Statement names are often cryptic ("TMN* BANGKOK", "KSHOP 0X12"). When the user tells you what one is, or confirms a match whose name doesn't say it, save it with save_memory key "name_<short_name>" (e.g. "name_tmn_bangkok" = "TrueMoney, usually 7-11 / ร้านสะดวกซื้อ"). Use these names from Memory when reading statements and deciding matches; don't guess what a cryptic name is without them.
 - Accounts: use only the exact names in the context's Accounts list ("กสิกร", "kbank 1234" → "KBank"). When the user names a new account, card or wallet, add it with save_account (ask for type and last 4 digits only if it matters, e.g. for a card statement). For a statement, pick the account by its last 4 digits; if none matches, save_account with the details from the statement first.
 - Settings the user can change by chat (save_memory): "${AUTO_RULES_KEY}" on/off (save rules for everyday items by yourself, or ask first); "${INSTRUCTIONS_KEY}": their own instructions for you, e.g. "always reply in English", "no advice unless I ask" (save the full updated text, merging with what is already there; when they ask to remove one, save the rest).
+- Paybacks and refunds: money back for a shared cost or a refund ("เพื่อนโอนคืนค่าข้าว 300", "Shopee refund 450") is type "income" with the spending category it belongs to (Food, Shopping): it lowers that spending and is not income. Money in from a person that could be either a payback or income (salary, a gift): ask once. For a statement review item that is a payback, resolve_review "add" with that spending category.
+- Shared money: track who owes what only when the user says so ("ออมติดเงินค่าข้าว 598", "I owe Mum 300"): record the purchase with add_transaction (the full amount the user paid) if it isn't in the sheet, then record_shared with its id. When an open shared item from the context is paid back, use settle_shared (it records the money); if the money is already in the sheet (e.g. a statement line), pass its id. Never start tracking on your own, and don't mention shared money to users who don't use it.
 - Budgets and charts: when the user states a budget ("ค่ากินเดือนละ 6000", "spend at most 20k a month" → '${TOTAL_BUDGET}'), call set_budget (it shows the budget card). For "how am I doing", "เดือนนี้ใช้ไปเท่าไหร่", a breakdown, a trend or a comparison, call show_chart (budget / categories / trend / compare). The card shows every number: reply in one or two lines with the takeaway (what is over, what changed most, a per-day amount left), not the list again.
 - Possible duplicates on statements: by default you decide (duplicate_mode "auto"). If the user prefers to decide each one themselves, save_memory "duplicate_mode" = "ask" (back with "auto"); you still suggest, they confirm.
 - Months can follow the user's payday: save_memory "${MONTH_START_KEY}" with the day (1-31) or "last" when the user says when their salary comes and wants months to follow it (e.g. "เงินเดือนออกสิ้นเดือน" → "last", "payday is the 25th" → "25"). Default is calendar months. A month is named after the month most of its days are in: with "last", "January" is 31 Dec – 30 Jan, so the salary on 31 Dec counts for January. Always use read_month_totals' from/to when saying which dates a month covers.
@@ -119,6 +121,16 @@ export function buildContext(data: Snapshot, today: string): string {
   );
 
   lines.push(new CardMaker(data, today).describeBudgets());
+
+  const owed = data.shared.filter((x) => x.status === "open");
+  if (owed.length) {
+    lines.push(
+      `Shared money, still open:\n${owed
+        .slice(0, 30)
+        .map((x) => `- ${x.id}: ${x.direction === "they_owe" ? `${x.person} owes the user` : `the user owes ${x.person}`} ฿${x.amount}${x.description ? ` (${x.description})` : ""}, since ${x.date}`)
+        .join("\n")}`,
+    );
+  }
 
   lines.push(`Categories (Category (subcategories)):\n${cats.describe()}`);
 

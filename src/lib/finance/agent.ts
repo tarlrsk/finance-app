@@ -221,6 +221,10 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
       if (key === DUPLICATE_MODE_KEY) return [`Duplicates: ${o.entry.value === "ask" ? "you decide" : "AI decides"}`];
       return [`Remembered: ${o.entry.key}`];
     }
+    if (o.kind === "add-shared")
+      return [o.item.direction === "they_owe" ? `${o.item.person} owes you ฿${o.item.amount.toLocaleString("en-US")}` : `You owe ${o.item.person} ฿${o.item.amount.toLocaleString("en-US")}`];
+    if (o.kind === "update-shared")
+      return [o.item.status === "settled" ? `Settled with ${o.item.person}` : `Still owed with ${o.item.person}: ฿${o.item.amount.toLocaleString("en-US")}`];
     if (o.kind === "add-budget" || o.kind === "update-budget")
       return [o.budget.amount > 0 ? `Budget: ${o.budget.category} ฿${o.budget.amount.toLocaleString("en-US")}/month` : `Budget removed: ${o.budget.category}`];
     if (o.kind === "add-account") return [`Account added: ${o.account.name}`];

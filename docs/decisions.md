@@ -145,3 +145,12 @@ Two prompt-only rules failed some AI runs, so code now enforces them: Thai bank 
 "Kasikorn" = KBank) map to the one account and a second name for it is refused unless the last 4 digits
 differ; with auto_rules off, save_rule is refused unless the user's message asks for or agrees to a rule.
 
+**2026-12-20 · Paybacks and shared money** — by: user (approved Claude's suggestion)
+A payback or refund is recorded as money in under the spending category it belongs to (type income, category
+Food): it lowers that category and is not counted as income. Statement lines still go to To review unless the
+AI is sure. Who-owes-whom lives in a Shared tab (ID, Date, Person, Description, Amount, Direction they_owe /
+i_owe, Status, Settled at, Transaction, Created at). The purchase is recorded in full; the owed part is tracked
+until settled, and settling records the payback (or the user's own spending for i_owe). The AI tracks only when
+the user says someone owes; users who never split costs never see it in chat. The tab itself is created in
+every sheet (empty until used): making it optional would cost an extra Google request per message.
+

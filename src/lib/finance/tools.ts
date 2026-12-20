@@ -218,6 +218,33 @@ export function buildTools(categories: Categories): Tool[] {
     },
   ),
   plainTool(
+    "record_shared",
+    "Track money shared with someone, only when the user says it (\"Aom owes me 598\", \"I owe Mum 300\"). Record the purchase itself with add_transaction first (the full amount the user paid) and pass its id.",
+    {
+      person: { ...str, description: "Who, as the user calls them." },
+      amount: { type: "number", description: "Baht still owed." },
+      direction: { type: "string", enum: ["they_owe", "i_owe"], description: "they_owe: they owe the user; i_owe: the user owes them." },
+      description: { ...str, description: "What for, e.g. 'dinner at MK'." },
+      date: { ...str, description: "YYYY-MM-DD, or '' for today." },
+      transaction_id: { ...str, description: "The purchase's id (t_…), or ''." },
+    },
+  ),
+  plainTool(
+    "settle_shared",
+    "Someone paid back (they_owe), or the user paid someone back (i_owe). Marks the item settled (or lowers it for a part payment) and records the money: a payback under the purchase's spending category (lowers that spending, not income), or the user's own spending when they pay.",
+    {
+      id: { ...str, description: "The shared item (s_…) from the context." },
+      amount: { type: "number", description: "Baht paid back; 0 = all of it." },
+      date: { ...str, description: "YYYY-MM-DD, or '' for today." },
+      account: { ...str, description: "Account the money went into or out of, or '' for the default." },
+      category: { ...str, description: "Spending category, or '' to use the purchase's category." },
+      payback_transaction_id: {
+        ...str,
+        description: "If the money is already in the sheet (e.g. a statement line just added), its id; '' to record it now.",
+      },
+    },
+  ),
+  plainTool(
     "save_account",
     "Add one of the user's accounts to their Accounts tab, or update it (same name). Use when the user names a new bank account, card or wallet, or a statement is for an account not in the list. Ask the user for a short name if unsure (e.g. 'KBank', 'KTC card').",
     {
@@ -347,6 +374,22 @@ const schemas = {
     months: z.number().int().min(0).max(24),
     category: z.string().trim().max(40),
   }),
+  record_shared: z.object({
+    person: z.string().trim().min(1).max(60),
+    amount: z.number().positive().max(100_000_000),
+    direction: z.enum(["they_owe", "i_owe"]),
+    description: z.string().trim().max(200),
+    date: z.string().trim().refine((d) => d === "" || isIsoDate(d), "date must be YYYY-MM-DD or ''"),
+    transaction_id: z.string().trim().max(40),
+  }),
+  settle_shared: z.object({
+    id: z.string().trim().min(1).max(40),
+    amount: z.number().min(0).max(100_000_000),
+    date: z.string().trim().refine((d) => d === "" || isIsoDate(d), "date must be YYYY-MM-DD or ''"),
+    account: z.string().trim().max(60),
+    category: z.string().trim().max(40),
+    payback_transaction_id: z.string().trim().max(40),
+  }),
   save_account: z.object({
     name: z.string().trim().min(1).max(40),
     type: z.enum(ACCOUNT_TYPES),
@@ -373,13 +416,9 @@ function checkCategory(
   const cats = session.categories;
   const name = cats.find(category);
   if (!name) return fail(`Unknown category '${category}'. Use one from the list in the context.`);
-  if (!cats.fits(type, name)) {
-    return fail(
-      type === "income"
-        ? `'${name}' is a spending category. Money coming in uses an income category or Transfer.`
-        : `'${name}' is not a spending category.`,
-    );
-  }
+  // Money in under a spending category is a payback or refund (it lowers that spending).
+  const payback = type === "income" && cats.kindOf(name) === "expense";
+  if (!payback && !cats.fits(type, name)) return fail(`'${name}' is not a spending category.`);
   const subcategory = cats.findSub(name, sub ?? "");
   if (subcategory === undefined) {
     const options = cats.subcategories(name);
@@ -485,13 +524,7 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (i.action === "add") {
         if (!i.category) return fail("category is required for 'add'.");
         const cat = checkCategory(session, item.type, i.category, i.subcategory);
-        if (isFail(cat)) {
-          return item.type === "income"
-            ? fail(
-                `${cat.content} For a refund, find the original purchase and void or lower it with update_transaction, then resolve this with 'skip'.`,
-              )
-            : cat;
-        }
+        if (isFail(cat)) return cat;
         const tx = session.addTransaction({
           date: item.date,
           amount: item.amount,
@@ -653,6 +686,58 @@ export function runTool(session: Session, name: string, rawInput: unknown, today
       if (session.cards.length >= 3) return fail("Already showing 3 cards in this reply; that's enough.");
       session.cards.push(card);
       return ok({ shown: true, ...CardMaker.summary(card) });
+    }
+    case "record_shared": {
+      const i = input as z.infer<typeof schemas.record_shared>;
+      const date = i.date || today;
+      if (date > latest) return fail(`Date ${date} is in the future; today is ${today}.`);
+      const tx = i.transaction_id ? session.data.transactions.find((t) => t.id === i.transaction_id) : undefined;
+      if (i.transaction_id && !tx) return fail(`No transaction ${i.transaction_id}. Record the purchase with add_transaction first, or pass ''.`);
+      const item = session.recordShared({
+        date,
+        person: i.person,
+        description: i.description || tx?.merchant || tx?.note || "",
+        amount: Math.round(i.amount * 100) / 100,
+        direction: i.direction,
+        transactionId: tx?.id ?? "",
+      });
+      return ok({ saved: true, id: item.id });
+    }
+    case "settle_shared": {
+      const i = input as z.infer<typeof schemas.settle_shared>;
+      const item = session.data.shared.find((x) => x.id === i.id);
+      if (!item) return fail(`No shared item ${i.id}.`);
+      if (item.status === "settled") return fail(`${i.id} is already settled.`);
+      const paid = i.amount || item.amount;
+      if (paid > item.amount + 0.005) return fail(`Only ฿${item.amount} is owed on ${i.id}. For more, settle this one and record the rest separately.`);
+      const date = i.date || today;
+      if (date > latest) return fail(`Date ${date} is in the future; today is ${today}.`);
+      let txId = i.payback_transaction_id;
+      if (txId) {
+        if (!session.data.transactions.some((t) => t.id === txId)) return fail(`No transaction ${txId}.`);
+      } else {
+        const purchase = session.data.transactions.find((t) => t.id === item.transactionId);
+        const named = i.category || purchase?.category || "";
+        if (!named) return fail("Which spending category was it (e.g. Food)? Pass category.");
+        const type = item.direction === "they_owe" ? "income" : "expense";
+        const cat = checkCategory(session, type, named, purchase && !i.category ? purchase.subcategory : "");
+        if (isFail(cat)) return cat;
+        if (type === "income" && session.categories.kindOf(cat.category) !== "expense") return fail("A payback needs a spending category (e.g. Food).");
+        const acc = session.resolveAccount(i.account || session.defaultAccount || "");
+        if ("error" in acc) return fail(acc.error);
+        const tx = session.addTransaction({
+          date,
+          amount: paid,
+          type,
+          ...cat,
+          merchant: "",
+          note: `${type === "income" ? "payback from" : "paid back"} ${item.person}${item.description ? ` (${item.description})` : ""}`.slice(0, 200),
+          account: acc.name,
+        });
+        txId = tx.id;
+      }
+      const after = session.settleShared(item.id, paid)!;
+      return ok({ settled: after.status === "settled", stillOwed: after.status === "open" ? after.amount : 0, transaction: txId });
     }
     case "save_account": {
       const i = input as z.infer<typeof schemas.save_account>;

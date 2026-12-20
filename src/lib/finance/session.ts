@@ -8,6 +8,8 @@ import {
   newTransactionId,
   receiptOf,
   type BudgetRow,
+  type SharedItem,
+  newSharedId,
   type ImportRecord,
   type Receipt,
   type ReviewItem,
@@ -139,6 +141,32 @@ export class Session {
     if (queued !== -1) this.ops[queued] = { kind: "add-budget", budget };
     else this.ops.push({ kind: "update-budget", budget });
     return { budget, created: false };
+  }
+
+  /** Records money shared with someone, owed until it is paid back. */
+  recordShared(input: Omit<SharedItem, "id" | "status" | "settledAt" | "createdAt" | "row">): SharedItem {
+    const item: SharedItem = { ...input, id: newSharedId(), status: "open", settledAt: "", createdAt: this.now() };
+    this.data.shared.push(item);
+    this.ops.push({ kind: "add-shared", item });
+    return item;
+  }
+
+  /** Pays back some or all of a shared item. A part payment keeps the rest open. */
+  settleShared(id: string, amount: number): SharedItem | undefined {
+    const item = this.data.shared.find((x) => x.id === id);
+    if (!item) return undefined;
+    const left = Math.round((item.amount - amount) * 100) / 100;
+    if (left > 0) {
+      item.amount = left;
+      item.description = `${item.description} (฿${amount.toLocaleString("en-US")} paid back)`.slice(0, 300);
+    } else {
+      item.status = "settled";
+      item.settledAt = this.now();
+    }
+    const queued = this.ops.findIndex((o) => o.kind === "add-shared" && o.item.id === id);
+    if (queued !== -1) this.ops[queued] = { kind: "add-shared", item: { ...item } };
+    else this.ops.push({ kind: "update-shared", item: { ...item } });
+    return item;
   }
 
   get accounts(): Accounts {

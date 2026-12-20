@@ -10,6 +10,7 @@ export type MonthTotals = {
   spent: number; // expenses, excluding Transfer
   income: number;
   transfers: number;
+  paybacks: number; // money back for shared costs or refunds: lowers spending, not income
   count: number;
   byCategory: { category: string; amount: number; count: number }[];
 };
@@ -29,19 +30,24 @@ export function monthTotals(
   let spent = 0;
   let income = 0;
   let transfers = 0;
+  let paybacks = 0;
   for (const t of rows) {
     if (t.category === "Transfer" || kindOf(t.category) === "transfer") {
       // Moves between own accounts and card payments: neither spending nor income.
       transfers += t.amount;
       continue;
     }
-    if (t.type === "income") {
+    // Money in under a spending category is a payback or refund: it lowers that category.
+    const payback = t.type === "income" && kindOf(t.category) === "expense";
+    if (t.type === "income" && !payback) {
       income += t.amount;
       continue;
     }
-    spent += t.amount;
+    const amount = payback ? -t.amount : t.amount;
+    if (payback) paybacks += t.amount;
+    spent += amount;
     const c = cats.get(t.category) ?? { amount: 0, count: 0 };
-    c.amount += t.amount;
+    c.amount += amount;
     c.count += 1;
     cats.set(t.category, c);
   }
@@ -52,6 +58,7 @@ export function monthTotals(
     spent: round(spent),
     income: round(income),
     transfers: round(transfers),
+    paybacks: round(paybacks),
     count: rows.length,
     byCategory: [...cats]
       .map(([category, c]) => ({ category, amount: round(c.amount), count: c.count }))

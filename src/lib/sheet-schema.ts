@@ -45,6 +45,18 @@ export const TABS = {
     "Source",
   ],
   Budgets: ["Category", "Monthly budget", "Note"], // category "Total" = all spending
+  Shared: [
+    "ID",
+    "Date",
+    "Person",
+    "Description",
+    "Amount",
+    "Direction", // they_owe | i_owe
+    "Status", // open | settled
+    "Settled at",
+    "Transaction",
+    "Created at",
+  ],
   Memory: ["Key", "Value", "Updated at"],
   Imported: [
     "Account",
