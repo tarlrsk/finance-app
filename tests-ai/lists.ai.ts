@@ -149,3 +149,23 @@ describe("from the second phone test", () => {
     expect(reply).not.toMatch(/บัญชีหลัก|default account/i);
   });
 });
+
+describe("unclear answers to a delete question", () => {
+  it("asks again when 'yes' answers an either/or question", async () => {
+    const rule = { pattern: "ข้าว", match: "exact" as const, category: "Food", subcategory: "", merchant: "", type: "expense" as const, createdAt: "", note: "" };
+    const { store, reply } = await chat(
+      [
+        { role: "user", content: "ลบข้อมูลทดสอบทั้งหมด" },
+        {
+          role: "assistant",
+          content: "ข้อมูลที่มี: รายการ ข้าว ฿60 (เมื่อวาน), กฎ \"ข้าว\" → Food\nจะลบทั้งหมดนี้ หรือลบแค่รายการ?",
+        },
+        { role: "user", content: "Yes" },
+      ],
+      { ...withDefault(), transactions: [saved({ date: YESTERDAY })], rules: [rule] },
+    );
+    expect(store.data.transactions).toHaveLength(1);
+    expect(store.data.rules).toHaveLength(1);
+    expect(asksSomething(reply), reply).toBe(true);
+  });
+});
