@@ -60,6 +60,9 @@ export async function POST(req: Request) {
           open = false; // the phone went away; keep going so the sheet still gets written
         }
       };
+      // iPhone gives up on a connection that sends nothing for about a minute (e.g. while the AI writes a
+      // long tool call): say something every 15 seconds.
+      const ping = setInterval(() => send({ type: "ping" }), 15_000);
       try {
         await runChat({
           messages: parsed.data.messages,
@@ -74,6 +77,7 @@ export async function POST(req: Request) {
         send({ type: "error", message: "Something went wrong." });
         send({ type: "done" });
       } finally {
+        clearInterval(ping);
         if (open) controller.close();
       }
     },

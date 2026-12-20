@@ -241,9 +241,12 @@ the AI · what's saved in your sheet still counts". The divider and the request 
 (historyStart), so they can't disagree. Older messages are not greyed out (harder to read, and the line is enough).
 
 **2026-12-20 · Long statements go in parts** — by: user
-A 3-month statement (~350 lines) failed with "Load failed": the AI writes every line into one import_statement
-call, which took longer than a request may run on Vercel (~5 minutes), so the connection was cut (nothing was
-saved: writes happen only after a reply finishes). The phone now splits the PDF's text at page breaks into parts of
+A 3-month statement (~350 lines) failed with "Load failed". The Vercel logs showed the request ran 156 s and
+ended without a timeout: the iPhone dropped it. While the AI writes the lines into one import_statement call the
+server sent nothing, and iPhone gives up on a connection that is silent for about a minute (the server then stops
+too; nothing was saved, writes happen only after a reply finishes). Fix 1: the server says something at least every
+15 s (a "ping"), and while a statement is written it sends "Reading statement… N lines". Fix 2, because ~350 lines
+in one call would also come close to Vercel's ~5-minute limit: The phone now splits the PDF's text at page breaks into parts of
 about 6,000 characters (~50-60 lines; statement-parts.ts) and sends them one after another, each its own request,
 each saved when it finishes. Later parts repeat the statement's header (up to the first dated line) so the account
 is known. Earlier parts get a one-line reply; the last part sums up and asks about all review items. A failed part

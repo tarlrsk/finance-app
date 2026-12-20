@@ -115,10 +115,25 @@ async function runModel(route: Route, input: Omit<ChatInput, "store">, session: 
     );
 
     let newBlock = true;
+    // A statement's lines are written into one long tool call: count them as they come, so the user sees
+    // it moving (and the connection is never quiet for long).
+    let toolInput = "";
+    let toolName = "";
+    let lastProgress = 0;
     stream.on("streamEvent", (event) => {
       if (event.type === "content_block_start") {
         newBlock = true;
         if (event.content_block.type === "server_tool_use") send({ type: "status", text: "web" });
+        toolName = event.content_block.type === "tool_use" ? event.content_block.name : "";
+        toolInput = "";
+        if (toolName === "import_statement") send({ type: "progress", text: "Reading statement…" });
+      } else if (event.type === "content_block_delta" && event.delta.type === "input_json_delta" && toolName === "import_statement") {
+        toolInput += event.delta.partial_json;
+        if (Date.now() - lastProgress > 2000) {
+          lastProgress = Date.now();
+          const lines = toolInput.match(/"date"\s*:/g)?.length ?? 0;
+          send({ type: "progress", text: `Reading statement… ${lines} line${lines === 1 ? "" : "s"}` });
+        }
       }
     });
     stream.on("thinking", (text) => {

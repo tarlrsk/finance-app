@@ -60,6 +60,8 @@ export type ChatEvent =
   | { type: "text"; text: string }
   | { type: "route"; route: "rule" | "haiku" | "sonnet" } // who answered: a saved rule (no AI) or a model
   | { type: "status"; text: string } // a tool is running (tool name, or "web")
+  | { type: "progress"; text: string } // how far a long step is ("Reading statement… 120 lines")
+  | { type: "ping" } // nothing new: keeps the connection open (iPhone drops one that is silent for ~60s)
   | { type: "thinking"; text: string } // more of the summary of Claude's thinking (appended to the last thinking step)
   | { type: "step"; step: Step } // a tool finished: one line saying what it did
   | { type: "saved"; receipts: Receipt[]; notes: string[] } // written to the sheet

@@ -279,6 +279,8 @@ export function Chat({
             setReply((r) => ({ ...r, route: event.route }));
           else if (event.type === "status")
             setReply((r) => ({ ...r, status: event.text }));
+          else if (event.type === "progress")
+            setReply((r) => ({ ...r, status: `progress:${event.text}` }));
           else if (event.type === "thinking")
             setReply((r) => ({
               ...r,
@@ -638,7 +640,11 @@ function Message({
             <span className="typing-dot [animation-delay:0.4s]">●</span>
           </span>
           {message.status && (
-            <span>{STATUS_TEXT[message.status] ?? "Working…"}</span>
+            <span>
+              {message.status.startsWith("progress:")
+                ? message.status.slice("progress:".length)
+                : (STATUS_TEXT[message.status] ?? "Working…")}
+            </span>
           )}
         </div>
       )}

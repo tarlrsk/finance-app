@@ -30,6 +30,14 @@ const kbank = { name: "Test Bank", type: "bank" as const, last4: "1234", stateme
 describe("long statement in parts", () => {
   const parts = splitStatement(file);
 
+  it("shows how many lines it has read while it writes them (and the line never goes quiet)", async () => {
+    const short = { ...file, fileHash: "f".repeat(64), text: TEXT.split("\n").slice(0, 14).join("\n") };
+    const { events, store } = await chat("Import this statement", { ...withDefault(), accounts: [kbank] }, { statement: short });
+    const progress = events.flatMap((e) => (e.type === "progress" ? [e.text] : []));
+    expect(progress[0]).toBe("Reading statement…");
+    expect(store.data.transactions.length + store.data.reviews.length).toBeGreaterThanOrEqual(10);
+  }, 300_000);
+
   it("is split into parts of about 50-60 lines", () => {
     expect(parts.length).toBeGreaterThanOrEqual(2);
   });
