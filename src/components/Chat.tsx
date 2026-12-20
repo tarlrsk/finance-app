@@ -49,6 +49,31 @@ export function Chat({
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  // iPhone: the keyboard covers the page instead of shrinking it (Android resizes, see interactiveWidget in
+  // layout.tsx). Size the chat to the part of the screen that is still visible, and keep the newest message
+  // in view when the keyboard opens or closes.
+  // Always sized from the visible area (not only while the keyboard is open), so nothing switches layout
+  // mid-animation; the page itself never scrolls (globals.css), only the message list does.
+  const [visible, setVisible] = useState<{ top: number; height: number } | null>(() =>
+    window.visualViewport ? { top: window.visualViewport.offsetTop, height: window.visualViewport.height } : null,
+  );
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onChange = () => {
+      setVisible({ top: vv.offsetTop, height: vv.height });
+      if (vv.offsetTop === 0 && window.scrollY !== 0) window.scrollTo(0, 0); // undo iOS scrolling the page
+      const el = scrollRef.current;
+      if (el && stickToBottom.current) requestAnimationFrame(() => (el.scrollTop = el.scrollHeight));
+    };
+    vv.addEventListener("resize", onChange);
+    vv.addEventListener("scroll", onChange);
+    return () => {
+      vv.removeEventListener("resize", onChange);
+      vv.removeEventListener("scroll", onChange);
+    };
+  }, []);
+
   function update(fn: (m: ChatMessage[]) => ChatMessage[], persist = false) {
     setMessages((prev) => {
       const next = fn(prev);
@@ -146,7 +171,10 @@ export function Chat({
   }
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div
+      className="flex h-dvh flex-col"
+      style={visible ? { position: "fixed", insetInline: 0, top: visible.top, height: visible.height } : undefined}
+    >
       <header className="flex items-center gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
         <div className="flex h-14 flex-1 items-center gap-2">
           <span className="flex size-8 items-center justify-center rounded-lg bg-accent font-semibold text-accent-foreground">
@@ -203,7 +231,12 @@ export function Chat({
 
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto"
+        className="flex-1 overflow-y-auto overscroll-contain"
+        // Like a native chat: dragging the messages puts the keyboard away.
+        onTouchMove={() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLTextAreaElement) active.blur();
+        }}
         onScroll={(e) => {
           const el = e.currentTarget;
           stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;

@@ -57,6 +57,7 @@ body {
   color: var(--foreground);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
+  overflow: hidden; /* only the message list scrolls: the page never slides when the keyboard opens */
 }
 
 /* Markdown inside assistant replies */
