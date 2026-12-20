@@ -279,3 +279,10 @@ Each part was a message and a reply, so a 4-part statement used 8 of the 10 mess
 what was said just before it. Now the history folds a statement's later parts away: their messages are left out and
 their one-line replies are joined to the first part's reply (chat-protocol.ts foldParts). The part being sent stays
 as the newest message. The "older messages" divider counts the same way.
+
+**2026-12-20 · Part size counts text, not padding** — by: user (after a real 3-month KBank import)
+The real import came as 11 parts of ~30 transactions (10-23 s each, ~$0.98 in all): the phone pads PDF columns
+with spaces, and the size limit counted them. Parts are now measured with runs of spaces squeezed (12,000
+characters) and capped at 120 transaction lines, still cut at page breaks: a 3-month KBank statement is about 3
+parts. Each part re-sends the sheet summary (~20k tokens written to cache, about $0.05 a part), so fewer parts
+cost less.

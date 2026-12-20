@@ -4,9 +4,17 @@ import type { Attachments } from "@/lib/chat-protocol";
 
 type Statement = NonNullable<Attachments["statement"]>;
 
-/** About 100-120 statement lines. The AI answers each line with a short row (statement-rows.ts), so a part
- *  takes it a minute or two; it was 6000 when the AI wrote every line out in full. */
+/** About 100-120 statement lines, counted without the spaces that line up the columns (a wide PDF has more
+ *  spaces than text: counting them made a 350-line KBank statement 11 parts). The AI answers each line with a
+ *  short row (statement-rows.ts), so a part takes it under a minute. */
 export const PART_CHARS = 12000;
+/** And at most this many transaction lines (dated lines) per part. */
+export const PART_ROWS = 120;
+/** Size as the AI sees it: runs of spaces are cheap, the text and the number of transactions are not. */
+const sizeOf = (s: string) => ({
+  chars: s.replace(/\s+/g, " ").length,
+  rows: s.split("\n").filter((l) => STARTS_WITH_DATE.test(l)).length,
+});
 /** Lines from the top of the first page (bank, account number, period) repeated in every later part. */
 const HEADER_LINES = 8;
 /** A transaction line starts with its date ("03/11/26", "03-11-2026", "3 พ.ย. 69", "03 Nov 26"): the header ends there. */
@@ -19,25 +27,27 @@ const STARTS_WITH_DATE = /^\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}\s*[A-Za-z
  */
 export function splitStatement(st: Statement, maxChars = PART_CHARS): Statement[] {
   const text = st.text.trim();
-  if (!text || st.pageImages?.length || text.length <= maxChars) return [st];
+  const fits = (s: { chars: number; rows: number }) => s.chars <= maxChars && s.rows <= PART_ROWS;
+  if (!text || st.pageImages?.length || fits(sizeOf(text))) return [st];
 
   const pages = text.split(/\n(?=--- page \d+ ---)/);
   const chunks: string[] = [];
   let current = "";
+  let size = { chars: 0, rows: 0 };
   const flush = () => {
     if (current.trim()) chunks.push(current.trim());
     current = "";
+    size = { chars: 0, rows: 0 };
+  };
+  const add = (piece: string, s: { chars: number; rows: number }) => {
+    if (current && !fits({ chars: size.chars + s.chars + 1, rows: size.rows + s.rows })) flush();
+    current += (current ? "\n" : "") + piece;
+    size = { chars: size.chars + s.chars + 1, rows: size.rows + s.rows };
   };
   for (const page of pages) {
-    if (current && current.length + page.length + 1 > maxChars) flush();
-    if (page.length <= maxChars) {
-      current += (current ? "\n" : "") + page;
-      continue;
-    }
-    for (const line of page.split("\n")) {
-      if (current && current.length + line.length + 1 > maxChars) flush();
-      current += (current ? "\n" : "") + line;
-    }
+    const s = sizeOf(page);
+    if (fits(s)) add(page, s);
+    else for (const line of page.split("\n")) add(line, sizeOf(line));
   }
   flush();
   if (chunks.length < 2) return [st];

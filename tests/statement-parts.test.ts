@@ -60,3 +60,18 @@ describe("long statements in parts", () => {
     expect(runTool(whole, "import_statement", { account: "KBank", lines: [line] }, "2026-12-20").content).toMatch(/already imported/);
   });
 });
+
+describe("part size", () => {
+  it("doesn't count the spaces that line up columns, and caps the transactions per part", async () => {
+    const { PART_ROWS } = await import("@/lib/statement-parts");
+    const wide = (n: number, from = 0) =>
+      Array.from({ length: n }, (_, i) => `${String((i % 28) + 1).padStart(2, "0")}-10-26${" ".repeat(60)}ชำระเงิน K PLUS${" ".repeat(80)}${(100 + from + i).toFixed(2)}${" ".repeat(40)}50,000.00`).join("\n");
+    // 100 wide lines (~22,000 characters with spaces) are still one part.
+    expect(splitStatement({ fileName: "a.pdf", fileHash: "c".repeat(64), pageCount: 2, text: wide(100) })).toHaveLength(1);
+    // 360 lines on 12 pages of 30 (like a 3-month KBank statement): 3 parts of 4 pages, none over the cap.
+    const text = Array.from({ length: 12 }, (_, p) => `--- page ${p + 1} ---\n${wide(30, p * 30)}`).join("\n");
+    const parts = splitStatement({ fileName: "a.pdf", fileHash: "c".repeat(64), pageCount: 12, text });
+    expect(parts).toHaveLength(3);
+    for (const part of parts) expect(part.text.split("\n").filter((l) => /^\d\d-10-26/.test(l)).length).toBeLessThanOrEqual(PART_ROWS);
+  });
+});
