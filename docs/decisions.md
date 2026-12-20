@@ -350,3 +350,7 @@ phone or by chat), when replaced, or after 7 days unused.
 saved (Memory for_now) and shown with every message until the user lifts them, the list they belong to ends, or
 a week passes; lasting ones stay in instructions. Skipped items are never dropped: they stay open, are listed when
 the list ends ("now or later?"), marked when the user asks what's left, and asked about again after the week.
+
+**2026-12-20 · Two people the bank prints the same way: ask, never pick** — by: user
+A printed name ("นาย ต้น ส") can belong to two People when the user says they are different people; then it
+names neither (lines with it are asked about), and it is never moved off one person to give it to the other.

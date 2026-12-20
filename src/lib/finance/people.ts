@@ -40,15 +40,25 @@ const MIN_ALIAS = 4;
 export class People {
   constructor(readonly rows: Person[]) {}
 
-  /** The person a name refers to: their name or one of their statement names. */
+  /**
+   * The person a name refers to: their name, or a statement name only they have. A statement name two people
+   * share (different people the bank prints the same way) points to neither: the user is asked who it was.
+   */
   find(name: string): Person | undefined {
     const n = normalizeName(name);
     if (!n) return undefined;
-    return this.rows.find(
-      (p) =>
-        normalizeName(p.name) === n ||
-        p.aliases.some((a) => normalizeName(a) === n),
-    );
+    const byName = this.rows.find((p) => normalizeName(p.name) === n);
+    if (byName) return byName;
+    const owners = this.printedAs(name);
+    return owners.length === 1 ? owners[0] : undefined;
+  }
+
+  /** Everyone the bank prints with this name. */
+  printedAs(name: string): Person[] {
+    const n = normalizeName(name);
+    return n
+      ? this.rows.filter((p) => p.aliases.some((a) => normalizeName(a) === n))
+      : [];
   }
 
   /**
@@ -76,7 +86,12 @@ export class People {
         const bits = [
           p.who === "me" ? "the user themself" : p.who,
           p.aliases.length
-            ? `on statements/slips: ${p.aliases.map((a) => `"${a}"`).join(", ")}`
+            ? `on statements/slips: ${p.aliases
+                .map((a) => {
+                  const others = this.printedAs(a).filter((o) => o !== p);
+                  return `"${a}"${others.length ? ` (also ${others.map((o) => o.name).join(", ")}: ask who)` : ""}`;
+                })
+                .join(", ")}`
             : "",
           p.category
             ? `money to them is usually ${p.category}${p.subcategory ? ` > ${p.subcategory}` : ""}`

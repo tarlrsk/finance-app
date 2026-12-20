@@ -322,9 +322,15 @@ export class Session {
     category: string | null;
     subcategory: string | null;
     note: string | null;
+    sharedName?: boolean; // the user said a printed name another person has is also this (different) person's
   }): { ok: string; created: boolean } | { error: string } {
     const people = this.people;
     const existing = people.find(input.name);
+    const sharing = people.printedAs(input.name);
+    if (!existing && sharing.length > 1)
+      return {
+        error: `'${input.name}' is how the bank prints ${sharing.map((p) => p.name).join(" and ")}: use the name the user calls the one they mean.`,
+      };
     const name = (input.newName || existing?.name || input.name)
       .trim()
       .replace(/\s+/g, " ");
@@ -333,13 +339,14 @@ export class Session {
       return {
         error: `'${clash.name}' is already in the People list${clash.name !== name ? ` ('${name}' is one of their statement names)` : ""}. Use that person.`,
       };
-    for (const a of input.addNames) {
-      const owner = people.find(a);
-      if (owner && owner !== existing)
-        return {
-          error: `'${a}' is already a statement name of ${owner.name}. Remove it there first if it is really someone else.`,
-        };
-    }
+    if (!input.sharedName)
+      for (const a of input.addNames) {
+        const owner = people.printedAs(a).find((p) => p !== existing);
+        if (owner)
+          return {
+            error: `'${a}' is already a statement name of ${owner.name}. If the user says this is a different person the bank prints the same way, call again with shared_name true: both keep it, and lines with that name are asked about (who was it?). Never move it off ${owner.name} for that.`,
+          };
+      }
     const drop = new Set(input.removeNames.map(normalizeName));
     const aliases: string[] = [];
     for (const a of [...(existing?.aliases ?? []), ...input.addNames]) {

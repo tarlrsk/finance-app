@@ -620,6 +620,11 @@ export function buildTools(): Tool[] {
           description:
             "true only when the user said this is a different person from a similar saved name. Else false.",
         },
+        shared_name: {
+          type: "boolean",
+          description:
+            "true only when the user said a printed name another person already has is also this different person's (two people the bank prints the same way). Else false.",
+        },
       },
     ),
     plainTool(
@@ -920,6 +925,7 @@ const schemas = {
     subcategory: z.string().trim().max(40).nullable(),
     note: z.string().trim().max(200).nullable(),
     is_new: z.boolean().default(false),
+    shared_name: z.boolean().default(false),
   }),
   look_into: z.object({ id: z.string().trim().min(1).max(40) }),
   rename_merchant: z.object({
@@ -2013,6 +2019,7 @@ export function runTool(
         category,
         subcategory,
         note: i.note,
+        sharedName: i.shared_name,
       });
       return "error" in r ? fail(r.error) : ok({ done: r.ok });
     }
