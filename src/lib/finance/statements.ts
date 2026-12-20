@@ -15,8 +15,11 @@
 //   3. a saved rule matches the description → add with the rule's category
 //   4. a person from the People tab (by statement name): named as the user calls them; the user's own
 //      name → Transfer; a person with a usual category → add with it
-//   5. the AI was sure of the category → add
-//   6. otherwise → To review, with the AI's question
+//   5. the shop is in the user's history (shops.ts) → add with its usual category and subcategory, so one
+//      shop never lands in two places by chance; a shop that has been in several categories is added
+//      under the usual one and listed as a guess (the bank line can't say what was bought)
+//   6. the AI was sure of the category → add
+//   7. otherwise → To review, with the AI's question
 // After the lines: notes for this account in the statement's dates that no line touched are reported.
 import { daysBetween } from "@/lib/finance/dates";
 import { TRANSFER, type Categories } from "@/lib/finance/categories";
@@ -29,6 +32,7 @@ import type {
 } from "@/lib/finance/model";
 import { findMatchingRule } from "@/lib/finance/notes";
 import { People, personQuestion } from "@/lib/finance/people";
+import { shopHistory } from "@/lib/finance/shops";
 
 /** Possible matches: up to this many days apart (cards can post a few days late). */
 export const CANDIDATE_DAYS = 7;
@@ -56,7 +60,9 @@ export type Categorized =
       subcategory: string;
       merchant: string;
       type: TxType;
-      by: "rule" | "person" | "ai";
+      by: "rule" | "person" | "history" | "guess" | "ai";
+      /** A guess: the other categories this shop has been in. */
+      also?: string[];
     }
   | { action: "review"; line: StatementLine; question: string };
 
@@ -276,6 +282,33 @@ export function categorize(
       merchant,
       type: line.type,
       by: "person",
+    };
+  }
+  const shop = merchant
+    ? shopHistory(data.transactions, merchant, line.type)
+    : undefined;
+  const usualHere = shop?.cats.find(
+    (c) =>
+      categories.fits(line.type, c.category) &&
+      !categories.isHidden(c.category),
+  );
+  if (shop && usualHere) {
+    const category = categories.find(usualHere.category)!;
+    return {
+      action: "add",
+      line,
+      category,
+      subcategory: categories.findSub(category, usualHere.subcategory) ?? "",
+      merchant: shop.name,
+      type: line.type,
+      by: shop.mixed ? "guess" : "history",
+      ...(shop.mixed
+        ? {
+            also: shop.cats
+              .filter((c) => c !== usualHere)
+              .map((c) => c.category),
+          }
+        : {}),
     };
   }
   // Money coming in must use an income or transfer category (refunds are asked about).

@@ -330,3 +330,10 @@ account, last payment, still owed, status), not in free-text memory, so code can
 over 12 months, installments end on their last payment (the money that comes free is shown), and income − commitments
 is in every context. Regular payments code finds in the sheet but that aren't listed are suggested, never added
 without the user's yes. A one-off share with a friend stays shared money. The unused Summary tab was removed.
+
+**2026-12-20 · One shop, several categories: the user's history decides, not a question** — by: user
+A bank line names only the shop, so code looks at what this user put the shop under before: one category →
+the same category and its most used subcategory (one shop never lands in two places by chance, and the user
+isn't asked); several → the usual one, listed after the import as a guess they can fix. A rule would force
+one category, so save_rule refuses for such a shop unless the user said "always". A correction that goes
+against a rule makes the AI ask once: a one-off (keep the rule) or the shop varies now (rule off, kept).

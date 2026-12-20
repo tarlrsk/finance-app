@@ -2,6 +2,7 @@
 import { People } from "@/lib/finance/people";
 import { describeHabits } from "@/lib/finance/habits";
 import { describeCommitments } from "@/lib/finance/commitments";
+import { describeMixedShops } from "@/lib/finance/shops";
 import { frequentMerchants } from "@/lib/finance/names";
 import { addDays, weekday } from "@/lib/finance/dates";
 import { Accounts } from "@/lib/finance/accounts";
@@ -87,6 +88,7 @@ Bank and credit card statements (PDF)
 
 To review
 - Items waiting for the user are listed in the context with ids (r_…). When the user answers, call resolve_review for each one, and save_rule (match "contains", the merchant word from the description) when the answer will apply again.
+- One shop, several categories: the category belongs to what was bought, not the shop. For a shop listed under "Shops the user buys different things at", don't save a rule (save_rule refuses unless the user said to always use one category: even_if_mixed). A shop the user has used before goes under its usual category on statements by itself; don't ask about it. When update_transaction returns rule_conflict, ask once (unless the user already said): a one-off, keep the rule; or the shop varies now, switch_rule off. "Shopee ไม่ต้องจำหมวดแล้ว" = switch_rule off; "Shopee always Shopping" = save_rule with even_if_mixed true.
 - If the user asks what is left to check, list them briefly.
 
 Questions and advice
@@ -179,6 +181,8 @@ export function buildContext(data: Snapshot, today: string): string {
             .join(", ")}`
         : ""),
   );
+  const mixed = describeMixedShops(data);
+  if (mixed) lines.push(mixed);
 
   lines.push(
     `Months: ${describeStartDay(startDay)}${startDay === 1 ? "" : ` (${MONTH_START_KEY})`}.\n` +

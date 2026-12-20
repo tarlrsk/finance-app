@@ -120,6 +120,14 @@ export type ImportSummary = {
   notOnStatement: { id: string; date: string; amount: number; label: string }[];
   /** Months of this account imported before from another file (line checks still prevent doubles). */
   monthsSeenBefore: string[];
+  /** Lines at shops the user buys different things at: put under the usual category, a guess to check. */
+  guessed: {
+    merchant: string;
+    category: string;
+    lines: number;
+    amount: number;
+    other: string[];
+  }[];
 };
 
 export type NewTransaction = {
@@ -1505,6 +1513,7 @@ export class Session {
       toDecide: [],
       notOnStatement,
       monthsSeenBefore,
+      guessed: [],
     };
     const refOf = (l: StatementLine) =>
       l.ref.trim() || file.fileName.slice(0, 80);
@@ -1699,6 +1708,22 @@ export class Session {
         statementRef: ref,
       });
       summary.added++;
+      if (p.by === "guess") {
+        const g = summary.guessed.find(
+          (x) => x.merchant === p.merchant && x.category === p.category,
+        );
+        if (g) {
+          g.lines++;
+          g.amount += l.amount;
+        } else
+          summary.guessed.push({
+            merchant: p.merchant,
+            category: p.category,
+            lines: 1,
+            amount: l.amount,
+            other: p.also ?? [],
+          });
+      }
     } else {
       this.reviewLine(l, account, ref, p.question, summary);
     }

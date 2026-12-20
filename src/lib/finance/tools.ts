@@ -12,6 +12,11 @@ import { knownNames, similarNames } from "@/lib/finance/names";
 import { PERSON_WHO } from "@/lib/finance/people";
 import { CardMaker, type Card } from "@/lib/finance/cards";
 import {
+  conflictingRule,
+  describeCats,
+  ruleWouldForce,
+} from "@/lib/finance/shops";
+import {
   COMMITMENT_EVERY,
   COMMITMENT_KINDS,
   lastPaymentFrom,
@@ -339,6 +344,11 @@ export function buildTools(): Tool[] {
         subcategory: sub,
         merchant: { ...str, description: "Clean merchant name, or ''." },
         type: typeEnum,
+        even_if_mixed: {
+          type: "boolean",
+          description:
+            "true only when the user said to always use this category for a shop they have bought different things at. Else false.",
+        },
       },
     ),
     plainTool(
@@ -775,6 +785,7 @@ const schemas = {
     subcategory: subcategory.nullish(),
     merchant: z.string().max(100),
     type: txType,
+    even_if_mixed: z.boolean().default(false),
   }),
   save_memory: z.object({
     key: z.string().trim().min(1).max(60),
@@ -1250,7 +1261,11 @@ export function runTool(
           (summary.toDecide.length
             ? "First call decide_matches for every item in toDecide. "
             : "") +
-          "Then: receipts and matches are shown by the app. Summarise in one or two lines, then ask about the review items (group similar ones, ask briefly; where clues help, give your best guess with how sure you are and why). If notOnStatement has items, list them briefly and ask: wrong account (update_transaction account), cancelled (void), or paid another way (leave as is)?",
+          "Then: receipts and matches are shown by the app. Summarise in one or two lines" +
+          (summary.guessed.length
+            ? " (mention the guessed ones in one short line: shops the user buys different things at, put under the usual category; they can say which to change)"
+            : "") +
+          ", then ask about the review items (group similar ones, ask briefly; where clues help, give your best guess with how sure you are and why). If notOnStatement has items, list them briefly and ask: wrong account (update_transaction account), cancelled (void), or paid another way (leave as is)?",
       });
     }
     case "decide_matches": {
@@ -1363,6 +1378,13 @@ export function runTool(
         return fail(
           `No transaction with id ${i.id}. Use search_transactions to find it.`,
         );
+      // Moved out of the category a rule gives it: the rule may no longer be right for this shop.
+      const rule =
+        cat.category &&
+        cat.category !== current.category &&
+        tx.status !== "void"
+          ? conflictingRule(session.data, tx)
+          : undefined;
       return ok({
         updated: true,
         id: tx.id,
@@ -1370,6 +1392,15 @@ export function runTool(
         amount: tx.amount,
         category: tx.category,
         status: tx.status,
+        ...(rule
+          ? {
+              rule_conflict: {
+                pattern: rule.pattern,
+                rule_category: rule.category,
+                note: `A rule puts '${rule.pattern}' under ${rule.category}. Unless the user already said, ask once: a one-off (keep the rule), or does this shop vary now (switch_rule off: it then goes under the usual category and is listed as a guess)?`,
+              },
+            }
+          : {}),
       });
     }
     case "read_month_totals": {
@@ -1433,7 +1464,21 @@ export function runTool(
       }
       const cat = checkCategory(session, i.type, i.category, i.subcategory);
       if (isFail(cat)) return cat;
-      const { created } = session.saveRule({ ...i, ...cat, note: "" });
+      // A shop the user buys different things at: a rule would put every one under one category.
+      const forced = ruleWouldForce(session.data, i);
+      if (forced && !i.even_if_mixed)
+        return fail(
+          `Not saved: '${i.pattern}' has been ${describeCats(forced)} in the user's sheet, so a rule would put every one under ${cat.category}. ` +
+            "Without a rule, statements put it under its usual category and list it as a guess. Save it only if the user says to always use one category (even_if_mixed true).",
+        );
+      const { created } = session.saveRule({
+        pattern: i.pattern,
+        match: i.match,
+        merchant: i.merchant,
+        type: i.type,
+        ...cat,
+        note: "",
+      });
       return ok({ saved: true, created });
     }
     case "save_memory": {

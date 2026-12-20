@@ -148,6 +148,11 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [ ] AI checks (tests-ai/commitments.ai.ts, 3 checks) pass (run when the API limit resets, about $0.05)
 - [x] Accounts named "Bank · Type · last 4"; a statement's printed account number decides its account
 - [x] The sheet's look (header, bands, formats, colours, technical columns hidden), applied once per tab
+- [x] One shop, several categories: a shop the user has used keeps its usual category and subcategory on
+      statements (from their own history); a shop with several categories goes under the usual one and is
+      listed as a guess; no rule for it unless the user says "always"; a correction against a rule → asked
+      one-off or turn the rule off
+- [ ] AI checks (tests-ai/shops.ai.ts, 2 checks) pass (run when the API limit resets)
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)
