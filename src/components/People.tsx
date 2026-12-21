@@ -310,9 +310,9 @@ function PersonLine({
             </span>
           )}
         </span>
-        <span className="block truncate text-[13px] text-subtle">
+        <span className="block text-[13px] leading-snug text-subtle">
           {p.seen
-            ? `${formatDollars(p.used)} this month`
+            ? `${formatDollars(p.used)} this month · ${formatDollars(p.total)} total`
             : "Added · hasn't opened the app yet"}
         </span>
       </span>

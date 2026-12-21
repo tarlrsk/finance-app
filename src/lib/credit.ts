@@ -43,6 +43,7 @@ export type PersonRow = {
   plan: Plan;
   left: number | null; // dollars, null = unlimited
   used: number; // dollars this month
+  total: number; // dollars in total (since counting began)
   since?: string;
   seen: boolean; // has opened the app since being invited
 };

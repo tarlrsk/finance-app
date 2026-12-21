@@ -11,6 +11,7 @@
 //   fc:people                set   ids of everyone invited ("p" + 23 hex characters)
 //   fc:person:<id>           hash  plan · micros (credit left) · name (locked) · email (locked) · since · seen
 //   fc:spent:<id>:<YYYY-MM>  int   micro-dollars of AI used that month (deletes itself after ~13 months)
+//   fc:total:<id>            int   micro-dollars of AI used in total (since counting began)
 //   fc:log:<id>              list  last 100 changes, newest first (the owner's sheet keeps them all)
 import {
   createCipheriv,
@@ -143,6 +144,7 @@ export class CreditStore {
     people: () => `${this.p}people`,
     person: (id: string) => `${this.p}person:${id}`,
     used: (id: string, month: string) => `${this.p}spent:${id}:${month}`,
+    total: (id: string) => `${this.p}total:${id}`,
     history: (id: string) => `${this.p}log:${id}`,
   };
 
@@ -298,6 +300,7 @@ export class CreditStore {
         ? this.kv.hincrby(this.k.person(access.id), "micros", -micros)
         : Promise.resolve(null),
       this.kv.incrby(used, micros).then(() => this.kv!.expire(used, USED_TTL)),
+      this.kv.incrby(this.k.total(access.id), micros),
     ]);
     return left;
   }
@@ -316,9 +319,10 @@ export class CreditStore {
     const ids = (await kv.smembers(this.k.people())).map(String);
     const rows = await Promise.all(
       ids.map(async (id): Promise<PersonRow | null> => {
-        const [p, used] = await Promise.all([
+        const [p, used, total] = await Promise.all([
           kv.hgetall(this.k.person(id)),
           kv.get(this.k.used(id, month)),
+          kv.get(this.k.total(id)),
         ]);
         if (!p || (p.plan !== "prepaid" && p.plan !== "unlimited")) return null;
         const plan = p.plan as Plan;
@@ -331,6 +335,7 @@ export class CreditStore {
           left:
             plan === "prepaid" ? toDollars(Number(p.micros ?? 0) || 0) : null,
           used: toDollars(Number(used) || 0),
+          total: toDollars(Number(total) || 0),
           since: typeof p.since === "string" ? p.since : undefined,
           seen: Boolean(p.seen),
         };
@@ -339,7 +344,10 @@ export class CreditStore {
     const owners = await Promise.all(
       ownerEmails.map(async (email): Promise<PersonRow> => {
         const id = this.idOf(email);
-        const used = await kv.get(this.k.used(id, month));
+        const [used, total] = await Promise.all([
+          kv.get(this.k.used(id, month)),
+          kv.get(this.k.total(id)),
+        ]);
         return {
           id,
           name:
@@ -351,6 +359,7 @@ export class CreditStore {
           plan: "unlimited",
           left: null,
           used: toDollars(Number(used) || 0),
+          total: toDollars(Number(total) || 0),
           seen: true,
         };
       }),
@@ -476,7 +485,7 @@ export class CreditStore {
     const who = await this.person(id);
     const kv = this.need();
     await kv.srem(this.k.people(), id);
-    await kv.del(this.k.person(id), this.k.history(id));
+    await kv.del(this.k.person(id), this.k.history(id), this.k.total(id));
     return { ...who, left: who.credit };
   }
 

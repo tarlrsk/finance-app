@@ -261,10 +261,17 @@ describe("credit", () => {
     expect(await s.charge(fah, 0.1, MONTH)).toBeNull();
     await s.charge(await allowed(s, OWNER), 1, MONTH);
     const rows = await s.list(MONTH, TODAY, [OWNER], OWNER);
-    expect(rows.map((r) => [r.name, r.left, r.used])).toEqual([
-      ["You", null, 1],
-      ["Fah", null, 0.1],
+    expect(rows.map((r) => [r.name, r.left, r.used, r.total])).toEqual([
+      ["You", null, 1, 1],
+      ["Fah", null, 0.1, 0.1],
     ]);
+    // A new month starts "this month" at 0; the total keeps going.
+    await s.charge(fah, 0.2, "2027-01");
+    const jan = await s.list("2027-01", TODAY, [OWNER], OWNER);
+    expect(jan.find((r) => r.name === "Fah")).toMatchObject({
+      used: 0.2,
+      total: 0.3,
+    });
   });
   it("lets the last reply go a little below zero", async () => {
     const s = make();
