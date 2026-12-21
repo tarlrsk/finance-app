@@ -524,7 +524,11 @@ export function Chat({
       </header>
 
       {dashboardOpened && (
-        <div className={view === "dashboard" ? "absolute inset-0" : "hidden"}>
+        <div
+          className={
+            view === "dashboard" ? "view-in absolute inset-0" : "hidden"
+          }
+        >
           <Dashboard
             email={email}
             active={view === "dashboard"}
@@ -543,7 +547,7 @@ export function Chat({
         ref={scrollRef}
         className={
           view === "chat"
-            ? "absolute inset-0 overflow-y-auto overscroll-contain"
+            ? "view-in absolute inset-0 overflow-y-auto overscroll-contain"
             : "hidden"
         }
         // Like a native chat: dragging the messages puts the keyboard away.
@@ -651,7 +655,8 @@ export function Chat({
   );
 }
 
-/** Chat | Overview in the top bar, labeled, each half 44 pt tall to tap. */
+/** Chat | Overview in the top bar, labeled, each half 44 pt tall to tap. The selected pill slides across
+ * with a slight spring and stretches as it moves, like iOS's Liquid Glass. */
 function ViewSwitch({
   view,
   onPick,
@@ -663,12 +668,37 @@ function ViewSwitch({
     { id: "chat", label: "Chat" },
     { id: "dashboard", label: "Overview" },
   ] as const;
+  const pill = useRef<HTMLSpanElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Stretch while it moves, then settle (scale is separate from the slide, so they combine).
+    pill.current?.animate(
+      [
+        { scale: "1 1" },
+        { scale: "1.16 0.9", offset: 0.35 },
+        { scale: "0.97 1.03", offset: 0.7 },
+        { scale: "1 1" },
+      ],
+      { duration: 480, easing: "ease-out" },
+    );
+  }, [view]);
   return (
     <div
       role="tablist"
       aria-label="View"
-      className="glass pointer-events-auto flex shrink-0 gap-0.5 rounded-full p-[3px] shadow-sm"
+      className="glass pointer-events-auto relative grid shrink-0 grid-cols-2 rounded-full p-[3px] shadow-sm active:scale-[1.03] motion-safe:transition-transform motion-safe:duration-200"
     >
+      <span
+        ref={pill}
+        aria-hidden
+        className="seg-on absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-full motion-safe:transition-[translate] motion-safe:duration-[480ms] motion-safe:ease-[cubic-bezier(0.34,1.4,0.5,1)]"
+        style={{ translate: view === "dashboard" ? "100% 0" : "0 0" }}
+      />
       {tabs.map((t) => {
         const on = view === t.id;
         return (
@@ -677,8 +707,8 @@ function ViewSwitch({
             role="tab"
             aria-selected={on}
             onClick={() => onPick(t.id)}
-            className={`h-[38px] min-w-[5.5rem] rounded-full px-4 text-[15px] font-semibold active:scale-95 motion-safe:transition-[color,background-color,box-shadow,transform] motion-safe:duration-200 ${
-              on ? "seg-on text-foreground" : "text-subtle"
+            className={`relative h-[38px] w-[5.75rem] rounded-full text-[15px] font-semibold motion-safe:transition-colors motion-safe:duration-300 ${
+              on ? "text-foreground" : "text-subtle"
             }`}
           >
             {t.label}

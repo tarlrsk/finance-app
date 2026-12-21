@@ -9,7 +9,8 @@ import type { Dashboard as Data } from "@/lib/finance/dashboard";
 
 const cacheKey = (email: string) =>
   `finance-chat:v1:dashboard:${email.toLowerCase()}`;
-const PULL_TO_REFRESH = 64; // px
+const PULL_TO_REFRESH = 64; // px pulled to refresh
+const PULL_HOLD = 48; // px the page stays down while it loads
 
 function loadCached(email: string): Data | null {
   try {
@@ -90,17 +91,45 @@ export function Dashboard({
     scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Pull down at the top to refresh, like a native app.
-  const [pull, setPull] = useState(0);
-  const [dragging, setDragging] = useState(false);
+  // Pull down at the top to refresh, like a native app. The pull moves the page with a transform set
+  // straight on the element (no React render per finger move, no height animation: both stuttered).
   const startY = useRef<number | null>(null);
+  const pullBy = useRef(0);
+  const pullRef = useRef<HTMLDivElement>(null);
+  const spinnerRef = useRef<SVGSVGElement>(null);
+  const [refreshing, setRefreshing] = useState(false); // let go past the line: held open until loaded
   const refresh = () => {
     loadedFor.current = "";
     void load(month);
   };
+  const moveTo = (y: number, animate: boolean) => {
+    const el = pullRef.current;
+    if (!el) return;
+    el.style.transition = animate
+      ? "transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1)"
+      : "none";
+    el.style.transform = y ? `translateY(${y}px)` : "";
+  };
+  const showProgress = (p: number) => {
+    const s = spinnerRef.current;
+    if (!s) return;
+    s.style.opacity = String(p);
+    s.style.transform = `rotate(${p * 270}deg)`;
+  };
+  // Loaded: the page glides back up (after a short spin, so it doesn't snap).
+  useEffect(() => {
+    if (!refreshing || loading) return;
+    const t = setTimeout(() => {
+      setRefreshing(false);
+      moveTo(0, true);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [refreshing, loading]);
 
-  // While another month loads, the last one stays on screen (dimmed) instead of a blank page.
+  // Another month loading: the last one stays on screen, dimmed. Refreshing the same month: no dimming.
   const shown = data;
+  const switching =
+    loading && !!data && (month ?? data.months.at(-1)!.month) !== data.month;
 
   return (
     <div
@@ -108,143 +137,129 @@ export function Dashboard({
       className="h-full overflow-y-auto overscroll-y-none"
       onTouchStart={(e) => {
         startY.current =
-          (scrollRef.current?.scrollTop ?? 0) <= 0
+          !refreshing && (scrollRef.current?.scrollTop ?? 0) <= 0
             ? e.touches[0].clientY
             : null;
-        setDragging(startY.current !== null);
+        pullBy.current = 0;
       }}
       onTouchMove={(e) => {
         if (startY.current === null) return;
         const dy = e.touches[0].clientY - startY.current;
-        setPull(dy > 0 ? Math.min(dy * 0.45, PULL_TO_REFRESH * 1.4) : 0);
+        // Rubber band: it follows the finger less and less.
+        const y = dy > 0 ? Math.min(dy * 0.5, PULL_TO_REFRESH * 1.6) : 0;
+        pullBy.current = y;
+        moveTo(y, false);
+        showProgress(Math.min(y / PULL_TO_REFRESH, 1));
       }}
       onTouchEnd={() => {
-        if (pull >= PULL_TO_REFRESH && !loading) refresh();
+        if (startY.current === null) return;
         startY.current = null;
-        setDragging(false);
-        setPull(0);
+        if (pullBy.current >= PULL_TO_REFRESH && !loading) {
+          setRefreshing(true);
+          moveTo(PULL_HOLD, true);
+          refresh();
+        } else moveTo(0, true);
       }}
     >
-      {/* Room for the floating glass top bar (Chat sets --top-h). */}
+      {/* Room for the floating top controls (Chat sets --top-h). */}
       <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
-      <div
-        className="flex items-end justify-center overflow-hidden text-subtle"
-        style={{
-          height: loading && shown ? 36 : pull,
-          transition: dragging ? "none" : "height 0.25s ease",
-        }}
-        aria-hidden
-      >
-        <Spinner
-          turning={loading}
-          progress={Math.min(pull / PULL_TO_REFRESH, 1)}
-        />
-      </div>
-
-      <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
-        {data && (
-          <Months
-            data={data}
-            selected={month ?? data.months.at(-1)!.month}
-            onPick={pick}
-          />
-        )}
-
-        {error && (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
-            <span className="text-subtle">{error}</span>
-            <button
-              className="-my-3 shrink-0 py-3 pl-3 font-medium text-accent"
-              onClick={refresh}
-            >
-              Try again
-            </button>
-          </div>
-        )}
-
-        {!shown ? (
-          <Skeleton />
-        ) : (
-          <div
-            className={`flex flex-col gap-4 transition-opacity duration-200 ${loading ? "opacity-70" : ""}`}
+      <div ref={pullRef} className="relative will-change-transform">
+        <div
+          className="absolute inset-x-0 -top-11 flex h-11 items-center justify-center text-subtle"
+          aria-hidden
+        >
+          <svg
+            ref={spinnerRef}
+            viewBox="0 0 24 24"
+            className={`size-5 ${refreshing ? "animate-spin" : ""}`}
+            style={refreshing ? { opacity: 1 } : { opacity: 0 }}
           >
-            <Hero d={shown} />
-            <Waiting d={shown} onAsk={onAsk} onOpenChat={onOpenChat} />
-            {shown.budget && (
-              <Section title="Budgets">
-                <div className="flex flex-col gap-4">
-                  {shown.budget.total && (
-                    <BudgetRow
-                      line={shown.budget.total}
-                      daysLeft={shown.budget.daysLeft}
-                      bold
-                    />
-                  )}
-                  {shown.budget.lines.map((l) => (
-                    <BudgetRow
-                      key={l.category}
-                      line={l}
-                      daysLeft={shown.budget!.daysLeft}
-                    />
-                  ))}
-                </div>
-              </Section>
-            )}
-            <WhereItWent d={shown} />
-            <Trend d={shown} selected={shown.month} onPick={pick} />
-            {shown.commitments && (
-              <Commitments c={shown.commitments} today={shown.today} />
-            )}
-            <p className="pt-1 text-center text-xs text-subtle">
-              From your Google Sheet
-              {updatedAt
-                ? ` · updated ${new Date(updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-                : ""}
-              {" · "}
+            <circle
+              cx="12"
+              cy="12"
+              r="9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeDasharray="42 100"
+            />
+          </svg>
+        </div>
+        <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
+          {data && (
+            <Months
+              data={data}
+              selected={month ?? data.months.at(-1)!.month}
+              onPick={pick}
+            />
+          )}
+
+          {error && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
+              <span className="text-subtle">{error}</span>
               <button
-                className="-my-3 py-3 underline"
+                className="-my-3 shrink-0 py-3 pl-3 font-medium text-accent"
                 onClick={refresh}
-                disabled={loading}
               >
-                {loading ? "Updating…" : "Refresh"}
+                Try again
               </button>
-            </p>
-          </div>
-        )}
+            </div>
+          )}
+
+          {!shown ? (
+            <Skeleton />
+          ) : (
+            <div
+              className={`flex flex-col gap-4 transition-opacity duration-200 ${switching ? "opacity-70" : ""}`}
+            >
+              <Hero d={shown} />
+              <Waiting d={shown} onAsk={onAsk} onOpenChat={onOpenChat} />
+              {shown.budget && (
+                <Section title="Budgets">
+                  <div className="flex flex-col gap-4">
+                    {shown.budget.total && (
+                      <BudgetRow
+                        line={shown.budget.total}
+                        daysLeft={shown.budget.daysLeft}
+                        bold
+                      />
+                    )}
+                    {shown.budget.lines.map((l) => (
+                      <BudgetRow
+                        key={l.category}
+                        line={l}
+                        daysLeft={shown.budget!.daysLeft}
+                      />
+                    ))}
+                  </div>
+                </Section>
+              )}
+              <WhereItWent d={shown} />
+              <Trend d={shown} selected={shown.month} onPick={pick} />
+              {shown.commitments && (
+                <Commitments c={shown.commitments} today={shown.today} />
+              )}
+              <p className="pt-1 text-center text-xs text-subtle">
+                From your Google Sheet
+                {updatedAt
+                  ? ` · updated ${new Date(updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+                  : ""}
+                {" · "}
+                <button
+                  className="-my-3 py-3 underline"
+                  onClick={refresh}
+                  disabled={loading}
+                >
+                  {loading ? "Updating…" : "Refresh"}
+                </button>
+              </p>
+            </div>
+          )}
+        </div>
       </div>
       <div aria-hidden className="h-[env(safe-area-inset-bottom)]" />
     </div>
-  );
-}
-
-function Spinner({
-  turning,
-  progress,
-}: {
-  turning: boolean;
-  progress: number;
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={`mb-2 size-5 ${turning ? "animate-spin" : ""}`}
-      style={
-        turning
-          ? undefined
-          : { transform: `rotate(${progress * 270}deg)`, opacity: progress }
-      }
-    >
-      <circle
-        cx="12"
-        cy="12"
-        r="9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeDasharray="42 100"
-      />
-    </svg>
   );
 }
 
