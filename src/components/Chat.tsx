@@ -40,6 +40,8 @@ import {
   type SentFile,
   loadWorkList,
   saveWorkList,
+  loadDraft,
+  saveDraft,
 } from "@/lib/client/chat-store";
 import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
@@ -676,6 +678,7 @@ export function Chat({
             </div>
           )}
           <Composer
+            email={email}
             disabled={false}
             streaming={streaming}
             onSend={sendMessage}
@@ -1163,11 +1166,13 @@ function defaultFileText(files: SentFile[]): string {
 }
 
 function Composer({
+  email,
   disabled,
   streaming,
   onSend,
   onStop,
 }: {
+  email: string;
   disabled: boolean;
   streaming: boolean;
   onSend: (
@@ -1176,7 +1181,9 @@ function Composer({
   ) => void;
   onStop: () => void;
 }) {
-  const [text, setText] = useState("");
+  // Starts from what was typed last time but not sent (kept on the phone as you type).
+  const [text, setText] = useState(() => loadDraft(email));
+  useEffect(() => saveDraft(email, text), [email, text]);
   const [pending, setPending] = useState<Pending[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);

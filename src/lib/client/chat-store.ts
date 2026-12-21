@@ -115,6 +115,28 @@ export function clearMessages(email: string) {
   localStorage.removeItem(key(email));
 }
 
+/** What is typed but not sent yet, so closing the app by accident doesn't lose it. Text only: photos and
+ * PDFs are too big to keep here. */
+const draftKey = (email: string) =>
+  `finance-chat:v1:draft:${email.toLowerCase()}`;
+
+export function loadDraft(email: string): string {
+  try {
+    return localStorage.getItem(draftKey(email)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveDraft(email: string, text: string) {
+  try {
+    if (text.trim()) localStorage.setItem(draftKey(email), text);
+    else localStorage.removeItem(draftKey(email));
+  } catch {
+    // Storage blocked: the draft just isn't kept.
+  }
+}
+
 export function newId() {
   return crypto.randomUUID();
 }
