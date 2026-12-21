@@ -47,16 +47,11 @@ export function Dashboard({
   const [current, setCurrent] = useState<string | null>(
     () => loadCached(email)?.months.at(-1)?.month ?? null,
   );
-  const byMonthRef = useRef(byMonth);
-  useEffect(() => {
-    byMonthRef.current = byMonth;
-  }, [byMonth]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const loadedFor = useRef<string>(""); // month + version last loaded
   const latest = useRef(0); // only the last request decides what's loading or failed
-  const prefetching = useRef(new Set<string>());
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const fetchMonth = useCallback(async (m: string | null) => {
@@ -79,23 +74,6 @@ export function Dashboard({
     [email],
   );
 
-  // The month before, loaded in the background so ‹ is usually instant. Quiet: no spinner, no errors.
-  const prefetch = useCallback(
-    async (m: string) => {
-      if (byMonthRef.current[m] || prefetching.current.has(m)) return;
-      prefetching.current.add(m);
-      try {
-        const { res, body } = await fetchMonth(m);
-        if (res.ok) keep(body as Data, false);
-      } catch {
-        // it loads when the month is opened
-      } finally {
-        prefetching.current.delete(m);
-      }
-    },
-    [fetchMonth, keep],
-  );
-
   const load = useCallback(
     async (m: string | null) => {
       const id = ++latest.current;
@@ -110,7 +88,6 @@ export function Dashboard({
         keep(d, !m); // kept even if another month was picked since: it is right for its own month
         if (id !== latest.current) return;
         setUpdatedAt(Date.now());
-        void prefetch(addMonths(d.month, -1));
       } catch (err) {
         if (id !== latest.current) return;
         setError(
@@ -122,7 +99,7 @@ export function Dashboard({
         if (id === latest.current) setLoading(false);
       }
     },
-    [fetchMonth, keep, prefetch, onAuthLost],
+    [fetchMonth, keep, onAuthLost],
   );
 
   // Load when shown, when the month changes, and after the chat saved something.
@@ -248,7 +225,7 @@ export function Dashboard({
             <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
               <span className="text-subtle">{error}</span>
               <button
-                className="-my-3 shrink-0 py-3 pl-3 font-medium text-accent"
+                className="hover-dim -my-3 shrink-0 py-3 pl-3 font-medium text-accent"
                 onClick={refresh}
               >
                 Try again
@@ -294,7 +271,7 @@ export function Dashboard({
                   : ""}
                 {" · "}
                 <button
-                  className="-my-3 py-3 underline"
+                  className="hover-dim -my-3 py-3 underline"
                   onClick={refresh}
                   disabled={loading}
                 >
@@ -388,7 +365,7 @@ function MonthStepper({
             setYear(Number(selected.slice(0, 4)));
             setOpen((o) => !o);
           }}
-          className="flex h-9 items-center gap-1 rounded-full px-3 text-[17px] font-semibold active:bg-muted"
+          className="flex h-9 items-center gap-1 rounded-full px-3 text-[17px] font-semibold hover:bg-muted active:bg-muted"
         >
           <span aria-live="polite">{monthName(selected)}</span>
           <svg
@@ -411,7 +388,7 @@ function MonthStepper({
         ) : (
           <button
             onClick={() => onPick(current)}
-            className="-my-2 py-2 text-xs font-medium text-accent"
+            className="hover-dim -my-2 py-2 text-xs font-medium text-accent"
           >
             Back to this month
           </button>
@@ -464,7 +441,7 @@ function MonthStepper({
                     disabled={future}
                     aria-pressed={on}
                     onClick={() => choose(m)}
-                    className={`h-11 rounded-full text-[15px] active:scale-105 disabled:opacity-30 motion-safe:transition-transform ${
+                    className={`hover-tint h-11 rounded-full text-[15px] active:scale-105 disabled:opacity-30 motion-safe:transition-transform ${
                       on
                         ? "seg-on font-semibold text-foreground"
                         : m === current
@@ -501,7 +478,7 @@ function GlassArrow({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="glass flex size-11 shrink-0 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 disabled:opacity-35 disabled:active:scale-100 motion-safe:transition-[transform,opacity] motion-safe:duration-200"
+      className="glass hover-tint flex size-11 shrink-0 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 disabled:opacity-35 disabled:active:scale-100 motion-safe:transition-[transform,opacity] motion-safe:duration-200"
     >
       <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
         <path
@@ -677,7 +654,7 @@ function Row({
   return onClick ? (
     <button
       onClick={onClick}
-      className="flex items-center gap-3 py-2.5 text-left active:opacity-60"
+      className="hover-dim flex items-center gap-3 py-2.5 text-left active:opacity-60"
     >
       {body}
     </button>
@@ -751,7 +728,7 @@ function Trend({
               className="group flex h-full flex-1 flex-col items-center justify-end gap-1 active:opacity-70"
             >
               <span
-                className={`text-[11px] tabular-nums ${on ? "font-medium text-foreground" : "invisible"}`}
+                className={`text-[11px] tabular-nums ${on ? "font-medium text-foreground" : "invisible text-subtle group-hover:visible"}`}
               >
                 ฿{baht(Math.round(m.spent))}
               </span>
@@ -777,7 +754,7 @@ function Trend({
         ))}
       </div>
       <button
-        className="mt-0.5 -mb-2 py-3 pr-3 text-xs text-subtle underline"
+        className="hover-dim mt-0.5 -mb-2 py-3 pr-3 text-xs text-subtle underline"
         onClick={() => setTable((t) => !t)}
       >
         {table ? "Hide numbers" : "Show numbers"}

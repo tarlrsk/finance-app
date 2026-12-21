@@ -470,7 +470,7 @@ export function Chat({
           href={boot.sheet.url}
           target="_blank"
           rel="noreferrer"
-          className="glass pointer-events-auto flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
+          className="glass hover-tint pointer-events-auto flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
           aria-label="Open my Google Sheet"
           title="Open my Google Sheet"
         >
@@ -478,7 +478,7 @@ export function Chat({
         </a>
         <div className="pointer-events-auto relative">
           <button
-            className="glass flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
+            className="glass hover-tint flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
             aria-label="Menu"
             onClick={() => setMenuOpen((o) => !o)}
           >
@@ -524,11 +524,7 @@ export function Chat({
       </header>
 
       {dashboardOpened && (
-        <div
-          className={
-            view === "dashboard" ? "absolute inset-0" : "hidden"
-          }
-        >
+        <div className={view === "dashboard" ? "absolute inset-0" : "hidden"}>
           <Dashboard
             email={email}
             active={view === "dashboard"}
@@ -636,7 +632,7 @@ export function Chat({
                   onClick={() =>
                     void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
                   }
-                  className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full text-sm active:bg-muted disabled:opacity-40"
+                  className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full text-sm hover:bg-muted active:bg-muted disabled:opacity-40"
                 >
                   ✕
                 </button>
@@ -708,7 +704,7 @@ function ViewSwitch({
             aria-selected={on}
             onClick={() => onPick(t.id)}
             className={`relative h-[38px] w-[5.75rem] rounded-full text-[15px] font-semibold motion-safe:transition-colors motion-safe:duration-300 ${
-              on ? "text-foreground" : "text-subtle"
+              on ? "text-foreground" : "text-subtle hover:text-foreground"
             }`}
           >
             {t.label}
@@ -758,7 +754,7 @@ function EmptyState({
           <button
             key={s}
             onClick={() => onPick(s)}
-            className="rounded-full border border-border bg-surface px-4 py-2 text-sm active:scale-[0.98]"
+            className="hover-tint rounded-full border border-border bg-surface px-4 py-2 text-sm active:scale-[0.98]"
           >
             {s}
           </button>
@@ -892,7 +888,7 @@ function Message({
             <span className="text-subtle">Attach it again to retry.</span>
           )}
           {!streaming && !saved && canRetry && (
-            <button className="underline" onClick={onRetry}>
+            <button className="hover-dim underline" onClick={onRetry}>
               Retry
             </button>
           )}
@@ -928,7 +924,7 @@ function Steps({
   return (
     <div className="flex flex-col gap-1 text-xs text-subtle">
       <button
-        className="-my-2 flex items-center gap-1 self-start py-3 pr-3"
+        className="hover-dim -my-2 flex items-center gap-1 self-start py-3 pr-3"
         aria-expanded={open}
         onClick={() => setChoice(!open)}
       >
@@ -991,7 +987,7 @@ function SavedList({ receipts }: { receipts: Receipt[] }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-surface text-sm">
       <button
-        className="flex w-full items-center gap-3 px-3 py-2.5 text-left active:bg-muted"
+        className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-muted active:bg-muted"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
@@ -1031,7 +1027,7 @@ function SavedList({ receipts }: { receipts: Receipt[] }) {
           </div>
           {receipts.length > 6 && (
             <button
-              className="w-full border-t border-border py-2 text-center text-subtle active:bg-muted"
+              className="w-full border-t border-border py-2 text-center text-subtle hover:bg-muted active:bg-muted"
               onClick={() => setOpen(false)}
             >
               Hide
@@ -1416,7 +1412,7 @@ function Composer({
             <button
               onClick={onStop}
               aria-label="Stop"
-              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
+              className="hover-tint flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
             >
               <span className="size-3 rounded-sm bg-background" />
             </button>
@@ -1425,7 +1421,7 @@ function Composer({
               onClick={submit}
               disabled={!canSend}
               aria-label="Send"
-              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-30"
+              className="hover-tint flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-30"
             >
               <ArrowUpIcon />
             </button>
@@ -1486,7 +1482,7 @@ function StatementChip({
             />
             <button
               type="submit"
-              className="rounded-lg bg-accent px-3 text-accent-foreground"
+              className="hover-tint rounded-lg bg-accent px-3 text-accent-foreground"
             >
               Open
             </button>
@@ -1506,7 +1502,7 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
     <button
       onClick={onClick}
       aria-label="Remove"
-      className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/70 text-xs text-background before:absolute before:-inset-3 before:content-['']"
+      className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/70 text-xs text-background hover:bg-foreground before:absolute before:-inset-3 before:content-['']"
     >
       ×
     </button>

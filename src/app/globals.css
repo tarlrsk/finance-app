@@ -266,3 +266,36 @@ a:active,
 [role="tab"]:active {
   transition-duration: 70ms;
 }
+
+/* With a mouse (not on phones): a pointer on anything clickable, a light tint on buttons
+   (.hover-tint, drawn over their own background, glass included) and links that dim (.hover-dim). */
+:root {
+  --hover-tint: rgb(0 0 0 / 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --hover-tint: rgb(255 255 255 / 0.1);
+  }
+}
+@layer base {
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled),
+    [role="tab"],
+    a[href] {
+      cursor: pointer;
+    }
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .hover-tint:not(:disabled):hover {
+    background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+  }
+  .hover-dim:not(:disabled):hover {
+    opacity: 0.7;
+  }
+}
+/* Keyboard: a clear ring on whatever has focus (not on mouse clicks). */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

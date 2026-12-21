@@ -234,7 +234,7 @@ function TrendCard({ card }: { card: Extract<Card, { kind: "trend" }> }) {
         ))}
       </div>
       <button
-        className="self-start text-xs text-subtle underline"
+        className="hover-dim self-start text-xs text-subtle underline"
         onClick={() => setTable((t) => !t)}
       >
         {table ? "Hide numbers" : "Show numbers"}

@@ -147,7 +147,7 @@ function AppInner() {
           </p>
           <div className="mt-6 flex flex-col items-center gap-3">
             <button
-              className="rounded-full bg-accent px-5 py-2 text-accent-foreground disabled:opacity-60"
+              className="hover-tint rounded-full bg-accent px-5 py-2 text-accent-foreground disabled:opacity-60"
               disabled={state.busy}
               onClick={() => {
                 setState({ kind: "missing", busy: true });
@@ -157,7 +157,7 @@ function AppInner() {
               Look again
             </button>
             <a
-              className="text-sm text-subtle underline"
+              className="hover-dim text-sm text-subtle underline"
               href="https://drive.google.com/drive/trash"
               target="_blank"
               rel="noreferrer"
@@ -165,7 +165,7 @@ function AppInner() {
               Open Google Drive trash
             </a>
             <button
-              className="mt-4 text-sm text-danger underline disabled:opacity-60"
+              className="hover-dim mt-4 text-sm text-danger underline disabled:opacity-60"
               disabled={state.busy}
               onClick={() => {
                 if (
@@ -188,7 +188,7 @@ function AppInner() {
         <Centered>
           <p className="text-subtle">{state.message}</p>
           <button
-            className="mt-4 rounded-full bg-accent px-5 py-2 text-accent-foreground"
+            className="hover-tint mt-4 rounded-full bg-accent px-5 py-2 text-accent-foreground"
             onClick={() => location.reload()}
           >
             Try again
@@ -249,7 +249,7 @@ function SignIn({ message }: { message?: string }) {
       <form action={signInWithGoogle} className="mt-8">
         <button
           type="submit"
-          className="flex items-center gap-3 rounded-full border border-border bg-surface px-6 py-3 font-medium shadow-sm active:scale-[0.98]"
+          className="hover-tint flex items-center gap-3 rounded-full border border-border bg-surface px-6 py-3 font-medium shadow-sm active:scale-[0.98]"
         >
           <GoogleMark />
           Sign in with Google
