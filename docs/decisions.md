@@ -355,10 +355,9 @@ the list ends ("now or later?"), marked when the user asks what's left, and aske
 A printed name ("นาย ต้น ส") can belong to two People when the user says they are different people; then it
 names neither (lines with it are asked about), and it is never moved off one person to give it to the other.
 
-## Tab bar and the iPhone keyboard
-The Chat / Overview tab bar is at the bottom (thumb reach), under the text box. While a text box is focused
-it is removed with `display: none`, set on the page in the focus event itself, not on React's next render
-and not animated: iOS slides the page up by itself, and anything under the text box would sit between it
-and the keyboard as a gap (the same problem the home-bar space caused before). Glass only on bars and
-controls, never on cards or amounts (readability); to come as a second step.
-
+## Chat | Overview switch at the top, not a bottom tab bar
+Tried a floating tab bar under the text box: two glass pills stacked at the bottom looked odd (the user's
+call), and it had to hide for the keyboard. The switch is now a labeled segmented control in the top bar
+(each half 44 pt; switching is rare, typing is constant); the bottom is only the text box, set up as before
+(home-bar space dropped while the keyboard is up). No logo or app name in the bar: the home-screen icon
+says what it is. Glass only on bars and controls, never on cards or amounts (readability).

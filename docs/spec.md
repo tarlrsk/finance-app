@@ -169,11 +169,11 @@ Answer them → "review items settled". Import the same PDF again → "already i
       "อาหารมั้ง" is enough); AI checks (tests-ai/answers.ai.ts, 3 checks) pass on Haiku
 
 ## Extra — dashboard
-- [x] Chat / Overview tab bar at the bottom (hidden while the keyboard is up); the chat stays mounted (a reply
-      keeps streaming, typed text stays). Buttons at least 44 pt
+- [x] Chat | Overview switch in the top bar (labeled, 44 pt); the bottom is only the text box. The chat stays
+      mounted (a reply keeps streaming, typed text stays). Buttons at least 44 pt
 - [x] Glass look on the bars, text box, buttons and menu (light and dark); content scrolls under the bars.
       Solid where the phone asks for less transparency or has no blur
-- [ ] Glass and tab bar tried on the phone by the user (keyboard: no gap, no jump)
+- [ ] Glass and the top switch tried on the phone by the user (keyboard: no gap, no jump)
 - [x] Overview of one month, from the sheet by code (no AI, free): spent with last month at the same point, income
       and what's left, days left, what's waiting (review items, money owed each way, the list in progress),
       budgets, where it went, the last 6 months (tap a month), regular payments due

@@ -127,13 +127,12 @@ export function Chat({
   const closedByDrag = useRef(false); // the user dragged the messages: let them read, don't jump to the bottom
   const [keyboard, setKeyboard] = useState(false); // up while a text box is selected on a phone
   // The flag is also put on the page straight away in the focus event (not on React's next render), so the
-  // tab bar is gone before iOS measures where to slide the page: otherwise it sits between the text box and
-  // the keyboard as a gap.
+  // home-bar space under the text box is already going when iOS measures where to slide the page.
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  // Heights of the floating bars, as CSS variables set right away (no React render): when the tab bar goes
-  // as the keyboard opens, the space under the messages shrinks in that same frame.
+  // Heights of the floating bars, as CSS variables set right away (no React render): when the text box
+  // changes height (keyboard, a second line, a photo) the space under the messages follows in that frame.
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -443,7 +442,7 @@ export function Chat({
     <div
       ref={rootRef}
       className="relative h-dvh overflow-hidden"
-      // A text box is focused on a phone: the tab bar is hidden (see .tabbar in globals.css).
+      // With the keyboard up, the home-bar space under the text box is covered anyway: drop it (see .composer).
       data-keyboard={keyboard ? "" : undefined}
     >
       {/* The bars float over the content as glass; the content scrolls under them. Their heights are kept
@@ -455,13 +454,8 @@ export function Chat({
         {/* The blur is on its own layer: on the header itself it would also trap the menu's full-screen
             "tap outside to close" layer inside the header. */}
         <div aria-hidden className="glass-bar absolute inset-0 -z-10" />
-        <div className="flex h-14 flex-1 items-center gap-2">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-accent font-semibold text-accent-foreground">
-            ฿
-          </span>
-          <span className="text-[17px] font-semibold">
-            {view === "dashboard" ? "Overview" : APP_NAME}
-          </span>
+        <div className="flex h-14 min-w-0 flex-1 items-center gap-2">
+          <ViewSwitch view={view} onPick={show} />
           {offline && <span className="text-xs text-subtle">· offline</span>}
         </div>
         <a
@@ -644,14 +638,13 @@ export function Chat({
             onStop={() => abortRef.current?.abort()}
           />
         </div>
-        <TabBar view={view} onPick={show} />
       </div>
     </div>
   );
 }
 
-/** Chat / Overview at the bottom, where the thumb is. Hidden while the keyboard is up (see .tabbar). */
-function TabBar({
+/** Chat | Overview in the top bar, labeled, each half 44 pt tall to tap. */
+function ViewSwitch({
   view,
   onPick,
 }: {
@@ -659,53 +652,32 @@ function TabBar({
   onPick: (v: "chat" | "dashboard") => void;
 }) {
   const tabs = [
-    { id: "chat", label: "Chat", icon: <ChatTabIcon /> },
-    { id: "dashboard", label: "Overview", icon: <OverviewTabIcon /> },
+    { id: "chat", label: "Chat" },
+    { id: "dashboard", label: "Overview" },
   ] as const;
   return (
-    <nav className="tabbar flex justify-center px-4 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      <div
-        role="tablist"
-        aria-label="View"
-        className="glass pointer-events-auto flex gap-1 rounded-full p-1"
-      >
-        {tabs.map((t) => {
-          const on = view === t.id;
-          return (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={on}
-              onClick={() => onPick(t.id)}
-              className={`flex h-[52px] w-28 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-150 active:scale-95 motion-safe:transition-[colors,transform] ${
-                on ? "bg-foreground/[0.07] text-accent" : "text-subtle"
-              }`}
-            >
-              {t.icon}
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-    </nav>
-  );
-}
-
-function ChatTabIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-6" fill="currentColor" aria-hidden>
-      <path d="M12 3C6.5 3 2 6.8 2 11.5c0 2.4 1.2 4.6 3.1 6.1L4 21l4.2-1.9c1.2.4 2.5.6 3.8.6 5.5 0 10-3.8 10-8.6S17.5 3 12 3z" />
-    </svg>
-  );
-}
-
-function OverviewTabIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-6" fill="currentColor" aria-hidden>
-      <rect x="3" y="12" width="4" height="9" rx="1" />
-      <rect x="10" y="7" width="4" height="14" rx="1" />
-      <rect x="17" y="3" width="4" height="18" rx="1" />
-    </svg>
+    <div
+      role="tablist"
+      aria-label="View"
+      className="glass flex shrink-0 gap-0.5 rounded-full p-[3px] shadow-sm"
+    >
+      {tabs.map((t) => {
+        const on = view === t.id;
+        return (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={on}
+            onClick={() => onPick(t.id)}
+            className={`h-[38px] min-w-[5.5rem] rounded-full px-4 text-[15px] font-semibold active:scale-95 motion-safe:transition-[color,background-color,box-shadow,transform] motion-safe:duration-200 ${
+              on ? "seg-on text-foreground" : "text-subtle"
+            }`}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -1302,7 +1274,7 @@ function Composer({
   }
 
   return (
-    <div className="composer pointer-events-auto px-3 pt-2 pb-2">
+    <div className="composer pointer-events-auto px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {hint && (
         <p
           className="glass mx-auto mb-1.5 w-fit max-w-2xl rounded-full px-3 py-1 text-xs text-subtle"

@@ -21,6 +21,7 @@
   --glass-shadow:
     0 6px 24px rgb(40 35 20 / 0.12), 0 1px 3px rgb(40 35 20 / 0.08);
   --bar-tint: color-mix(in srgb, var(--background) 72%, transparent);
+  --seg-on: var(--surface);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -38,6 +39,7 @@
     --series-2: #e76624;
     --glass-edge: rgb(255 255 255 / 0.12);
     --glass-shadow: 0 6px 24px rgb(0 0 0 / 0.45);
+    --seg-on: #45423c;
   }
 }
 
@@ -121,11 +123,12 @@ body {
   animation: blink 1.2s infinite;
 }
 
-/* Keyboard open (Chat sets data-keyboard as the text box is focused): the tab bar goes at once, no
-   animation, so nothing sits between the text box and the keyboard and nothing moves while iOS slides
-   the page. */
-[data-keyboard] .tabbar {
-  display: none;
+/* Keyboard open (Chat sets data-keyboard): no home-bar space under the text box. */
+.composer {
+  transition: padding-bottom 0.2s ease-out;
+}
+[data-keyboard] .composer {
+  padding-bottom: 0.5rem;
 }
 
 /* Follow the iPhone's text size (Settings → Display & Brightness → Text Size), like its own apps: sizes in
@@ -172,6 +175,11 @@ textarea,
   .glass-bar {
     background: var(--bar-tint);
     border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  }
+  /* The selected half of the Chat | Overview switch: a raised pill. */
+  .seg-on {
+    background: var(--seg-on);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
   }
   .glass-menu {
     background: color-mix(in srgb, var(--surface) 86%, transparent);

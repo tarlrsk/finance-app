@@ -125,7 +125,7 @@ export function Dashboard({
         setPull(0);
       }}
     >
-      {/* Room for the floating glass bars (Chat sets --top-h and --bottom-h). */}
+      {/* Room for the floating glass top bar (Chat sets --top-h). */}
       <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
       <div
         className="flex items-end justify-center overflow-hidden text-subtle"
@@ -212,7 +212,7 @@ export function Dashboard({
           </div>
         )}
       </div>
-      <div aria-hidden style={{ height: "var(--bottom-h, 5rem)" }} />
+      <div aria-hidden className="h-[env(safe-area-inset-bottom)]" />
     </div>
   );
 }
