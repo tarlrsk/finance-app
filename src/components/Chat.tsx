@@ -456,7 +456,7 @@ export function Chat({
             own layer: a blur on the header would also trap the menu's "tap outside to close" layer.) */}
         <div
           aria-hidden
-          className="scroll-edge absolute inset-x-0 top-0 -z-10 h-[calc(100%+1rem)]"
+          className="scroll-edge absolute inset-x-0 top-0 -z-10 h-[calc(100%+1.75rem)]"
         />
         <div className="flex h-14 min-w-0 flex-1 items-center gap-2">
           <ViewSwitch view={view} onPick={show} />

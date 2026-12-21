@@ -161,7 +161,6 @@ textarea,
    components layer, so a utility (a focus ring, say) can still be added on top. */
 @layer components {
   .glass,
-  .scroll-edge,
   .glass-menu {
     -webkit-backdrop-filter: blur(20px) saturate(180%);
     backdrop-filter: blur(20px) saturate(180%);
@@ -174,13 +173,26 @@ textarea,
   /* The top edge under the floating buttons: content fades out instead of colliding with them (like
      iOS's scroll edge effect). No line, no bar. */
   .scroll-edge {
+    /* No blur here (where a blur ends shows as a line); the fade follows an ease-in-out curve, so there
+       is no point where it visibly changes. */
     background: linear-gradient(
-      var(--background) 0%,
-      color-mix(in srgb, var(--background) 80%, transparent) 50%,
-      transparent 100%
+      color-mix(in srgb, var(--background) 100%, transparent) 0%,
+      color-mix(in srgb, var(--background) 98.7%, transparent) 8.1%,
+      color-mix(in srgb, var(--background) 95.1%, transparent) 15.5%,
+      color-mix(in srgb, var(--background) 89.6%, transparent) 22.5%,
+      color-mix(in srgb, var(--background) 82.5%, transparent) 29%,
+      color-mix(in srgb, var(--background) 74.1%, transparent) 35.3%,
+      color-mix(in srgb, var(--background) 64.8%, transparent) 41.2%,
+      color-mix(in srgb, var(--background) 55%, transparent) 47.1%,
+      color-mix(in srgb, var(--background) 45%, transparent) 52.9%,
+      color-mix(in srgb, var(--background) 35.2%, transparent) 58.8%,
+      color-mix(in srgb, var(--background) 25.9%, transparent) 64.7%,
+      color-mix(in srgb, var(--background) 17.5%, transparent) 71%,
+      color-mix(in srgb, var(--background) 10.4%, transparent) 77.5%,
+      color-mix(in srgb, var(--background) 4.9%, transparent) 84.5%,
+      color-mix(in srgb, var(--background) 1.3%, transparent) 91.9%,
+      color-mix(in srgb, var(--background) 0%, transparent) 100%
     );
-    -webkit-mask-image: linear-gradient(#000 55%, transparent);
-    mask-image: linear-gradient(#000 55%, transparent);
   }
   /* The selected half of the Chat | Overview switch: a raised pill. */
   .seg-on {
