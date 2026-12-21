@@ -1,6 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { signOutOfApp } from "@/app/actions";
@@ -123,6 +130,37 @@ export function Chat({
   // tab bar is gone before iOS measures where to slide the page: otherwise it sits between the text box and
   // the keyboard as a gap.
   const rootRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  // Heights of the floating bars, as CSS variables set right away (no React render): when the tab bar goes
+  // as the keyboard opens, the space under the messages shrinks in that same frame.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const ro = new ResizeObserver(() => {
+      root.style.setProperty(
+        "--top-h",
+        `${headerRef.current?.offsetHeight ?? 0}px`,
+      );
+      root.style.setProperty(
+        "--bottom-h",
+        `${bottomRef.current?.offsetHeight ?? 0}px`,
+      );
+      // The text box grew (a second line, a photo): keep the newest message above it. While the keyboard
+      // moves, the visualViewport handler does this once it has settled.
+      const el = scrollRef.current;
+      if (
+        el &&
+        stickToBottom.current &&
+        !closedByDrag.current &&
+        Date.now() >= resizingUntil.current
+      )
+        el.scrollTop = el.scrollHeight;
+    });
+    if (headerRef.current) ro.observe(headerRef.current);
+    if (bottomRef.current) ro.observe(bottomRef.current);
+    return () => ro.disconnect();
+  }, []);
   useEffect(() => {
     const vv = window.visualViewport;
     let frame = 0;
@@ -404,23 +442,33 @@ export function Chat({
   return (
     <div
       ref={rootRef}
-      className="flex h-dvh flex-col"
-      // With the keyboard up, the home-bar space under the text box is covered anyway: drop it (see .composer).
+      className="relative h-dvh overflow-hidden"
+      // A text box is focused on a phone: the tab bar is hidden (see .tabbar in globals.css).
       data-keyboard={keyboard ? "" : undefined}
     >
-      <header className="flex items-center gap-1 border-b border-border pr-2 pl-4 pt-[env(safe-area-inset-top)]">
+      {/* The bars float over the content as glass; the content scrolls under them. Their heights are kept
+          in --top-h and --bottom-h (see the ResizeObserver above), so nothing is hidden behind them. */}
+      <header
+        ref={headerRef}
+        className="absolute inset-x-0 top-0 z-20 isolate flex items-center gap-1.5 pr-2 pl-4 pt-[env(safe-area-inset-top)]"
+      >
+        {/* The blur is on its own layer: on the header itself it would also trap the menu's full-screen
+            "tap outside to close" layer inside the header. */}
+        <div aria-hidden className="glass-bar absolute inset-0 -z-10" />
         <div className="flex h-14 flex-1 items-center gap-2">
           <span className="flex size-8 items-center justify-center rounded-lg bg-accent font-semibold text-accent-foreground">
             ฿
           </span>
-          <span className="font-semibold">{APP_NAME}</span>
+          <span className="text-[17px] font-semibold">
+            {view === "dashboard" ? "Overview" : APP_NAME}
+          </span>
           {offline && <span className="text-xs text-subtle">· offline</span>}
         </div>
         <a
           href={boot.sheet.url}
           target="_blank"
           rel="noreferrer"
-          className="flex size-11 items-center justify-center rounded-full text-subtle hover:bg-muted active:bg-muted"
+          className="glass flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-95 motion-safe:transition-transform"
           aria-label="Open my Google Sheet"
           title="Open my Google Sheet"
         >
@@ -428,7 +476,7 @@ export function Chat({
         </a>
         <div className="relative">
           <button
-            className="flex size-11 items-center justify-center rounded-full text-subtle hover:bg-muted active:bg-muted"
+            className="glass flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-95 motion-safe:transition-transform"
             aria-label="Menu"
             onClick={() => setMenuOpen((o) => !o)}
           >
@@ -441,7 +489,7 @@ export function Chat({
                 aria-hidden
                 onClick={() => setMenuOpen(false)}
               />
-              <div className="absolute right-0 z-20 mt-1 w-64 rounded-xl border border-border bg-surface p-1 shadow-lg">
+              <div className="glass-menu absolute right-0 z-20 mt-2 w-64 rounded-2xl p-1">
                 <div className="px-3 py-2 text-sm text-subtle">{email}</div>
                 <button
                   className="w-full rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
@@ -474,11 +522,7 @@ export function Chat({
       </header>
 
       {dashboardOpened && (
-        <div
-          className={
-            view === "dashboard" ? "flex min-h-0 flex-1 flex-col" : "hidden"
-          }
-        >
+        <div className={view === "dashboard" ? "absolute inset-0" : "hidden"}>
           <Dashboard
             email={email}
             active={view === "dashboard"}
@@ -494,103 +538,114 @@ export function Chat({
       )}
       {/* The chat stays mounted on the dashboard: a reply keeps streaming, typed text and photos stay. */}
       <div
-        className={view === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}
+        ref={scrollRef}
+        className={
+          view === "chat"
+            ? "absolute inset-0 overflow-y-auto overscroll-contain"
+            : "hidden"
+        }
+        // Like a native chat: dragging the messages puts the keyboard away.
+        onTouchMove={() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLTextAreaElement) {
+            closedByDrag.current = true;
+            active.blur();
+          }
+        }}
+        onScroll={(e) => {
+          if (Date.now() < resizingUntil.current) return; // the keyboard moved, not the user
+          const el = e.currentTarget;
+          stickToBottom.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
       >
-        <div
-          ref={scrollRef}
-          className="flex-1 overflow-y-auto overscroll-contain"
-          // Like a native chat: dragging the messages puts the keyboard away.
-          onTouchMove={() => {
-            const active = document.activeElement;
-            if (active instanceof HTMLTextAreaElement) {
-              closedByDrag.current = true;
-              active.blur();
-            }
-          }}
-          onScroll={(e) => {
-            if (Date.now() < resizingUntil.current) return; // the keyboard moved, not the user
-            const el = e.currentTarget;
-            stickToBottom.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          }}
-        >
-          <div className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-6">
-            {boot.sheet.created && (
-              <Notice>
-                Created your sheet <b>{APP_NAME}</b> in Google Drive. All money
-                data lives there.
-              </Notice>
-            )}
-            {sheetProblems.length > 0 && (
-              <Notice tone="warn">
-                Sheet check:{" "}
-                {sheetProblems.map((p) => `${p.tab} (${p.state})`).join(", ")}.
-                Nothing was changed; fix the header row in the sheet to match.
-              </Notice>
-            )}
-            {messages.length === 0 ? (
-              <EmptyState name={boot.user.name} onPick={send} />
-            ) : (
-              messages.map((m, i) => (
-                <Fragment key={m.id}>
-                  {dayOf(m.createdAt) !== dayOf(messages[i - 1]?.createdAt) && (
-                    <DayDivider at={m.createdAt} />
-                  )}
-                  {i === contextFrom && <ContextDivider />}
-                  <Message
-                    message={m}
-                    live={streaming && i === messages.length - 1}
-                    streaming={streaming}
-                    onRetry={() => retry(m.id)}
-                    canRetry={(() => {
-                      const lastUser = messages
-                        .slice(0, i)
-                        .findLast((x) => x.role === "user");
-                      return (
-                        !lastUser?.files?.length || partJobs.has(lastUser.id)
-                      );
-                    })()}
-                  />
-                  {!(streaming && i === messages.length - 1) && (
-                    <MessageTime at={m.createdAt} mine={m.role === "user"} />
-                  )}
-                </Fragment>
-              ))
-            )}
-          </div>
+        <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
+        <div className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-6">
+          {boot.sheet.created && (
+            <Notice>
+              Created your sheet <b>{APP_NAME}</b> in Google Drive. All money
+              data lives there.
+            </Notice>
+          )}
+          {sheetProblems.length > 0 && (
+            <Notice tone="warn">
+              Sheet check:{" "}
+              {sheetProblems.map((p) => `${p.tab} (${p.state})`).join(", ")}.
+              Nothing was changed; fix the header row in the sheet to match.
+            </Notice>
+          )}
+          {messages.length === 0 ? (
+            <EmptyState name={boot.user.name} onPick={send} />
+          ) : (
+            messages.map((m, i) => (
+              <Fragment key={m.id}>
+                {dayOf(m.createdAt) !== dayOf(messages[i - 1]?.createdAt) && (
+                  <DayDivider at={m.createdAt} />
+                )}
+                {i === contextFrom && <ContextDivider />}
+                <Message
+                  message={m}
+                  live={streaming && i === messages.length - 1}
+                  streaming={streaming}
+                  onRetry={() => retry(m.id)}
+                  canRetry={(() => {
+                    const lastUser = messages
+                      .slice(0, i)
+                      .findLast((x) => x.role === "user");
+                    return (
+                      !lastUser?.files?.length || partJobs.has(lastUser.id)
+                    );
+                  })()}
+                />
+                {!(streaming && i === messages.length - 1) && (
+                  <MessageTime at={m.createdAt} mine={m.role === "user"} />
+                )}
+              </Fragment>
+            ))
+          )}
         </div>
-
-        {workList && (
-          <div className="mx-auto flex min-h-11 w-full max-w-2xl items-center gap-2 pr-3 pl-6 pt-1 text-xs text-subtle">
-            <span className="truncate">
-              {[
-                workList.title
-                  ? `Going through: ${workList.title} · ${workList.done}/${workList.total}`
-                  : "For now",
-                ...(workList.notes ?? []),
-              ].join(" · ")}
-            </span>
-            <button
-              type="button"
-              aria-label="Stop this list and the for-now notes"
-              disabled={streaming}
-              onClick={() =>
-                void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
-              }
-              className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full text-sm active:bg-muted disabled:opacity-40"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-        <Composer
-          disabled={false}
-          streaming={streaming}
-          onSend={sendMessage}
-          onStop={() => abortRef.current?.abort()}
-        />
+        <div aria-hidden style={{ height: "var(--bottom-h, 9rem)" }} />
       </div>
-      <TabBar view={view} onPick={show} />
+
+      <div
+        ref={bottomRef}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20"
+      >
+        <div className={view === "chat" ? "" : "hidden"}>
+          {workList && (
+            <div className="px-3 pt-1">
+              <div className="glass pointer-events-auto mx-auto flex min-h-11 max-w-2xl items-center gap-2 rounded-full pr-0.5 pl-4 text-xs text-subtle">
+                <span className="truncate">
+                  {[
+                    workList.title
+                      ? `Going through: ${workList.title} · ${workList.done}/${workList.total}`
+                      : "For now",
+                    ...(workList.notes ?? []),
+                  ].join(" · ")}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Stop this list and the for-now notes"
+                  disabled={streaming}
+                  onClick={() =>
+                    void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
+                  }
+                  className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full text-sm active:bg-muted disabled:opacity-40"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+          <Composer
+            disabled={false}
+            streaming={streaming}
+            onSend={sendMessage}
+            onStop={() => abortRef.current?.abort()}
+          />
+        </div>
+        <TabBar view={view} onPick={show} />
+      </div>
     </div>
   );
 }
@@ -612,7 +667,7 @@ function TabBar({
       <div
         role="tablist"
         aria-label="View"
-        className="flex gap-1 rounded-full border border-border bg-surface p-1 shadow-sm"
+        className="glass pointer-events-auto flex gap-1 rounded-full p-1"
       >
         {tabs.map((t) => {
           const on = view === t.id;
@@ -1247,17 +1302,17 @@ function Composer({
   }
 
   return (
-    <div className="composer px-3 pt-2 pb-2">
+    <div className="composer pointer-events-auto px-3 pt-2 pb-2">
       {hint && (
         <p
-          className="mx-auto mb-1.5 max-w-2xl px-3 text-xs text-subtle"
+          className="glass mx-auto mb-1.5 w-fit max-w-2xl rounded-full px-3 py-1 text-xs text-subtle"
           role="status"
         >
           {hint}
         </p>
       )}
       <div
-        className={`mx-auto max-w-2xl rounded-3xl border bg-surface p-2 shadow-sm ${dragging ? "border-accent ring-2 ring-accent/40" : "border-border"}`}
+        className={`glass mx-auto max-w-2xl rounded-[28px] p-1.5 ${dragging ? "ring-2 ring-accent/40" : ""}`}
       >
         {pending.length > 0 && (
           <div className="flex flex-wrap gap-2 px-1 pb-2">

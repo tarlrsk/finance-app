@@ -105,7 +105,7 @@ export function Dashboard({
   return (
     <div
       ref={scrollRef}
-      className="flex-1 overflow-y-auto overscroll-y-none"
+      className="h-full overflow-y-auto overscroll-y-none"
       onTouchStart={(e) => {
         startY.current =
           (scrollRef.current?.scrollTop ?? 0) <= 0
@@ -125,6 +125,8 @@ export function Dashboard({
         setPull(0);
       }}
     >
+      {/* Room for the floating glass bars (Chat sets --top-h and --bottom-h). */}
+      <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
       <div
         className="flex items-end justify-center overflow-hidden text-subtle"
         style={{
@@ -210,6 +212,7 @@ export function Dashboard({
           </div>
         )}
       </div>
+      <div aria-hidden style={{ height: "var(--bottom-h, 5rem)" }} />
     </div>
   );
 }

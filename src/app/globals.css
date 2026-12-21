@@ -15,6 +15,12 @@
   --series-2: #f47230;
   --status-warning: #fbb315;
   --status-critical: #dc3c3d;
+  /* Glass (bars and controls only; cards and amounts stay solid) */
+  --glass-tint: color-mix(in srgb, var(--surface) 62%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.8);
+  --glass-shadow:
+    0 6px 24px rgb(40 35 20 / 0.12), 0 1px 3px rgb(40 35 20 / 0.08);
+  --bar-tint: color-mix(in srgb, var(--background) 72%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -30,6 +36,8 @@
     --danger: #e0806e;
     --series-1: #338ced;
     --series-2: #e76624;
+    --glass-edge: rgb(255 255 255 / 0.12);
+    --glass-shadow: 0 6px 24px rgb(0 0 0 / 0.45);
   }
 }
 
@@ -145,4 +153,50 @@ textarea,
 .composer-input {
   line-height: 1.5;
   padding-block: max(0px, calc((2.5rem - 1.5 * max(16px, 1rem)) / 2));
+}
+
+/* Glass, like iOS: only on what floats over the content (bars, the text box, buttons, menus). In the
+   components layer, so a utility (a focus ring, say) can still be added on top. */
+@layer components {
+  .glass,
+  .glass-bar,
+  .glass-menu {
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+  .glass {
+    background: var(--glass-tint);
+    border: 1px solid var(--glass-edge);
+    box-shadow: var(--glass-shadow);
+  }
+  .glass-bar {
+    background: var(--bar-tint);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  }
+  .glass-menu {
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    border: 1px solid var(--glass-edge);
+    box-shadow: var(--glass-shadow);
+  }
+  /* No blur (older browsers) or the phone asks for less see-through: solid, same shapes. */
+  @supports not (
+    (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+  ) {
+    .glass,
+    .glass-menu {
+      background: var(--surface);
+    }
+    .glass-bar {
+      background: var(--background);
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass,
+    .glass-menu {
+      background: var(--surface);
+    }
+    .glass-bar {
+      background: var(--background);
+    }
+  }
 }
