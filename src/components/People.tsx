@@ -549,26 +549,10 @@ function PersonSheet({
     setSaving(false);
     if (ok) onClose();
   }
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLButtonElement>(null);
   useSwipeToClose(sheetRef, backdropRef, onClose);
-  const historyKey = `${p.id}:${p.left}:${p.plan}:${p.name}`;
-
-  useEffect(() => {
-    let live = true;
-    fetch(`/api/people?history=${encodeURIComponent(p.id)}`, {
-      cache: "no-store",
-    })
-      .then((r) => (r.ok ? r.json() : { history: [] }))
-      .then(
-        (b: { history: HistoryEntry[] }) => live && setHistory(b.history ?? []),
-      )
-      .catch(() => live && setHistory([]));
-    return () => {
-      live = false;
-    };
-  }, [p.id, historyKey]);
+  const history = p.history ?? [];
 
   const isLow = p.left !== null && p.left < settings.warn;
 
@@ -719,9 +703,7 @@ function PersonSheet({
           History
         </h3>
         <div className="overflow-hidden rounded-[20px] border border-border bg-surface text-sm">
-          {history === null ? (
-            <div className="px-3.5 py-3 text-subtle">Loading…</div>
-          ) : history.length === 0 ? (
+          {history.length === 0 ? (
             <div className="px-3.5 py-3 text-subtle">Nothing yet.</div>
           ) : (
             history.slice(0, 20).map((e, i) => {

@@ -45,6 +45,7 @@ export type PersonRow = {
   used: number; // dollars this month
   total: number; // dollars in total (since counting began)
   balance: number; // prepaid credit in dollars, kept while on Unlimited too
+  history?: HistoryEntry[]; // newest first, the last 20 (owners have none)
   since?: string;
   seen: boolean; // has opened the app since being invited
 };

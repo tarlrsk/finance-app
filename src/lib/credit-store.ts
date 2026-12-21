@@ -54,6 +54,8 @@ export interface Kv {
 }
 
 export const HISTORY_KEEP = 100;
+/** History entries sent with the page, so a person's sheet opens complete (no loading, no jump). */
+export const PAGE_HISTORY = 20;
 const USED_TTL = 400 * 24 * 60 * 60; // a month's "used" counter lives ~13 months
 
 export type Access =
@@ -324,10 +326,11 @@ export class CreditStore {
     const ids = (await kv.smembers(this.k.people())).map(String);
     const rows = await Promise.all(
       ids.map(async (id): Promise<PersonRow | null> => {
-        const [p, used, total] = await Promise.all([
+        const [p, used, total, history] = await Promise.all([
           kv.hgetall(this.k.person(id)),
           kv.get(this.k.used(id, month)),
           kv.get(this.k.total(id)),
+          this.history(id, PAGE_HISTORY),
         ]);
         if (!p || (p.plan !== "prepaid" && p.plan !== "unlimited")) return null;
         const plan = p.plan as Plan;
@@ -342,6 +345,7 @@ export class CreditStore {
           balance: toDollars(Number(p.micros ?? 0) || 0),
           used: toDollars(Number(used) || 0),
           total: toDollars(Number(total) || 0),
+          history,
           since: typeof p.since === "string" ? p.since : undefined,
           seen: Boolean(p.seen),
         };
@@ -378,12 +382,8 @@ export class CreditStore {
     return [...owners, ...people];
   }
 
-  async history(id: string): Promise<HistoryEntry[]> {
-    const raw = await this.need().lrange(
-      this.k.history(id),
-      0,
-      HISTORY_KEEP - 1,
-    );
+  async history(id: string, count = HISTORY_KEEP): Promise<HistoryEntry[]> {
+    const raw = await this.need().lrange(this.k.history(id), 0, count - 1);
     return raw.flatMap((r) => {
       try {
         const e = (typeof r === "string" ? JSON.parse(r) : r) as HistoryEntry;

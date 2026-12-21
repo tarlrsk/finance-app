@@ -176,12 +176,6 @@ function fail(err: unknown): Response {
 export async function GET(req: Request) {
   try {
     const user = await owner(req);
-    const id = new URL(req.url).searchParams.get("history");
-    if (id)
-      return Response.json(
-        { history: await creditStore().history(id) },
-        { headers: noStore },
-      );
     const data = await pageData(user.email);
     if (!creditStore().kv) return Response.json(data, { headers: noStore });
     // Opening the page: the keeper's sheet gets what was waiting, and once a day a snapshot.

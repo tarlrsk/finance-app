@@ -342,6 +342,13 @@ describe("credit", () => {
     for (let i = 0; i < HISTORY_KEEP + 5; i++) await s.topUp(id, 100, TODAY);
     expect(await s.history(id)).toHaveLength(HISTORY_KEEP);
   });
+  it("sends the last 20 history entries with the page, so a sheet opens complete", async () => {
+    const s = make();
+    const { id } = await s.invite("ploy@example.com", "Ploy", "prepaid", TODAY);
+    for (let i = 0; i < 30; i++) await s.topUp(id, 100, TODAY);
+    const rows = await s.list(MONTH, TODAY, [OWNER], OWNER);
+    expect(rows.find((r) => r.id === id)?.history).toHaveLength(20);
+  });
   it("refuses changes for someone who was removed, and inviting twice", async () => {
     const s = make();
     const { id } = await s.invite("ploy@example.com", "Ploy", "prepaid", TODAY);
