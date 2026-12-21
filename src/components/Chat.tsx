@@ -600,7 +600,11 @@ export function Chat({
                   })()}
                 />
                 {!(streaming && i === messages.length - 1) && (
-                  <MessageTime at={m.createdAt} mine={m.role === "user"} />
+                  <MessageTime
+                    at={m.createdAt}
+                    mine={m.role === "user"}
+                    text={m.content}
+                  />
                 )}
               </Fragment>
             ))
@@ -1648,15 +1652,89 @@ function DayDivider({ at }: { at: number }) {
   );
 }
 
-/** A small "15:33" under a message. */
-function MessageTime({ at, mine }: { at: number; mine: boolean }) {
+/** Markdown to the plain text people expect to paste: no ** or # marks, links as their words. */
+function plainText(md: string) {
+  return md
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .trim();
+}
+
+/** A small "15:33" under a message, with a button that copies the whole message (like native chat apps:
+ * on the web, long-press only picks a word). */
+function MessageTime({
+  at,
+  mine,
+  text,
+}: {
+  at: number;
+  mine: boolean;
+  text?: string;
+}) {
+  const [copied, setCopied] = useState(false);
   const time = new Date(at).toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
   });
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(plainText(text ?? ""));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard blocked: nothing to show
+    }
+  };
   return (
-    <div className={`-mt-4 text-xs text-subtle/80 ${mine ? "text-right" : ""}`}>
-      {time}
+    <div
+      className={`-mt-4 flex items-center gap-1 text-xs text-subtle/80 ${mine ? "flex-row-reverse" : ""}`}
+    >
+      <span>{time}</span>
+      {text?.trim() && (
+        <button
+          onClick={copy}
+          aria-label={copied ? "Copied" : "Copy message"}
+          className="hover-dim relative flex h-5 items-center gap-1 px-1 before:absolute before:-inset-x-3 before:-top-1.5 before:-bottom-[18px] before:content-['']"
+        >
+          {copied ? (
+            <>
+              <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
+                <path
+                  d="m5 12.5 4.5 4.5L19 7.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>Copied</span>
+            </>
+          ) : (
+            <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
+              <rect
+                x="8.5"
+                y="8.5"
+                width="11"
+                height="11"
+                rx="2.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+              />
+              <path
+                d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+              />
+            </svg>
+          )}
+        </button>
+      )}
     </div>
   );
 }
