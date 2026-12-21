@@ -841,7 +841,7 @@ function ViewSwitch({
   );
 }
 
-/** In a friend's menu: their own AI credit (never anyone else's). */
+/** In a friend's menu: their own plan, prepaid credit left or Unlimited (never anyone else's). */
 function CreditBox({ credit }: { credit: CreditStatus }) {
   return (
     <div className="mx-1 mb-1 rounded-xl bg-muted px-3 py-2.5">
@@ -859,10 +859,12 @@ function CreditBox({ credit }: { credit: CreditStatus }) {
             : `${formatDollars(credit.left)} left`}
         </span>
       </div>
-      <div className="mt-1 text-xs text-subtle">
-        {formatDollars(credit.used)} used this month · notes on your saved rules
-        are free
-      </div>
+      {credit.left !== null && (
+        // Prepaid: what's left is what matters (credit carries over; nothing resets monthly).
+        <div className="mt-1 text-xs text-subtle">
+          Notes on your saved rules are free
+        </div>
+      )}
     </div>
   );
 }
