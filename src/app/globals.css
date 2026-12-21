@@ -20,7 +20,6 @@
   --glass-edge: rgb(255 255 255 / 0.8);
   --glass-shadow:
     0 6px 24px rgb(40 35 20 / 0.12), 0 1px 3px rgb(40 35 20 / 0.08);
-  --bar-tint: color-mix(in srgb, var(--background) 72%, transparent);
   --seg-on: var(--surface);
 }
 
@@ -162,7 +161,7 @@ textarea,
    components layer, so a utility (a focus ring, say) can still be added on top. */
 @layer components {
   .glass,
-  .glass-bar,
+  .scroll-edge,
   .glass-menu {
     -webkit-backdrop-filter: blur(20px) saturate(180%);
     backdrop-filter: blur(20px) saturate(180%);
@@ -172,9 +171,16 @@ textarea,
     border: 1px solid var(--glass-edge);
     box-shadow: var(--glass-shadow);
   }
-  .glass-bar {
-    background: var(--bar-tint);
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  /* The top edge under the floating buttons: content fades out instead of colliding with them (like
+     iOS's scroll edge effect). No line, no bar. */
+  .scroll-edge {
+    background: linear-gradient(
+      var(--background) 0%,
+      color-mix(in srgb, var(--background) 80%, transparent) 50%,
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(#000 55%, transparent);
+    mask-image: linear-gradient(#000 55%, transparent);
   }
   /* The selected half of the Chat | Overview switch: a raised pill. */
   .seg-on {
@@ -194,17 +200,11 @@ textarea,
     .glass-menu {
       background: var(--surface);
     }
-    .glass-bar {
-      background: var(--background);
-    }
   }
   @media (prefers-reduced-transparency: reduce) {
     .glass,
     .glass-menu {
       background: var(--surface);
-    }
-    .glass-bar {
-      background: var(--background);
     }
   }
 }

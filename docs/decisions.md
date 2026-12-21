@@ -359,5 +359,5 @@ names neither (lines with it are asked about), and it is never moved off one per
 Tried a floating tab bar under the text box: two glass pills stacked at the bottom looked odd (the user's
 call), and it had to hide for the keyboard. The switch is now a labeled segmented control in the top bar
 (each half 44 pt; switching is rare, typing is constant); the bottom is only the text box, set up as before
-(home-bar space dropped while the keyboard is up). No logo or app name in the bar: the home-screen icon
-says what it is. Glass only on bars and controls, never on cards or amounts (readability).
+(home-bar space dropped while the keyboard is up). No logo or app name, and no bar behind the controls:
+they float (like iOS 26) over a soft fade at the top edge, so content scrolling under them fades out. Glass only on bars and controls, never on cards or amounts (readability).

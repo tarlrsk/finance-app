@@ -449,26 +449,34 @@ export function Chat({
           in --top-h and --bottom-h (see the ResizeObserver above), so nothing is hidden behind them. */}
       <header
         ref={headerRef}
-        className="absolute inset-x-0 top-0 z-20 isolate flex items-center gap-1.5 pr-2 pl-4 pt-[env(safe-area-inset-top)]"
+        className="pointer-events-none absolute inset-x-0 top-0 z-20 isolate flex items-center gap-1.5 pr-2 pl-4 pt-[env(safe-area-inset-top)]"
       >
-        {/* The blur is on its own layer: on the header itself it would also trap the menu's full-screen
-            "tap outside to close" layer inside the header. */}
-        <div aria-hidden className="glass-bar absolute inset-0 -z-10" />
+        {/* No bar: the buttons float, like iOS. A soft fade at the top edge keeps text scrolling under them
+            from colliding with them. Taps between the buttons go through to the content. (The fade is its
+            own layer: a blur on the header would also trap the menu's "tap outside to close" layer.) */}
+        <div
+          aria-hidden
+          className="scroll-edge absolute inset-x-0 top-0 -z-10 h-[calc(100%+1rem)]"
+        />
         <div className="flex h-14 min-w-0 flex-1 items-center gap-2">
           <ViewSwitch view={view} onPick={show} />
-          {offline && <span className="text-xs text-subtle">· offline</span>}
+          {offline && (
+            <span className="glass pointer-events-auto rounded-full px-2.5 py-1 text-xs text-subtle">
+              offline
+            </span>
+          )}
         </div>
         <a
           href={boot.sheet.url}
           target="_blank"
           rel="noreferrer"
-          className="glass flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-95 motion-safe:transition-transform"
+          className="glass pointer-events-auto flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-95 motion-safe:transition-transform"
           aria-label="Open my Google Sheet"
           title="Open my Google Sheet"
         >
           <SheetIcon />
         </a>
-        <div className="relative">
+        <div className="pointer-events-auto relative">
           <button
             className="glass flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-95 motion-safe:transition-transform"
             aria-label="Menu"
@@ -659,7 +667,7 @@ function ViewSwitch({
     <div
       role="tablist"
       aria-label="View"
-      className="glass flex shrink-0 gap-0.5 rounded-full p-[3px] shadow-sm"
+      className="glass pointer-events-auto flex shrink-0 gap-0.5 rounded-full p-[3px] shadow-sm"
     >
       {tabs.map((t) => {
         const on = view === t.id;
