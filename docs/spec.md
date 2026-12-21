@@ -174,6 +174,8 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Glass look on the bars, text box, buttons and menu (light and dark); content scrolls under the bars.
       Solid where the phone asks for less transparency or has no blur
 - [x] Month: ‹ month › with glass arrows, tap the name for a month grid (any year), "Back to this month"
+- [x] Changing month: card-shaped placeholders until it loads (never the old month under the new name);
+      months seen are instant, the month before is loaded ahead, only the latest tap counts
 - [x] Pull to refresh moves with a transform (no stutter); the switch's pill slides and stretches
 - [x] Buttons react on touch-down on iPhone (touchstart listener for :active), no double-tap wait
 - [ ] Glass and the top switch tried on the phone by the user (keyboard: no gap, no jump)

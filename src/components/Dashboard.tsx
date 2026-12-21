@@ -38,43 +38,91 @@ export function Dashboard({
   onOpenChat: () => void;
 }) {
   const [month, setMonth] = useState<string | null>(null); // null: the month today is in
-  const [data, setData] = useState<Data | null>(() => loadCached(email));
+  // Every month loaded so far, so going back to one is instant (it still refreshes quietly). The month
+  // today is in starts from what the phone kept from last time.
+  const [byMonth, setByMonth] = useState<Record<string, Data>>(() => {
+    const c = loadCached(email);
+    return c ? { [c.month]: c } : {};
+  });
+  const [current, setCurrent] = useState<string | null>(
+    () => loadCached(email)?.months.at(-1)?.month ?? null,
+  );
+  const byMonthRef = useRef(byMonth);
+  useEffect(() => {
+    byMonthRef.current = byMonth;
+  }, [byMonth]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const loadedFor = useRef<string>(""); // month + version last loaded
+  const latest = useRef(0); // only the last request decides what's loading or failed
+  const prefetching = useRef(new Set<string>());
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const fetchMonth = useCallback(async (m: string | null) => {
+    const res = await fetch(`/api/dashboard${m ? `?month=${m}` : ""}`);
+    const body = await res.json().catch(() => ({}));
+    return { res, body };
+  }, []);
+
+  const keep = useCallback(
+    (d: Data, isCurrent: boolean) => {
+      setByMonth((p) => ({ ...p, [d.month]: d }));
+      if (!isCurrent) return;
+      setCurrent(d.months.at(-1)!.month);
+      try {
+        localStorage.setItem(cacheKey(email), JSON.stringify(d));
+      } catch {
+        // storage full or blocked: it just loads each time
+      }
+    },
+    [email],
+  );
+
+  // The month before, loaded in the background so ‹ is usually instant. Quiet: no spinner, no errors.
+  const prefetch = useCallback(
+    async (m: string) => {
+      if (byMonthRef.current[m] || prefetching.current.has(m)) return;
+      prefetching.current.add(m);
+      try {
+        const { res, body } = await fetchMonth(m);
+        if (res.ok) keep(body as Data, false);
+      } catch {
+        // it loads when the month is opened
+      } finally {
+        prefetching.current.delete(m);
+      }
+    },
+    [fetchMonth, keep],
+  );
 
   const load = useCallback(
     async (m: string | null) => {
+      const id = ++latest.current;
       setLoading(true);
       setError("");
       try {
-        const res = await fetch(`/api/dashboard${m ? `?month=${m}` : ""}`);
+        const { res, body } = await fetchMonth(m);
         if (res.status === 401) return onAuthLost();
-        const body = await res.json().catch(() => ({}));
         if (!res.ok)
           throw new Error(body.error ?? `Couldn't load (${res.status})`);
-        setData(body as Data);
+        const d = body as Data;
+        keep(d, !m); // kept even if another month was picked since: it is right for its own month
+        if (id !== latest.current) return;
         setUpdatedAt(Date.now());
-        if (!m) {
-          try {
-            localStorage.setItem(cacheKey(email), JSON.stringify(body));
-          } catch {
-            // storage full or blocked: it just loads each time
-          }
-        }
+        void prefetch(addMonths(d.month, -1));
       } catch (err) {
+        if (id !== latest.current) return;
         setError(
           navigator.onLine
             ? (err as Error).message
             : "No connection. Showing the last numbers.",
         );
       } finally {
-        setLoading(false);
+        if (id === latest.current) setLoading(false);
       }
     },
-    [email, onAuthLost],
+    [fetchMonth, keep, prefetch, onAuthLost],
   );
 
   // Load when shown, when the month changes, and after the chat saved something.
@@ -87,8 +135,8 @@ export function Dashboard({
   }, [active, month, version, load]);
 
   const pick = (m: string) => {
-    const next = data && m === data.months.at(-1)?.month ? null : m;
-    setMonth(next);
+    setMonth(current && m === current ? null : m);
+    setError("");
     scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -127,10 +175,10 @@ export function Dashboard({
     return () => clearTimeout(t);
   }, [refreshing, loading]);
 
-  // Another month loading: the last one stays on screen, dimmed. Refreshing the same month: no dimming.
-  const shown = data;
-  const switching =
-    loading && !!data && (month ?? data.months.at(-1)!.month) !== data.month;
+  // The month asked for, if it has loaded. Never another month's numbers under this month's name: until
+  // it arrives, placeholders (nothing to press).
+  const requested = month ?? current;
+  const shown = requested ? (byMonth[requested] ?? null) : null;
 
   return (
     <div
@@ -188,10 +236,10 @@ export function Dashboard({
           </svg>
         </div>
         <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
-          {data && (
+          {current && (
             <MonthStepper
-              current={data.months.at(-1)!.month}
-              selected={month ?? data.months.at(-1)!.month}
+              current={current}
+              selected={month ?? current}
               onPick={pick}
             />
           )}
@@ -209,11 +257,9 @@ export function Dashboard({
           )}
 
           {!shown ? (
-            <Skeleton />
+            !error && <Skeleton />
           ) : (
-            <div
-              className={`flex flex-col gap-4 transition-opacity duration-200 ${switching ? "opacity-70" : ""}`}
-            >
+            <div className="flex flex-col gap-4">
               <Hero d={shown} />
               <Waiting d={shown} onAsk={onAsk} onOpenChat={onOpenChat} />
               {shown.budget && (
@@ -789,12 +835,39 @@ function Commitments({
   );
 }
 
+/** Shapes of the cards while a month loads: a soft pulse, nothing to press. */
 function Skeleton() {
+  const bar = (w: string, h = "h-3") => (
+    <div className={`${h} ${w} rounded-full bg-muted`} />
+  );
   return (
-    <div className="flex animate-pulse flex-col gap-4" aria-label="Loading">
-      <div className="h-44 rounded-2xl bg-muted" />
-      <div className="h-28 rounded-2xl bg-muted" />
-      <div className="h-56 rounded-2xl bg-muted" />
+    <div
+      className="flex animate-pulse flex-col gap-4"
+      role="status"
+      aria-label="Loading this month"
+    >
+      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface px-5 pt-5 pb-6">
+        {bar("w-16")}
+        {bar("w-48", "h-10")}
+        {bar("w-56")}
+        <div className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-4">
+          {bar("w-24", "h-5")}
+          {bar("w-24", "h-5")}
+        </div>
+      </div>
+      {[3, 4].map((n) => (
+        <div key={n} className="flex flex-col gap-2">
+          <div className="px-1">{bar("w-28")}</div>
+          <div className="flex flex-col gap-4 rounded-2xl border border-border bg-surface px-4 py-4">
+            {Array.from({ length: n }, (_, i) => (
+              <div key={i} className="flex flex-col gap-2">
+                {bar(i % 2 ? "w-32" : "w-40")}
+                {bar("w-full", "h-1.5")}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
