@@ -526,7 +526,7 @@ export function Chat({
       {dashboardOpened && (
         <div
           className={
-            view === "dashboard" ? "view-in absolute inset-0" : "hidden"
+            view === "dashboard" ? "absolute inset-0" : "hidden"
           }
         >
           <Dashboard
@@ -547,7 +547,7 @@ export function Chat({
         ref={scrollRef}
         className={
           view === "chat"
-            ? "view-in absolute inset-0 overflow-y-auto overscroll-contain"
+            ? "absolute inset-0 overflow-y-auto overscroll-contain"
             : "hidden"
         }
         // Like a native chat: dragging the messages puts the keyboard away.
