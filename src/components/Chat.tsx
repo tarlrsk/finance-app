@@ -38,6 +38,7 @@ import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
 import { formatUsd } from "@/lib/finance/usage";
 import { Dashboard } from "@/components/Dashboard";
+import { baht } from "@/lib/finance/cards";
 
 const SUGGESTIONS = [
   "ข้าวมันไก่ 60",
@@ -697,7 +698,6 @@ function Message({
   onRetry: () => void;
   canRetry: boolean;
 }) {
-  const [showAll, setShowAll] = useState(false);
   if (message.role === "user") {
     return (
       <div className="flex flex-col items-end gap-1.5">
@@ -720,14 +720,23 @@ function Message({
       </div>
     );
   }
-  const receipts = message.receipts ?? [];
-  const shown =
-    showAll || receipts.length <= 4 ? receipts : receipts.slice(0, 3);
   const saved = (message.receipts?.length ?? 0) > 0;
   return (
     <div className="flex flex-col gap-2">
       {((message.steps?.length ?? 0) > 0 || !!message.cost) && (
         <Steps steps={message.steps ?? []} live={live} cost={message.cost} />
+      )}
+      {/* What was saved comes first: it happened during the steps. The text, often a question, comes last,
+          right above the text box. */}
+      {saved && <SavedList receipts={message.receipts!} />}
+      {message.notes && message.notes.length > 0 && (
+        <div className="flex flex-col gap-0.5 px-1 text-xs text-subtle">
+          {message.notes.map((n, i) => (
+            <div key={i}>
+              {n.startsWith("Matched:") ? `↔ ${n.slice(9)}` : `✓ ${n}`}
+            </div>
+          ))}
+        </div>
       )}
       {message.content && (
         <div className="reply">
@@ -758,33 +767,6 @@ function Message({
       {message.cards?.map((c, i) => (
         <ChatCard key={i} card={c} />
       ))}
-      {saved && (
-        <div className="flex flex-col gap-1.5">
-          {shown.map((r) => (
-            <ReceiptCard key={r.id} receipt={r} />
-          ))}
-          {receipts.length > 4 && (
-            <button
-              className="self-start py-1 text-sm text-subtle underline"
-              aria-expanded={showAll}
-              onClick={() => setShowAll((s) => !s)}
-            >
-              {showAll
-                ? "Show less"
-                : `Show all ${receipts.length} (${receipts.length - shown.length} more)`}
-            </button>
-          )}
-        </div>
-      )}
-      {message.notes && message.notes.length > 0 && (
-        <div className="flex flex-col gap-0.5 text-xs text-subtle">
-          {message.notes.map((n, i) => (
-            <div key={i}>
-              {n.startsWith("Matched:") ? `↔ ${n.slice(9)}` : `✓ ${n}`}
-            </div>
-          ))}
-        </div>
-      )}
       {message.route === "rule" && (
         <div className="text-xs text-subtle">⚡ saved rule, no AI used</div>
       )}
@@ -873,7 +855,90 @@ function Steps({
   );
 }
 
-function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
+/** Saved items as one box. One item: just the row. Up to 3: open. More (a statement): one line until tapped. */
+const OPEN_UP_TO = 3;
+function SavedList({ receipts }: { receipts: Receipt[] }) {
+  const [open, setOpen] = useState(receipts.length <= OPEN_UP_TO);
+  if (receipts.length === 1) return <ReceiptCard receipt={receipts[0]} />;
+  const count = (a: Receipt["action"][]) =>
+    receipts.filter((r) => a.includes(r.action)).length;
+  const parts = [
+    [count(["added"]), "added"],
+    [count(["updated"]), "updated"],
+    [count(["linked"]), "matched"],
+    [count(["voided", "deleted"]), "removed"],
+  ]
+    .filter(([n]) => n)
+    .map(([n, w]) => `${n} ${w}`);
+  const title =
+    parts.length === 1 && count(["added"]) === receipts.length
+      ? `Saved ${receipts.length}`
+      : parts.join(" · ");
+  const spent = receipts
+    .filter((r) => r.action === "added" && r.type === "expense")
+    .reduce((t, r) => t + r.amount, 0);
+  return (
+    <div className="overflow-hidden rounded-2xl border border-border bg-surface text-sm">
+      <button
+        className="flex w-full items-center gap-3 px-3 py-2.5 text-left active:bg-muted"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
+          ✓
+        </span>
+        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+        {spent > 0 && (
+          <span className="shrink-0 text-subtle tabular-nums">
+            −฿{baht(spent)}
+          </span>
+        )}
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden
+          className={`size-4 shrink-0 text-subtle motion-safe:transition-transform motion-safe:duration-200 ${open ? "rotate-180" : ""}`}
+        >
+          <path
+            d="m6 9 6 6 6-6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+      {/* Slides open and closed (the grid row goes from 0 to its full height). */}
+      <div
+        className={`grid motion-safe:transition-[grid-template-rows] motion-safe:duration-200 motion-safe:ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+      >
+        <div className="min-h-0 overflow-hidden" inert={!open}>
+          <div className="flex flex-col divide-y divide-border border-t border-border">
+            {receipts.map((r) => (
+              <ReceiptCard key={r.id} receipt={r} plain />
+            ))}
+          </div>
+          {receipts.length > 6 && (
+            <button
+              className="w-full border-t border-border py-2 text-center text-subtle active:bg-muted"
+              onClick={() => setOpen(false)}
+            >
+              Hide
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ReceiptCard({
+  receipt: r,
+  plain,
+}: {
+  receipt: Receipt;
+  plain?: boolean; // a row inside SavedList: no box of its own
+}) {
   const voided = r.action === "voided" || r.action === "deleted";
   const sign = r.type === "income" ? "+" : "−";
   const today = new Date().toLocaleDateString("en-CA", {
@@ -888,7 +953,7 @@ function ReceiptCard({ receipt: r }: { receipt: Receipt }) {
         });
   return (
     <div
-      className={`flex items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2 text-sm ${voided ? "opacity-60" : ""}`}
+      className={`flex items-center gap-3 px-3 py-2 text-sm ${plain ? "" : "rounded-2xl border border-border bg-surface"} ${voided ? "opacity-60" : ""}`}
     >
       <span
         className={`flex size-7 shrink-0 items-center justify-center rounded-full ${voided ? "bg-muted text-subtle" : "bg-accent text-accent-foreground"}`}
