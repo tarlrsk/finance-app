@@ -1,5 +1,9 @@
 import { unstable_update } from "@/auth";
-import { ensureSheet, GoogleApiError, SheetMissingError } from "@/lib/server/sheets";
+import {
+  ensureSheet,
+  GoogleApiError,
+  SheetMissingError,
+} from "@/lib/server/sheets";
 import { AuthError, authErrorResponse, requireUser } from "@/lib/server/user";
 
 // Called when the app opens: who is signed in, and is their sheet in place?
@@ -11,7 +15,9 @@ export async function GET(req: Request) {
     const params = new URL(req.url).searchParams;
     const hadSheet = Boolean(user.spreadsheetId) || params.get("had") === "1";
     const mayCreate = params.get("create") === "1" || !hadSheet;
-    const sheet = await ensureSheet(user.accessToken, user.spreadsheetId, { mayCreate });
+    const sheet = await ensureSheet(user.accessToken, user.spreadsheetId, {
+      mayCreate,
+    });
     if (sheet.spreadsheetId !== user.spreadsheetId) {
       await unstable_update({ spreadsheetId: sheet.spreadsheetId });
     }
@@ -22,13 +28,19 @@ export async function GET(req: Request) {
   } catch (err) {
     if (err instanceof AuthError) return authErrorResponse(err);
     if (err instanceof SheetMissingError) {
-      return Response.json({ error: "Your finance sheet can't be found", missing: true }, { status: 409 });
+      return Response.json(
+        { error: "Your finance sheet can't be found", missing: true },
+        { status: 409 },
+      );
     }
     if (err instanceof GoogleApiError) {
       console.error(err.message);
       // 401 from Google means the token is no good: sign in again.
       return Response.json(
-        { error: "Could not reach your Google Sheet", signIn: err.status === 401 },
+        {
+          error: "Could not reach your Google Sheet",
+          signIn: err.status === 401,
+        },
         { status: err.status === 401 ? 401 : 502 },
       );
     }

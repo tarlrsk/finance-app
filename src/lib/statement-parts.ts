@@ -18,16 +18,21 @@ const sizeOf = (s: string) => ({
 /** Lines from the top of the first page (bank, account number, period) repeated in every later part. */
 const HEADER_LINES = 8;
 /** A transaction line starts with its date ("03/11/26", "03-11-2026", "3 พ.ย. 69", "03 Nov 26"): the header ends there. */
-const STARTS_WITH_DATE = /^\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}\s*[A-Za-z\u0E00-\u0E7F.]{2,6}\s*\d{2,4})\b/;
+const STARTS_WITH_DATE =
+  /^\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}\s*[A-Za-z\u0E00-\u0E7F.]{2,6}\s*\d{2,4})\b/;
 
 /**
  * Splits a statement's text into parts at page breaks (a very long page is split between lines). Every part
  * after the first starts with the statement's header, so the account can be read from it. A statement that
  * fits, or one sent as page pictures, stays whole (no part number).
  */
-export function splitStatement(st: Statement, maxChars = PART_CHARS): Statement[] {
+export function splitStatement(
+  st: Statement,
+  maxChars = PART_CHARS,
+): Statement[] {
   const text = st.text.trim();
-  const fits = (s: { chars: number; rows: number }) => s.chars <= maxChars && s.rows <= PART_ROWS;
+  const fits = (s: { chars: number; rows: number }) =>
+    s.chars <= maxChars && s.rows <= PART_ROWS;
   if (!text || st.pageImages?.length || fits(sizeOf(text))) return [st];
 
   const pages = text.split(/\n(?=--- page \d+ ---)/);
@@ -40,7 +45,11 @@ export function splitStatement(st: Statement, maxChars = PART_CHARS): Statement[
     size = { chars: 0, rows: 0 };
   };
   const add = (piece: string, s: { chars: number; rows: number }) => {
-    if (current && !fits({ chars: size.chars + s.chars + 1, rows: size.rows + s.rows })) flush();
+    if (
+      current &&
+      !fits({ chars: size.chars + s.chars + 1, rows: size.rows + s.rows })
+    )
+      flush();
     current += (current ? "\n" : "") + piece;
     size = { chars: size.chars + s.chars + 1, rows: size.rows + s.rows };
   };
@@ -52,12 +61,22 @@ export function splitStatement(st: Statement, maxChars = PART_CHARS): Statement[
   flush();
   if (chunks.length < 2) return [st];
 
-  const top = text.split("\n").filter((l) => l.trim() && !/^--- page \d+ ---$/.test(l.trim()));
+  const top = text
+    .split("\n")
+    .filter((l) => l.trim() && !/^--- page \d+ ---$/.test(l.trim()));
   const firstLine = top.findIndex((l) => STARTS_WITH_DATE.test(l));
-  const header = top.slice(0, Math.min(HEADER_LINES, firstLine === -1 ? HEADER_LINES : firstLine)).join("\n");
+  const header = top
+    .slice(
+      0,
+      Math.min(HEADER_LINES, firstLine === -1 ? HEADER_LINES : firstLine),
+    )
+    .join("\n");
   return chunks.map((chunk, i) => ({
     ...st,
-    text: i === 0 ? chunk : `[Statement header, repeated from page 1]\n${header}\n[Lines of this part]\n${chunk}`,
+    text:
+      i === 0
+        ? chunk
+        : `[Statement header, repeated from page 1]\n${header}\n[Lines of this part]\n${chunk}`,
     part: { index: i + 1, count: chunks.length },
   }));
 }

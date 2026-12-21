@@ -17,6 +17,9 @@ export const COMMITMENT_KINDS = [
 ] as const;
 export type CommitmentKind = (typeof COMMITMENT_KINDS)[number];
 export const COMMITMENT_EVERY = ["month", "year"] as const;
+/** How a debt is charged: on what is still owed (cards, house, loans), flat (hire purchase), or not at all. */
+export const INTEREST_TYPES = ["reducing", "flat", "none"] as const;
+export type InterestType = (typeof INTEREST_TYPES)[number];
 export type CommitmentEvery = (typeof COMMITMENT_EVERY)[number];
 
 export type Commitment = {
@@ -29,6 +32,8 @@ export type Commitment = {
   account: string; // '' = not said
   lastPayment: string; // YYYY-MM of the last payment (installments, plans with an end), '' = ongoing
   owedTotal: number; // debts: still owed in total, 0 = n/a
+  interestRate?: number; // debts: % a year (0 = no interest, e.g. a 0% installment); undefined = not known
+  interestType?: InterestType; // undefined = not said (0% → none, else reducing)
   status: "active" | "ended";
   note: string;
   updatedAt: string;
@@ -185,6 +190,12 @@ export function describeCommitments(
             ? `, last payment ${monthName(c.lastPayment)}${left !== undefined ? ` (${left} left)` : ""}`
             : "") +
           (c.owedTotal ? `, still owed ${baht(c.owedTotal)}` : "") +
+          (c.interestRate !== undefined
+            ? `, interest ${c.interestRate}%${c.interestType === "flat" ? " flat" : " a year"}`
+            : "") +
+          (c.interestType
+            ? ` (${c.interestType === "reducing" ? "on what is owed" : c.interestType === "flat" ? "flat rate, hire purchase" : "no interest"})`
+            : "") +
           (c.note ? ` — ${c.note}` : ""),
       );
     }

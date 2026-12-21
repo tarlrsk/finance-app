@@ -64,6 +64,8 @@ export function describeStep(
         return r.removed
           ? `No longer: “${str(i.text)}”`
           : `For now: “${str(i.text)}”`;
+      case "plan_debts":
+        return `Worked out a debt plan${Number(i.extra_per_month) > 0 ? ` with ${baht(i.extra_per_month)} extra a month` : ""}: debt-free ${str((r.plan as { debt_free?: string })?.debt_free)}`;
       case "read_month_totals":
         return `Added up ${str(i.month)}: spent ${baht(r.spent)}, income ${baht(r.income)}`;
       case "import_statement": {
@@ -137,6 +139,7 @@ const LABELS: Record<string, string> = {
   update_transaction: "Update",
   search_transactions: "Search",
   read_month_totals: "Add up",
+  plan_debts: "Debt plan",
   import_statement: "Read statement",
   decide_matches: "Compare duplicates",
   resolve_review: "Review item",

@@ -5,7 +5,11 @@ import { APP_NAME, APP_SHORT_NAME } from "@/lib/app-name";
 export const metadata: Metadata = {
   title: APP_NAME,
   description: "Track spending by chatting, in Thai or English.",
-  appleWebApp: { capable: true, title: APP_SHORT_NAME, statusBarStyle: "default" },
+  appleWebApp: {
+    capable: true,
+    title: APP_SHORT_NAME,
+    statusBarStyle: "default",
+  },
   icons: { apple: "/apple-touch-icon.png" },
 };
 

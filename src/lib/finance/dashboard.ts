@@ -89,14 +89,12 @@ export function buildDashboard(
       today >= t.from && today <= t.to ? daysBetween(today, t.to) + 1 : 0,
     days: daysBetween(t.from, t.to) + 1,
     sameTimeLastMonth,
-    months: maker
-      .trend(currentMonth, TREND_MONTHS, "")
-      .points.map((p) => ({
-        month: p.month,
-        from: p.from,
-        to: p.to,
-        spent: p.amount,
-      })),
+    months: maker.trend(currentMonth, TREND_MONTHS, "").points.map((p) => ({
+      month: p.month,
+      from: p.from,
+      to: p.to,
+      spent: p.amount,
+    })),
     budget,
     categories: maker.categories(shown),
     commitments:

@@ -39,7 +39,8 @@ export async function refreshGoogleToken(token: JWT): Promise<JWT> {
       expires_in?: number;
       refresh_token?: string;
     };
-    if (!res.ok || !data.access_token) throw new Error(`refresh failed: ${res.status}`);
+    if (!res.ok || !data.access_token)
+      throw new Error(`refresh failed: ${res.status}`);
     return {
       ...token,
       accessToken: data.access_token,
@@ -84,7 +85,8 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
       if (trigger === "update" && typeof session?.spreadsheetId === "string") {
         return { ...token, spreadsheetId: session.spreadsheetId };
       }
-      if (token.expiresAt && Date.now() / 1000 < token.expiresAt - 60) return token;
+      if (token.expiresAt && Date.now() / 1000 < token.expiresAt - 60)
+        return token;
       return refreshGoogleToken(token);
     },
     session({ session, token }) {

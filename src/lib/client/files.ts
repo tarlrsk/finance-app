@@ -3,15 +3,27 @@
 // its text is read page by page, and only that text (or page pictures) is sent.
 import type { Attachments } from "@/lib/chat-protocol";
 import { MAX_STATEMENT_PAGES, MAX_STATEMENT_TEXT } from "@/lib/chat-protocol";
-import { linesFromPieces, textLooksReadable, type TextPiece } from "@/lib/client/pdf-text";
+import {
+  linesFromPieces,
+  textLooksReadable,
+  type TextPiece,
+} from "@/lib/client/pdf-text";
 
 type Image = NonNullable<Attachments["images"]>[number];
 export type Statement = NonNullable<Attachments["statement"]>;
 
 /** Shrinks a photo to at most `maxSide` pixels as JPEG (Claude reads ~1500 px well; smaller is faster to send). */
-export async function shrinkImage(file: Blob, maxSide = 1568, quality = 0.82): Promise<Image> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => {
-    throw new Error("This photo format can't be read. Try a screenshot or JPEG.");
+export async function shrinkImage(
+  file: Blob,
+  maxSide = 1568,
+  quality = 0.82,
+): Promise<Image> {
+  const bitmap = await createImageBitmap(file, {
+    imageOrientation: "from-image",
+  }).catch(() => {
+    throw new Error(
+      "This photo format can't be read. Try a screenshot or JPEG.",
+    );
   });
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
@@ -19,25 +31,39 @@ export async function shrinkImage(file: Blob, maxSide = 1568, quality = 0.82): P
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  return { mediaType: "image/jpeg", data: await canvasToBase64(canvas, quality) };
+  return {
+    mediaType: "image/jpeg",
+    data: await canvasToBase64(canvas, quality),
+  };
 }
 
-async function canvasToBase64(canvas: HTMLCanvasElement, quality: number): Promise<string> {
+async function canvasToBase64(
+  canvas: HTMLCanvasElement,
+  quality: number,
+): Promise<string> {
   const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the image."))), "image/jpeg", quality),
+    canvas.toBlob(
+      (b) =>
+        b ? resolve(b) : reject(new Error("Couldn't prepare the image.")),
+      "image/jpeg",
+      quality,
+    ),
   );
   return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
   let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
 export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 export class PdfPasswordError extends Error {
@@ -54,24 +80,37 @@ let pdfjsPromise: Promise<PdfJs> | undefined;
 /** Loads PDF.js and its worker only when a PDF is attached (it is large). */
 function loadPdfJs(): Promise<PdfJs> {
   pdfjsPromise ??= import("pdfjs-dist").then((pdfjs) => {
-    pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL("./pdf.worker.ts", import.meta.url), { type: "module" });
+    pdfjs.GlobalWorkerOptions.workerPort = new Worker(
+      new URL("./pdf.worker.ts", import.meta.url),
+      { type: "module" },
+    );
     return pdfjs;
   });
   return pdfjsPromise;
 }
 
 /** Reads a statement PDF in the browser. Throws PdfPasswordError when a (correct) password is needed. */
-export async function readStatement(file: File, password?: string): Promise<Statement> {
+export async function readStatement(
+  file: File,
+  password?: string,
+): Promise<Statement> {
   const pdfjs = await loadPdfJs();
   const bytes = await file.arrayBuffer();
   const fileHash = await sha256Hex(bytes);
-  const result = await extractPdf(pdfjs, new Uint8Array(bytes), password, renderPage);
+  const result = await extractPdf(
+    pdfjs,
+    new Uint8Array(bytes),
+    password,
+    renderPage,
+  );
   return { fileName: file.name.slice(0, 120), fileHash, ...result };
 }
 
 type RenderPage = (page: import("pdfjs-dist").PDFPageProxy) => Promise<Image>;
 
-async function renderPage(page: import("pdfjs-dist").PDFPageProxy): Promise<Image> {
+async function renderPage(
+  page: import("pdfjs-dist").PDFPageProxy,
+): Promise<Image> {
   const base = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: Math.min(2, 1400 / base.width) });
   const canvas = document.createElement("canvas");
@@ -98,7 +137,9 @@ export async function extractPdf(
   } catch (err) {
     const e = err as { name?: string; code?: number };
     if (e?.name === "PasswordException") {
-      throw new PdfPasswordError(e.code === pdfjs.PasswordResponses.INCORRECT_PASSWORD);
+      throw new PdfPasswordError(
+        e.code === pdfjs.PasswordResponses.INCORRECT_PASSWORD,
+      );
     }
     throw new Error("This file couldn't be opened as a PDF.");
   }
@@ -109,7 +150,17 @@ export async function extractPdf(
       const page = await doc.getPage(n);
       const content = await page.getTextContent();
       const pieces: TextPiece[] = content.items.flatMap((it) =>
-        "str" in it ? [{ str: it.str, x: it.transform[4], y: it.transform[5], width: it.width, height: it.height }] : [],
+        "str" in it
+          ? [
+              {
+                str: it.str,
+                x: it.transform[4],
+                y: it.transform[5],
+                width: it.width,
+                height: it.height,
+              },
+            ]
+          : [],
       );
       pages.push(`--- page ${n} ---\n${linesFromPieces(pieces).join("\n")}`);
     }
@@ -118,7 +169,8 @@ export async function extractPdf(
       return { pageCount, text: text.slice(0, MAX_STATEMENT_TEXT) };
     }
     const pageImages: Image[] = [];
-    for (let n = 1; n <= Math.min(pageCount, 6); n++) pageImages.push(await render(await doc.getPage(n)));
+    for (let n = 1; n <= Math.min(pageCount, 6); n++)
+      pageImages.push(await render(await doc.getPage(n)));
     return { pageCount, text: "", pageImages };
   } finally {
     await task.destroy();

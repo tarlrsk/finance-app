@@ -1,7 +1,13 @@
 // Turns the positioned text pieces of a PDF page back into lines, keeping table columns apart.
 // Pure (no PDF library) so it can be tested.
 
-export type TextPiece = { str: string; x: number; y: number; width: number; height: number };
+export type TextPiece = {
+  str: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 
 /**
  * Groups pieces into lines (top to bottom) and lays each line out left to right, padding with spaces
@@ -12,7 +18,10 @@ export function linesFromPieces(pieces: TextPiece[]): string[] {
   if (!visible.length) return [];
   const sorted = [...visible].sort((a, b) => b.y - a.y || a.x - b.x);
   const left = Math.min(...visible.map((p) => p.x));
-  const charWidth = median(visible.map((p) => p.width / [...p.str].length).filter((w) => w > 0)) || 5;
+  const charWidth =
+    median(
+      visible.map((p) => p.width / [...p.str].length).filter((w) => w > 0),
+    ) || 5;
 
   const rows: TextPiece[][] = [];
   for (const p of sorted) {
@@ -31,7 +40,12 @@ export function linesFromPieces(pieces: TextPiece[]): string[] {
       if (line) {
         const gap = p.x - end;
         const column = Math.round((p.x - left) / charWidth);
-        const pad = gap > charWidth * 1.5 ? Math.max(2, column - line.length) : gap > charWidth * 0.3 ? 1 : 0;
+        const pad =
+          gap > charWidth * 1.5
+            ? Math.max(2, column - line.length)
+            : gap > charWidth * 0.3
+              ? 1
+              : 0;
         line += " ".repeat(pad);
       } else {
         line = " ".repeat(Math.max(0, Math.round((p.x - left) / charWidth)));
@@ -57,7 +71,9 @@ export function textLooksReadable(text: string): boolean {
   const chars = [...text.replace(/\s/g, "")];
   if (chars.length < 40) return false;
   const digits = chars.filter((c) => /\d/.test(c)).length;
-  const broken = chars.filter((c) => /[\uFFFD\uE000-\uF8FF\u0000-\u001F]/.test(c)).length;
+  const broken = chars.filter((c) =>
+    /[\uFFFD\uE000-\uF8FF\u0000-\u001F]/.test(c),
+  ).length;
   const letters = chars.filter((c) => /[A-Za-z\u0E00-\u0E7F]/.test(c)).length;
   return digits >= 10 && letters >= 10 && broken / chars.length < 0.02;
 }

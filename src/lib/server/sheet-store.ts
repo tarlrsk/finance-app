@@ -13,6 +13,8 @@ import type { CategoryKind, CategoryRow } from "@/lib/finance/categories";
 import {
   COMMITMENT_EVERY,
   COMMITMENT_KINDS,
+  INTEREST_TYPES,
+  type InterestType,
   type Commitment,
   type CommitmentEvery,
   type CommitmentKind,
@@ -728,8 +730,24 @@ function toCommitment(c: Cell[], row: number): Commitment {
     status: text(c[9]).toLowerCase() === "ended" ? "ended" : "active",
     note: text(c[10]),
     updatedAt: dateTimeOf(c[11]),
+    interestRate: rateOf(c[12]),
+    interestType: (INTEREST_TYPES as readonly string[]).includes(
+      text(c[13]).toLowerCase(),
+    )
+      ? (text(c[13]).toLowerCase() as InterestType)
+      : undefined,
     row,
   };
+}
+
+/** "16", 16 or "16%" (Sheets may keep a typed "16%" as 0.16): % a year. Blank or not a number: unknown. */
+function rateOf(c: Cell): number | undefined {
+  const raw = text(c).replace("%", "").trim();
+  if (raw === "") return undefined;
+  let n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  if (typeof c === "number" && n > 0 && n < 1) n *= 100;
+  return n > 100 ? undefined : Math.round(n * 100) / 100;
 }
 
 function commitmentCells(x: Commitment): Cell[] {
@@ -746,5 +764,7 @@ function commitmentCells(x: Commitment): Cell[] {
     x.status,
     asText(x.note),
     x.updatedAt,
+    x.interestRate ?? "",
+    x.interestType ?? "",
   ];
 }

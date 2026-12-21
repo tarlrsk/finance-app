@@ -69,6 +69,8 @@ export const TABS = {
     "Status",
     "Note",
     "Updated at",
+    "Interest % a year",
+    "Interest type",
   ],
   Shared: [
     "ID",

@@ -26,8 +26,10 @@ export async function requireUser(req: Request): Promise<SignedInUser> {
   // auth() runs the jwt callback, which refreshes an expired Google token and saves it in the cookie.
   const session = await auth();
   if (!session?.user?.email) throw new AuthError(401, "Not signed in");
-  if (session.error === "RefreshFailed") throw new AuthError(401, "Google sign-in expired");
-  if (!isAllowedEmail(session.user.email)) throw new AuthError(403, "This account is not allowed");
+  if (session.error === "RefreshFailed")
+    throw new AuthError(401, "Google sign-in expired");
+  if (!isAllowedEmail(session.user.email))
+    throw new AuthError(403, "This account is not allowed");
 
   let token = await getToken({
     req,
@@ -38,7 +40,8 @@ export async function requireUser(req: Request): Promise<SignedInUser> {
   // The cookie on this request may still hold the old token; refresh in memory if so.
   if (!token.expiresAt || Date.now() / 1000 >= token.expiresAt - 60) {
     token = await refreshGoogleToken(token);
-    if (token.error || !token.accessToken) throw new AuthError(401, "Google sign-in expired");
+    if (token.error || !token.accessToken)
+      throw new AuthError(401, "Google sign-in expired");
   }
 
   return {
@@ -50,5 +53,8 @@ export async function requireUser(req: Request): Promise<SignedInUser> {
 }
 
 export function authErrorResponse(err: AuthError): Response {
-  return Response.json({ error: err.message, signIn: err.status === 401 }, { status: err.status });
+  return Response.json(
+    { error: err.message, signIn: err.status === 401 },
+    { status: err.status },
+  );
 }

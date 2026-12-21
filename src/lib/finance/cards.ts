@@ -149,16 +149,14 @@ export class CardMaker {
       rows.length > MAX_LINES
         ? [
             ...rows.slice(0, MAX_LINES - 1),
-            rows
-              .slice(MAX_LINES - 1)
-              .reduce(
-                (o, r) => ({
-                  category: EVERYTHING_ELSE,
-                  a: o.a + r.a,
-                  b: o.b + r.b,
-                }),
-                { category: EVERYTHING_ELSE, a: 0, b: 0 },
-              ),
+            rows.slice(MAX_LINES - 1).reduce(
+              (o, r) => ({
+                category: EVERYTHING_ELSE,
+                a: o.a + r.a,
+                b: o.b + r.b,
+              }),
+              { category: EVERYTHING_ELSE, a: 0, b: 0 },
+            ),
           ]
         : rows;
     return {

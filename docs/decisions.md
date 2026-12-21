@@ -370,3 +370,13 @@ light `--background #f2f2f7`, `--muted #e9e9ee`, `--border #e0e0e5`, `--foregrou
 glass shadow `rgb(0 0 0 / 0.1)` and `/ 0.07`; dark `--background #000000`, `--surface #1c1c1e`, `--muted #2c2c2e`,
 `--border #38383a`, `--foreground #f5f5f7`, `--subtle #98989d`, `--seg-on #5a5a5e`. Green, chart colors and
 layout stay as they are.
+
+**2026-12-21 · Debt math in code, three ways a debt is charged, no laws in code** — by: user
+The AI decides (which type a debt is, what to advise, what to ask); code does the arithmetic (plan_debts),
+like Claude's code tool, because long interest sums done "in the head" go wrong. Three types: interest on what
+is still owed (cards, house, personal loans; default), flat (car/motorbike hire purchase: interest is inside the
+installments, never gets extra money; early payoff depends on the contract's discount), none (0%, family).
+No legal rules (caps, discounts) are coded: the numbers come from the user's contract, and the AI checks a legal
+rule on the web or sends the user to the lender instead of stating it from memory. A code runner for unusual
+cases (refinancing, rate changes) can come later if needed.
+

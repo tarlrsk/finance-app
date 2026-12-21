@@ -22,6 +22,7 @@ import {
   lastPaymentFrom,
   paymentsLeft,
   summarize,
+  INTEREST_TYPES,
 } from "@/lib/finance/commitments";
 import {
   DEFAULT_ACCOUNT_KEY,
@@ -29,6 +30,7 @@ import {
   reviewLine,
 } from "@/lib/finance/model";
 import { MONTH_START_KEY, startDayOf } from "@/lib/finance/periods";
+import { debtsOf, planDebts } from "@/lib/finance/debts";
 import {
   MAX_SEARCH,
   matchTransactions,
@@ -424,6 +426,17 @@ export function buildTools(): Tool[] {
       },
     ),
     plainTool(
+      "plan_debts",
+      "Work out paying off the user's debts (from Commitments: owed, interest rate, payment), highest interest first, with extra money each month on top of today's payments; the payment of each debt paid off moves to the next one. Returns, for today's payments and for the plan: when each debt and all of them are paid off, and the interest. Use for 'which debt first', 'when am I debt free', 'what if I pay 2,000 more'. Quote its numbers; never work out interest yourself.",
+      {
+        extra_per_month: {
+          type: "number",
+          description:
+            "Baht a month on top of today's payments (0 = just today's payments, with paid-off payments moving on).",
+        },
+      },
+    ),
+    plainTool(
       "show_chart",
       "Show a card in the chat, computed from the sheet: 'budget' (spent vs budget per category, days left), 'categories' (spending by category for a month), 'trend' (spending per month for the last few months, all or one category), 'compare' (a month against the one before, by category). The card shows the numbers, so your reply only needs the takeaway.",
       {
@@ -567,6 +580,17 @@ export function buildTools(): Tool[] {
           type: "number",
           description: "Debts: how much is still owed in total, else 0.",
         },
+        interest_rate: {
+          type: "number",
+          description:
+            "Debts and installments: the interest rate in % from the user's contract or statement (credit card 16 → 16; a car hire purchase 'flat 2.79%' → 2.79; a 0% installment → 0). -1 when the user hasn't said (keeps what is saved).",
+        },
+        interest_type: {
+          type: "string",
+          enum: ["", ...INTEREST_TYPES],
+          description:
+            "How it is charged: 'reducing' = on what is still owed (credit cards, house, personal loans: ลดต้นลดดอก), 'flat' = flat rate fixed for the whole contract (car / motorbike hire purchase, เช่าซื้อ), 'none' = no interest (0% installment, family). '' = not known (keeps what is saved).",
+        },
         status: { type: "string", enum: ["active", "ended"] },
         note: {
           ...str,
@@ -614,7 +638,11 @@ export function buildTools(): Tool[] {
           ...str,
           description: "A subcategory of that category, '' or null.",
         }),
-        note: nullable({ ...str, description: "Anything useful, '' or null." }),
+        note: nullable({
+          ...str,
+          description:
+            "Lasting facts about the person (e.g. 'friend from work', 'splits rent with the user'), '' or null. Not what one payment was for: that goes on the transaction.",
+        }),
         is_new: {
           type: "boolean",
           description:
@@ -820,6 +848,9 @@ const schemas = {
     status: z.enum(["active", "void"]).nullable(),
   }),
   read_month_totals: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }),
+  plan_debts: z.object({
+    extra_per_month: z.number().min(0).max(100_000_000),
+  }),
   search_transactions: z.object({
     text: z.string().max(100).nullish(),
     from: isoDate.nullish(),
@@ -912,6 +943,8 @@ const schemas = {
       .regex(/^(\d{4}-\d{2})?$/, "last_payment must be YYYY-MM or ''")
       .default(""),
     owed_total: z.number().min(0).max(100_000_000).default(0),
+    interest_rate: z.number().min(-1).max(100).default(-1),
+    interest_type: z.enum(["", ...INTEREST_TYPES]).default(""),
     status: z.enum(["active", "ended"]).default("active"),
     note: z.string().trim().max(300).default(""),
   }),
@@ -1488,6 +1521,46 @@ export function runTool(
           : {}),
       });
     }
+    case "plan_debts": {
+      const i = input as z.infer<typeof schemas.plan_debts>;
+      const debts = debtsOf(session.data, today);
+      if (!debts.length)
+        return fail(
+          "No debts saved yet. Ask the user what they owe (who, how much in total, the monthly payment and the interest rate) and save each with save_commitment.",
+        );
+      const now = planDebts(debts, today, 0, false);
+      const plan = planDebts(debts, today, i.extra_per_month, true);
+      const shape = (p: typeof plan) => ({
+        debt_free: p.debtFree ?? "not within 50 years",
+        months: p.months,
+        interest: p.interest,
+        debts: p.debts.map((d) => ({
+          name: d.name,
+          rate:
+            d.type === "none"
+              ? 0
+              : d.type === "flat"
+                ? `flat ${d.rate ?? "?"}% (interest inside the installments; never gets extra money)`
+                : (d.rate ?? "unknown (counted as 0%)"),
+          owed: d.owed,
+          payment: d.payment,
+          paid_off: d.paidOff ?? "not within 50 years",
+          interest: d.interest,
+          ...(d.stuck ? { payment_below_interest: true } : {}),
+        })),
+      });
+      return ok({
+        order: plan.debts.map((d) => d.name),
+        todays_payments: shape(now),
+        plan: { extra_per_month: i.extra_per_month, ...shape(plan) },
+        ...(now.months !== null && plan.months !== null
+          ? {
+              months_sooner: now.months - plan.months,
+              interest_saved: now.interest - plan.interest,
+            }
+          : {}),
+      });
+    }
     case "read_month_totals": {
       const i = input as z.infer<typeof schemas.read_month_totals>;
       const cats = session.categories;
@@ -1969,6 +2042,11 @@ export function runTool(
           lastPayment,
           owedTotal:
             i.owed_total || (i.status === "ended" ? 0 : (old?.owedTotal ?? 0)),
+          interestRate:
+            i.interest_rate >= 0
+              ? Math.round(i.interest_rate * 100) / 100
+              : old?.interestRate,
+          interestType: i.interest_type || old?.interestType,
           status: i.status,
           note: i.note || old?.note || "",
         },
