@@ -169,7 +169,9 @@ Answer them → "review items settled". Import the same PDF again → "already i
       "อาหารมั้ง" is enough); AI checks (tests-ai/answers.ai.ts, 3 checks) pass on Haiku
 
 ## Extra — dashboard
-- [x] "Chat | Overview" switch in the header; the chat stays mounted (a reply keeps streaming, typed text stays)
+- [x] Chat / Overview tab bar at the bottom (hidden while the keyboard is up); the chat stays mounted (a reply
+      keeps streaming, typed text stays). Buttons at least 44 pt
+- [ ] Glass look on the bars, text box and menu (light and dark)
 - [x] Overview of one month, from the sheet by code (no AI, free): spent with last month at the same point, income
       and what's left, days left, what's waiting (review items, money owed each way, the list in progress),
       budgets, where it went, the last 6 months (tap a month), regular payments due

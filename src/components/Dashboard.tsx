@@ -139,7 +139,7 @@ export function Dashboard({
         />
       </div>
 
-      <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
         {data && (
           <Months
             data={data}
@@ -152,7 +152,7 @@ export function Dashboard({
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
             <span className="text-subtle">{error}</span>
             <button
-              className="shrink-0 font-medium text-accent"
+              className="-my-3 shrink-0 py-3 pl-3 font-medium text-accent"
               onClick={refresh}
             >
               Try again
@@ -200,7 +200,7 @@ export function Dashboard({
                 : ""}
               {" · "}
               <button
-                className="underline"
+                className="-my-3 py-3 underline"
                 onClick={refresh}
                 disabled={loading}
               >
@@ -300,7 +300,7 @@ function Months({
             role="tab"
             aria-selected={on}
             onClick={() => onPick(m.month)}
-            className={`shrink-0 snap-end rounded-full px-4 py-1.5 text-sm transition-colors active:scale-[0.97] ${
+            className={`flex h-11 shrink-0 snap-end items-center rounded-full px-4 text-sm transition-[colors,transform] active:scale-[0.97] ${
               on
                 ? "bg-foreground text-background font-medium"
                 : "bg-surface border border-border text-subtle"
@@ -571,7 +571,7 @@ function Trend({
         ))}
       </div>
       <button
-        className="mt-2 text-xs text-subtle underline"
+        className="mt-0.5 -mb-2 py-3 pr-3 text-xs text-subtle underline"
         onClick={() => setTable((t) => !t)}
       >
         {table ? "Hide numbers" : "Show numbers"}

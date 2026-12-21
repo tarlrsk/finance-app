@@ -119,6 +119,10 @@ export function Chat({
   const resizingUntil = useRef(0); // scroll events while the keyboard moves aren't the user's
   const closedByDrag = useRef(false); // the user dragged the messages: let them read, don't jump to the bottom
   const [keyboard, setKeyboard] = useState(false); // up while a text box is selected on a phone
+  // The flag is also put on the page straight away in the focus event (not on React's next render), so the
+  // tab bar is gone before iOS measures where to slide the page: otherwise it sits between the text box and
+  // the keyboard as a gap.
+  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const vv = window.visualViewport;
     let frame = 0;
@@ -146,11 +150,13 @@ export function Chat({
         stickToBottom.current =
           el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       resizingUntil.current = Date.now() + 800;
+      rootRef.current?.setAttribute("data-keyboard", "");
       setKeyboard(true);
     };
     const onBlur = (e: FocusEvent) => {
       if (!touch || !isTextBox(e.target)) return;
       resizingUntil.current = Date.now() + 800;
+      rootRef.current?.removeAttribute("data-keyboard");
       setKeyboard(false);
       if (closedByDrag.current)
         setTimeout(() => (closedByDrag.current = false), 1000);
@@ -397,44 +403,24 @@ export function Chat({
 
   return (
     <div
+      ref={rootRef}
       className="flex h-dvh flex-col"
       // With the keyboard up, the home-bar space under the text box is covered anyway: drop it (see .composer).
       data-keyboard={keyboard ? "" : undefined}
     >
-      <header className="flex items-center gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
+      <header className="flex items-center gap-1 border-b border-border pr-2 pl-4 pt-[env(safe-area-inset-top)]">
         <div className="flex h-14 flex-1 items-center gap-2">
           <span className="flex size-8 items-center justify-center rounded-lg bg-accent font-semibold text-accent-foreground">
             ฿
           </span>
-          <span className="hidden font-semibold sm:inline">{APP_NAME}</span>
-          <div
-            role="tablist"
-            aria-label="View"
-            className="ml-1 flex rounded-[10px] bg-muted p-0.5 text-sm"
-          >
-            {(["chat", "dashboard"] as const).map((v) => (
-              <button
-                key={v}
-                role="tab"
-                aria-selected={view === v}
-                onClick={() => show(v)}
-                className={`rounded-lg px-3.5 py-1 transition-all duration-200 ${
-                  view === v
-                    ? "bg-surface font-medium text-foreground shadow-sm"
-                    : "text-subtle"
-                }`}
-              >
-                {v === "chat" ? "Chat" : "Overview"}
-              </button>
-            ))}
-          </div>
+          <span className="font-semibold">{APP_NAME}</span>
           {offline && <span className="text-xs text-subtle">· offline</span>}
         </div>
         <a
           href={boot.sheet.url}
           target="_blank"
           rel="noreferrer"
-          className="rounded-full p-2 text-subtle hover:bg-muted"
+          className="flex size-11 items-center justify-center rounded-full text-subtle hover:bg-muted active:bg-muted"
           aria-label="Open my Google Sheet"
           title="Open my Google Sheet"
         >
@@ -442,7 +428,7 @@ export function Chat({
         </a>
         <div className="relative">
           <button
-            className="rounded-full p-2 text-subtle hover:bg-muted"
+            className="flex size-11 items-center justify-center rounded-full text-subtle hover:bg-muted active:bg-muted"
             aria-label="Menu"
             onClick={() => setMenuOpen((o) => !o)}
           >
@@ -458,7 +444,7 @@ export function Chat({
               <div className="absolute right-0 z-20 mt-1 w-64 rounded-xl border border-border bg-surface p-1 shadow-lg">
                 <div className="px-3 py-2 text-sm text-subtle">{email}</div>
                 <button
-                  className="w-full rounded-lg px-3 py-2 text-left hover:bg-muted"
+                  className="w-full rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
                   onClick={() => {
                     if (
                       confirm(
@@ -476,7 +462,7 @@ export function Chat({
                 <form action={signOutOfApp} onSubmit={() => forgetCachedBoot()}>
                   <button
                     type="submit"
-                    className="w-full rounded-lg px-3 py-2 text-left hover:bg-muted"
+                    className="w-full rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
                   >
                     Sign out
                   </button>
@@ -575,7 +561,7 @@ export function Chat({
         </div>
 
         {workList && (
-          <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-6 pt-2 text-xs text-subtle">
+          <div className="mx-auto flex min-h-11 w-full max-w-2xl items-center gap-2 pr-3 pl-6 pt-1 text-xs text-subtle">
             <span className="truncate">
               {[
                 workList.title
@@ -591,7 +577,7 @@ export function Chat({
               onClick={() =>
                 void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
               }
-              className="ml-auto shrink-0 rounded-full px-2 py-1 text-sm active:scale-95 disabled:opacity-40"
+              className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full text-sm active:bg-muted disabled:opacity-40"
             >
               ✕
             </button>
@@ -604,7 +590,67 @@ export function Chat({
           onStop={() => abortRef.current?.abort()}
         />
       </div>
+      <TabBar view={view} onPick={show} />
     </div>
+  );
+}
+
+/** Chat / Overview at the bottom, where the thumb is. Hidden while the keyboard is up (see .tabbar). */
+function TabBar({
+  view,
+  onPick,
+}: {
+  view: "chat" | "dashboard";
+  onPick: (v: "chat" | "dashboard") => void;
+}) {
+  const tabs = [
+    { id: "chat", label: "Chat", icon: <ChatTabIcon /> },
+    { id: "dashboard", label: "Overview", icon: <OverviewTabIcon /> },
+  ] as const;
+  return (
+    <nav className="tabbar flex justify-center px-4 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div
+        role="tablist"
+        aria-label="View"
+        className="flex gap-1 rounded-full border border-border bg-surface p-1 shadow-sm"
+      >
+        {tabs.map((t) => {
+          const on = view === t.id;
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={on}
+              onClick={() => onPick(t.id)}
+              className={`flex h-[52px] w-28 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors duration-150 active:scale-95 motion-safe:transition-[colors,transform] ${
+                on ? "bg-foreground/[0.07] text-accent" : "text-subtle"
+              }`}
+            >
+              {t.icon}
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
+function ChatTabIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-6" fill="currentColor" aria-hidden>
+      <path d="M12 3C6.5 3 2 6.8 2 11.5c0 2.4 1.2 4.6 3.1 6.1L4 21l4.2-1.9c1.2.4 2.5.6 3.8.6 5.5 0 10-3.8 10-8.6S17.5 3 12 3z" />
+    </svg>
+  );
+}
+
+function OverviewTabIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-6" fill="currentColor" aria-hidden>
+      <rect x="3" y="12" width="4" height="9" rx="1" />
+      <rect x="10" y="7" width="4" height="14" rx="1" />
+      <rect x="17" y="3" width="4" height="18" rx="1" />
+    </svg>
   );
 }
 
@@ -817,7 +863,7 @@ function Steps({
   return (
     <div className="flex flex-col gap-1 text-xs text-subtle">
       <button
-        className="flex items-center gap-1 self-start py-1"
+        className="-my-2 flex items-center gap-1 self-start py-3 pr-3"
         aria-expanded={open}
         onClick={() => setChoice(!open)}
       >
@@ -1201,7 +1247,7 @@ function Composer({
   }
 
   return (
-    <div className="composer px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div className="composer px-3 pt-2 pb-2">
       {hint && (
         <p
           className="mx-auto mb-1.5 max-w-2xl px-3 text-xs text-subtle"
@@ -1262,7 +1308,7 @@ function Composer({
             disabled={disabled || streaming}
             aria-label="Attach a slip photo or a PDF statement"
             title="Slip / receipt photo, or PDF statement"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full text-subtle hover:bg-muted disabled:opacity-30"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full text-subtle hover:bg-muted disabled:opacity-30"
           >
             <PaperclipIcon />
           </button>
@@ -1305,7 +1351,7 @@ function Composer({
             <button
               onClick={onStop}
               aria-label="Stop"
-              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
             >
               <span className="size-3 rounded-sm bg-background" />
             </button>
@@ -1314,7 +1360,7 @@ function Composer({
               onClick={submit}
               disabled={!canSend}
               aria-label="Send"
-              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-30"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-30"
             >
               <ArrowUpIcon />
             </button>
@@ -1395,7 +1441,7 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
     <button
       onClick={onClick}
       aria-label="Remove"
-      className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/70 text-xs text-background"
+      className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/70 text-xs text-background before:absolute before:-inset-3 before:content-['']"
     >
       ×
     </button>

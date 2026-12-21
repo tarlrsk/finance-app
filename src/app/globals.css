@@ -49,7 +49,9 @@
   --color-status-critical: var(--status-critical);
   /* The phone's own fonts (native look, nothing to download): SF Pro + the iPhone's Thai font on iPhone,
      Roboto + Noto Sans Thai on Android, Segoe UI + Leelawadee UI on Windows. */
-  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Noto Sans Thai", "Leelawadee UI", sans-serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto,
+    "Noto Sans Thai", "Leelawadee UI", sans-serif;
 }
 
 html,
@@ -111,12 +113,11 @@ body {
   animation: blink 1.2s infinite;
 }
 
-/* Keyboard open (Chat sets data-keyboard): no home-bar space under the text box. */
-.composer {
-  transition: padding-bottom 0.2s ease-out;
-}
-[data-keyboard] .composer {
-  padding-bottom: 0.5rem;
+/* Keyboard open (Chat sets data-keyboard as the text box is focused): the tab bar goes at once, no
+   animation, so nothing sits between the text box and the keyboard and nothing moves while iOS slides
+   the page. */
+[data-keyboard] .tabbar {
+  display: none;
 }
 
 /* Follow the iPhone's text size (Settings → Display & Brightness → Text Size), like its own apps: sizes in
