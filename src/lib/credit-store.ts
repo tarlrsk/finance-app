@@ -5,11 +5,13 @@
 // Emails are never stored readable: a person is known by an id made from their email with the app's
 // secret (HMAC), and their name and email are stored locked (AES-GCM) so the owner's page can show them.
 //
-//   fc:settings              hash  rate · start · warn · ready
+// Money is in micro-dollars (millionths of a US dollar), whole numbers.
+//
+//   fc:settings              hash  start_micros · warn_micros · ready
 //   fc:people                set   ids of everyone invited ("p" + 23 hex characters)
-//   fc:person:<id>           hash  plan · credit (satang) · name (locked) · email (locked) · since · seen
-//   fc:used:<id>:<YYYY-MM>   int   satang of AI used that month (deletes itself after ~13 months)
-//   fc:history:<id>          list  last 100 changes, newest first (the owner's sheet keeps them all)
+//   fc:person:<id>           hash  plan · micros (credit left) · name (locked) · email (locked) · since · seen
+//   fc:spent:<id>:<YYYY-MM>  int   micro-dollars of AI used that month (deletes itself after ~13 months)
+//   fc:log:<id>              list  last 100 changes, newest first (the owner's sheet keeps them all)
 import {
   createCipheriv,
   createDecipheriv,
@@ -20,8 +22,8 @@ import {
 import {
   DEFAULT_SETTINGS,
   normalEmail,
-  satangFor,
-  toBaht,
+  microsFor,
+  toDollars,
   type CreditSettings,
   type CreditStatus,
   type HistoryEntry,
@@ -57,7 +59,7 @@ export type Access =
       admin: boolean;
       id: string | null; // null: no store (local development)
       plan: Plan;
-      credit: number | null; // satang left; null = unlimited
+      credit: number | null; // micro-dollars left; null = unlimited
       settings: CreditSettings;
     };
 
@@ -140,8 +142,8 @@ export class CreditStore {
     settings: () => `${this.p}settings`,
     people: () => `${this.p}people`,
     person: (id: string) => `${this.p}person:${id}`,
-    used: (id: string, month: string) => `${this.p}used:${id}:${month}`,
-    history: (id: string) => `${this.p}history:${id}`,
+    used: (id: string, month: string) => `${this.p}spent:${id}:${month}`,
+    history: (id: string) => `${this.p}log:${id}`,
   };
 
   private need(): Kv {
@@ -160,22 +162,18 @@ export class CreditStore {
         : d;
     };
     return {
-      rate: num(s?.rate, DEFAULT_SETTINGS.rate),
-      start: num(s?.start, DEFAULT_SETTINGS.start),
-      warn: num(s?.warn, DEFAULT_SETTINGS.warn),
+      start: num(s?.start_micros, DEFAULT_SETTINGS.start),
+      warn: num(s?.warn_micros, DEFAULT_SETTINGS.warn),
       ready: s?.ready === "1" || s?.ready === 1,
     };
   }
 
   async saveSettings(s: CreditSettings): Promise<void> {
-    if (!(s.rate > 0 && s.rate <= 1000))
-      throw new CreditError("Rate must be between 1 and 1000.");
     if (!(s.start >= 0) || !(s.warn >= 0))
       throw new CreditError("Amounts can't be negative.");
     await this.need().hset(this.k.settings(), {
-      rate: s.rate,
-      start: Math.round(s.start),
-      warn: Math.round(s.warn),
+      start_micros: Math.round(s.start),
+      warn_micros: Math.round(s.warn),
       ready: "1",
     });
   }
@@ -227,7 +225,7 @@ export class CreditStore {
           admin,
           id,
           plan,
-          credit: plan === "prepaid" ? Number(person.credit ?? 0) || 0 : null,
+          credit: plan === "prepaid" ? Number(person.micros ?? 0) || 0 : null,
           settings,
         };
       }
@@ -276,15 +274,15 @@ export class CreditStore {
     return {
       admin: access.admin,
       plan: access.plan,
-      left: access.credit === null ? null : toBaht(access.credit),
-      used: toBaht(used),
-      low: toBaht(access.settings.warn),
+      left: access.credit === null ? null : toDollars(access.credit),
+      used: toDollars(used),
+      low: toDollars(access.settings.warn),
     };
   }
 
   /**
    * Takes one reply's cost off a prepaid person's credit and adds it to this month's use (everyone,
-   * owners included, so the page shows what each person costs). Returns the satang left, or null.
+   * owners included, so the page shows what each person costs). Returns the micro-dollars left, or null.
    */
   async charge(
     access: Extract<Access, { allowed: true }>,
@@ -292,14 +290,14 @@ export class CreditStore {
     month: string,
   ): Promise<number | null> {
     if (!this.kv || !access.id) return null;
-    const satang = satangFor(usd, access.settings.rate);
-    if (!satang) return access.credit;
+    const micros = microsFor(usd);
+    if (!micros) return access.credit;
     const used = this.k.used(access.id, month);
     const [left] = await Promise.all([
       access.plan === "prepaid"
-        ? this.kv.hincrby(this.k.person(access.id), "credit", -satang)
+        ? this.kv.hincrby(this.k.person(access.id), "micros", -micros)
         : Promise.resolve(null),
-      this.kv.incrby(used, satang).then(() => this.kv!.expire(used, USED_TTL)),
+      this.kv.incrby(used, micros).then(() => this.kv!.expire(used, USED_TTL)),
     ]);
     return left;
   }
@@ -329,8 +327,9 @@ export class CreditStore {
           email: this.unlock(p.email),
           admin: false,
           plan,
-          left: plan === "prepaid" ? toBaht(Number(p.credit ?? 0) || 0) : null,
-          used: toBaht(Number(used) || 0),
+          left:
+            plan === "prepaid" ? toDollars(Number(p.micros ?? 0) || 0) : null,
+          used: toDollars(Number(used) || 0),
           since: typeof p.since === "string" ? p.since : undefined,
           seen: Boolean(p.seen),
         };
@@ -347,7 +346,7 @@ export class CreditStore {
           admin: true,
           plan: "unlimited",
           left: null,
-          used: toBaht(Number(used) || 0),
+          used: toDollars(Number(used) || 0),
           seen: true,
         };
       }),
@@ -387,7 +386,7 @@ export class CreditStore {
       throw new CreditError("That person isn't on the list any more.");
     return {
       plan: p.plan as Plan,
-      credit: Number(p.credit ?? 0) || 0,
+      credit: Number(p.micros ?? 0) || 0,
       name: this.unlock(p.name),
       email: this.unlock(p.email),
     };
@@ -414,7 +413,7 @@ export class CreditStore {
     const credit = plan === "prepaid" ? start : 0;
     await kv.hset(this.k.person(id), {
       plan,
-      credit,
+      micros: credit,
       name: this.lock(name.trim() || clean.split("@")[0]),
       email: this.lock(clean),
       since: today,
@@ -429,23 +428,23 @@ export class CreditStore {
     return { id, credit };
   }
 
-  /** Adds (or, with a minus amount, takes away) credit. Returns the satang now left. */
-  async topUp(id: string, satang: number, today: string) {
-    if (!Number.isInteger(satang) || satang === 0)
+  /** Adds (or, with a minus amount, takes away) credit. Returns the micro-dollars now left. */
+  async topUp(id: string, micros: number, today: string) {
+    if (!Number.isInteger(micros) || micros === 0)
       throw new CreditError("Enter an amount.");
     const who = await this.person(id);
-    const left = await this.need().hincrby(this.k.person(id), "credit", satang);
-    await this.record(id, { d: today, k: "topup", a: satang });
+    const left = await this.need().hincrby(this.k.person(id), "micros", micros);
+    await this.record(id, { d: today, k: "topup", a: micros });
     return { ...who, left };
   }
 
   /** Sets credit to an exact amount. */
-  async setCredit(id: string, satang: number, today: string) {
-    if (!Number.isInteger(satang)) throw new CreditError("Enter an amount.");
+  async setCredit(id: string, micros: number, today: string) {
+    if (!Number.isInteger(micros)) throw new CreditError("Enter an amount.");
     const who = await this.person(id);
-    await this.need().hset(this.k.person(id), { credit: satang });
-    await this.record(id, { d: today, k: "set", a: satang, was: who.credit });
-    return { ...who, left: satang, was: who.credit };
+    await this.need().hset(this.k.person(id), { micros });
+    await this.record(id, { d: today, k: "set", a: micros, was: who.credit });
+    return { ...who, left: micros, was: who.credit };
   }
 
   async setPlan(id: string, plan: Plan, today: string) {

@@ -1,7 +1,7 @@
 // Handles one chat message: a saved rule logs a quick note without AI; otherwise Claude replies
 // (Haiku for quick notes, Sonnet for questions) using the tools. Changes are written after the reply.
 import Anthropic from "@anthropic-ai/sdk";
-import { noCreditText, toBaht } from "@/lib/credit";
+import { noCreditText, toDollars } from "@/lib/credit";
 import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
 import { todayBangkok } from "@/lib/finance/dates";
 import { DEFAULT_ACCOUNT_KEY, type WriteOp } from "@/lib/finance/model";
@@ -48,7 +48,7 @@ export type ChatInput = {
   send: (e: ChatEvent) => void;
   signal?: AbortSignal;
   today?: string;
-  /** A prepaid person's AI credit (satang left, null = unlimited) and how to charge a reply to it. */
+  /** A prepaid person's AI credit (micro-dollars left, null = unlimited) and how to charge a reply to it. */
   credit?: {
     left: number | null;
     charge: (usd: number) => Promise<number | null>;
@@ -164,8 +164,11 @@ export async function runChat(input: ChatInput) {
     // 3. No AI credit left (a prepaid friend): say so instead of calling the AI, so nothing is spent.
     const credit = input.credit?.left;
     if (credit !== undefined && credit !== null && credit <= 0) {
-      send({ type: "text", text: noCreditText(toBaht(credit), isThai(last)) });
-      send({ type: "credit", left: toBaht(credit) });
+      send({
+        type: "text",
+        text: noCreditText(toDollars(credit), isThai(last)),
+      });
+      send({ type: "credit", left: toDollars(credit) });
       send({ type: "route", route: "rule" });
       return;
     }
@@ -205,7 +208,7 @@ export async function runChat(input: ChatInput) {
       if (input.credit) {
         try {
           const left = await input.credit.charge(usage.usd);
-          if (left !== null) send({ type: "credit", left: toBaht(left) });
+          if (left !== null) send({ type: "credit", left: toDollars(left) });
         } catch (err) {
           console.error(
             "credit charge failed:",

@@ -1,10 +1,10 @@
 import { z } from "zod";
 import {
-  formatBaht,
+  formatDollars,
   isEmail,
   normalEmail,
-  toBaht,
-  toSatang,
+  toDollars,
+  toMicros,
   type PeopleData,
 } from "@/lib/credit";
 import { CreditError } from "@/lib/credit-store";
@@ -23,7 +23,7 @@ import {
 
 const noStore = { "Cache-Control": "private, no-store" };
 const plan = z.enum(["prepaid", "unlimited"]);
-const baht = z.number().finite().min(-100_000).max(100_000);
+const dollars = z.number().finite().min(-10_000).max(10_000);
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -32,8 +32,16 @@ const actionSchema = z.discriminatedUnion("action", [
     name: z.string().trim().max(40),
     plan,
   }),
-  z.object({ action: z.literal("topup"), id: z.string().min(1), amount: baht }),
-  z.object({ action: z.literal("set"), id: z.string().min(1), amount: baht }),
+  z.object({
+    action: z.literal("topup"),
+    id: z.string().min(1),
+    amount: dollars,
+  }),
+  z.object({
+    action: z.literal("set"),
+    id: z.string().min(1),
+    amount: dollars,
+  }),
   z.object({ action: z.literal("plan"), id: z.string().min(1), plan }),
   z.object({
     action: z.literal("rename"),
@@ -43,9 +51,8 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), id: z.string().min(1) }),
   z.object({
     action: z.literal("settings"),
-    rate: z.number().finite().min(1).max(1000),
-    start: z.number().finite().min(0).max(100_000),
-    warn: z.number().finite().min(0).max(100_000),
+    start: z.number().finite().min(0).max(10_000),
+    warn: z.number().finite().min(0).max(10_000),
   }),
 ]);
 
@@ -63,7 +70,7 @@ async function pageData(): Promise<PeopleData> {
     return {
       month,
       people: [],
-      settings: { rate: 36, start: 50, warn: 20 },
+      settings: { start: 1.5, warn: 0.5 },
       problem:
         "Upstash isn't connected to this app yet, so invites and credit can't be kept.",
     };
@@ -74,7 +81,7 @@ async function pageData(): Promise<PeopleData> {
   return {
     month,
     people,
-    settings: { rate: s.rate, start: toBaht(s.start), warn: toBaht(s.warn) },
+    settings: { start: toDollars(s.start), warn: toDollars(s.warn) },
   };
 }
 
@@ -138,30 +145,30 @@ export async function POST(req: Request) {
             a.plan === "prepaid"
               ? "Invited · starting credit"
               : "Invited · unlimited",
-          amount: a.plan === "prepaid" ? toBaht(credit) : undefined,
-          after: a.plan === "prepaid" ? toBaht(credit) : null,
+          amount: a.plan === "prepaid" ? toDollars(credit) : undefined,
+          after: a.plan === "prepaid" ? toDollars(credit) : null,
         };
         break;
       }
       case "topup": {
-        const r = await store.topUp(a.id, toSatang(a.amount), today);
+        const r = await store.topUp(a.id, toMicros(a.amount), today);
         row = {
           date: today,
           name: r.name,
           email: r.email,
           what: a.amount < 0 ? "Correction" : "Top-up",
           amount: a.amount,
-          after: toBaht(r.left),
+          after: toDollars(r.left),
         };
         break;
       }
       case "set": {
-        const r = await store.setCredit(a.id, toSatang(a.amount), today);
+        const r = await store.setCredit(a.id, toMicros(a.amount), today);
         row = {
           date: today,
           name: r.name,
           email: r.email,
-          what: `Set credit (was ${formatBaht(toBaht(r.was))})`,
+          what: `Set credit (was ${formatDollars(toDollars(r.was))})`,
           amount: a.amount,
           after: a.amount,
         };
@@ -174,7 +181,7 @@ export async function POST(req: Request) {
           name: r.name,
           email: r.email,
           what: a.plan === "unlimited" ? "Plan → Unlimited" : "Plan → Prepaid",
-          after: a.plan === "unlimited" ? null : toBaht(r.left),
+          after: a.plan === "unlimited" ? null : toDollars(r.left),
         };
         break;
       }
@@ -190,21 +197,20 @@ export async function POST(req: Request) {
           name: r.name,
           email: r.email,
           what: "Removed",
-          after: r.plan === "prepaid" ? toBaht(r.left) : null,
+          after: r.plan === "prepaid" ? toDollars(r.left) : null,
         };
         break;
       }
       case "settings": {
         await store.saveSettings({
-          rate: a.rate,
-          start: toSatang(a.start),
-          warn: toSatang(a.warn),
+          start: toMicros(a.start),
+          warn: toMicros(a.warn),
         });
         row = {
           date: today,
           name: "",
           email: "",
-          what: `Settings: ฿${a.rate} per $1 · start ${formatBaht(a.start)} · low at ${formatBaht(a.warn)}`,
+          what: `Settings: start ${formatDollars(a.start)} · low at ${formatDollars(a.warn)}`,
         };
         break;
       }

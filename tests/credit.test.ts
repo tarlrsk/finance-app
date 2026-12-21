@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatBaht,
+  formatDollars,
   noCreditText,
-  satangFor,
-  toBaht,
-  toSatang,
+  microsFor,
+  toDollars,
+  toMicros,
 } from "@/lib/credit";
 import { CreditStore, HISTORY_KEEP, type Kv } from "@/lib/credit-store";
 
@@ -130,21 +130,24 @@ async function allowed(store: CreditStore, email: string) {
 }
 
 describe("money helpers", () => {
-  it("prices a reply in satang, never 0 when it cost something", () => {
-    expect(satangFor(0.068, 36)).toBe(245);
-    expect(satangFor(0.00001, 36)).toBe(1);
-    expect(satangFor(0, 36)).toBe(0);
-    expect(toSatang(4.5)).toBe(450);
-    expect(toBaht(-600)).toBe(-6);
+  it("counts a reply in micro-dollars, never 0 when it cost something", () => {
+    expect(microsFor(0.068)).toBe(68_000);
+    expect(microsFor(0.0000001)).toBe(1);
+    expect(microsFor(0)).toBe(0);
+    expect(toMicros(4.5)).toBe(4_500_000);
+    expect(toDollars(-180_000)).toBe(-0.18);
   });
-  it("writes baht the way the page shows it", () => {
-    expect(formatBaht(132)).toBe("฿132");
-    expect(formatBaht(4.5)).toBe("฿4.50");
-    expect(formatBaht(-6)).toBe("−฿6");
-    expect(formatBaht(1500)).toBe("฿1,500");
+  it("writes dollars the way the page shows them", () => {
+    expect(formatDollars(5)).toBe("$5");
+    expect(formatDollars(3.42)).toBe("$3.42");
+    expect(formatDollars(3.5)).toBe("$3.50");
+    expect(formatDollars(-0.18)).toBe("−$0.18");
+    expect(formatDollars(0.004)).toBe("$0.004");
+    expect(formatDollars(1500)).toBe("$1,500");
+    expect(formatDollars(0)).toBe("$0");
   });
   it("says credit is used up in the user's language", () => {
-    expect(noCreditText(-6, false)).toContain("used up (−฿6 left)");
+    expect(noCreditText(-0.18, false)).toContain("used up (−$0.18 left)");
     expect(noCreditText(0, true)).toContain("เครดิต AI หมดแล้ว");
   });
 });
@@ -200,8 +203,7 @@ describe("access", () => {
       ["You", "unlimited"],
       ["fah", "unlimited"],
     ]);
-    const fah = rows[1];
-    await s.remove(fah.id);
+    await s.remove(rows[1].id);
     expect((await s.access("fah@example.com", TODAY)).allowed).toBe(false);
   });
   it("without Upstash (local development) uses the old allow list and limits nobody", async () => {
@@ -212,30 +214,28 @@ describe("access", () => {
   it("marks when an invited person first opens the app", async () => {
     const s = make();
     await s.invite("bank@example.com", "Bank", "prepaid", TODAY);
-    expect(
-      (await s.list(MONTH, TODAY, [])).find((r) => r.name === "Bank")?.seen,
-    ).toBe(false);
+    const bank = async () =>
+      (await s.list(MONTH, TODAY, [])).find((r) => r.name === "Bank");
+    expect((await bank())?.seen).toBe(false);
     await s.access("bank@example.com", TODAY);
-    expect(
-      (await s.list(MONTH, TODAY, [])).find((r) => r.name === "Bank")?.seen,
-    ).toBe(true);
+    expect((await bank())?.seen).toBe(true);
   });
 });
 
 describe("credit", () => {
-  it("starts prepaid people with the starting credit and takes each reply's cost off", async () => {
+  it("starts prepaid people with the starting credit and takes each reply's exact cost off", async () => {
     const s = make();
     await s.invite("mint@example.com", "Mint", "prepaid", TODAY);
     const a = await allowed(s, "mint@example.com");
-    expect(a.credit).toBe(5000);
-    expect(await s.charge(a, 0.068, MONTH)).toBe(4755);
+    expect(a.credit).toBe(1_500_000);
+    expect(await s.charge(a, 0.068, MONTH)).toBe(1_432_000);
     const st = await s.status(await allowed(s, "mint@example.com"), MONTH);
     expect(st).toEqual({
       admin: false,
       plan: "prepaid",
-      left: 47.55,
-      used: 2.45,
-      low: 20,
+      left: 1.432,
+      used: 0.068,
+      low: 0.5,
     });
   });
   it("counts what unlimited people and owners use, without a balance", async () => {
@@ -243,20 +243,19 @@ describe("credit", () => {
     await s.invite("fah@example.com", "Fah", "unlimited", TODAY);
     const fah = await allowed(s, "fah@example.com");
     expect(await s.charge(fah, 0.1, MONTH)).toBeNull();
-    const owner = await allowed(s, OWNER);
-    await s.charge(owner, 1, MONTH);
+    await s.charge(await allowed(s, OWNER), 1, MONTH);
     const rows = await s.list(MONTH, TODAY, [OWNER]);
     expect(rows.map((r) => [r.name, r.left, r.used])).toEqual([
-      ["You", null, 36],
-      ["Fah", null, 3.6],
+      ["You", null, 1],
+      ["Fah", null, 0.1],
     ]);
   });
   it("lets the last reply go a little below zero", async () => {
     const s = make();
     const { id } = await s.invite("ploy@example.com", "Ploy", "prepaid", TODAY);
-    await s.setCredit(id, 400, TODAY);
+    await s.setCredit(id, 100_000, TODAY);
     const a = await allowed(s, "ploy@example.com");
-    expect(await s.charge(a, 0.3, MONTH)).toBe(400 - 1080);
+    expect(await s.charge(a, 0.3, MONTH)).toBe(-200_000);
   });
   it("tops up, sets, switches plan and keeps the history newest first", async () => {
     const s = make();
@@ -266,16 +265,16 @@ describe("credit", () => {
       "prepaid",
       "2026-11-28",
     );
-    expect((await s.topUp(id, 20000, "2026-12-01")).left).toBe(25000);
-    const set = await s.setCredit(id, 15000, "2026-12-21");
-    expect([set.was, set.left]).toEqual([25000, 15000]);
+    expect((await s.topUp(id, 5_000_000, "2026-12-01")).left).toBe(6_500_000);
+    const set = await s.setCredit(id, 4_000_000, "2026-12-21");
+    expect([set.was, set.left]).toEqual([6_500_000, 4_000_000]);
     await s.setPlan(id, "unlimited", "2026-12-21");
     expect((await allowed(s, "ploy@example.com")).credit).toBeNull();
     expect(await s.history(id)).toEqual([
       { d: "2026-12-21", k: "plan", p: "unlimited" },
-      { d: "2026-12-21", k: "set", a: 15000, was: 25000 },
-      { d: "2026-12-01", k: "topup", a: 20000 },
-      { d: "2026-11-28", k: "start", a: 5000 },
+      { d: "2026-12-21", k: "set", a: 4_000_000, was: 6_500_000 },
+      { d: "2026-12-01", k: "topup", a: 5_000_000 },
+      { d: "2026-11-28", k: "start", a: 1_500_000 },
     ]);
   });
   it("keeps only the last 100 history entries", async () => {
@@ -296,15 +295,12 @@ describe("credit", () => {
       "owner",
     );
   });
-  it("uses the owner's settings for new people and for pricing", async () => {
+  it("uses the owner's settings for new people", async () => {
     const s = make();
-    await s.saveSettings({ rate: 40, start: 0, warn: 1000 });
+    await s.saveSettings({ start: 0, warn: 250_000 });
     await s.invite("mint@example.com", "Mint", "prepaid", TODAY);
     const a = await allowed(s, "mint@example.com");
     expect(a.credit).toBe(0);
-    await s.topUp(s.idOf("mint@example.com"), 10000, TODAY);
-    expect(
-      await s.charge(await allowed(s, "mint@example.com"), 0.1, MONTH),
-    ).toBe(9600);
+    expect((await s.status(a, MONTH)).low).toBe(0.25);
   });
 });

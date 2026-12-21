@@ -15,7 +15,7 @@ import { forgetCachedBoot, type Boot } from "@/components/App";
 import { ChatCard } from "@/components/Cards";
 import { People } from "@/components/People";
 import { APP_NAME } from "@/lib/app-name";
-import { formatBaht, type CreditStatus } from "@/lib/credit";
+import { formatDollars, type CreditStatus } from "@/lib/credit";
 import {
   MAX_BODY_BYTES,
   MAX_IMAGES,
@@ -759,7 +759,7 @@ export function Chat({
                 <span className="truncate">
                   {credit.left <= 0
                     ? "AI credit used up · notes on your saved rules still save"
-                    : `AI credit running low · ${formatBaht(credit.left)} left`}
+                    : `AI credit running low · ${formatDollars(credit.left)} left`}
                 </span>
               </div>
             </div>
@@ -856,11 +856,11 @@ function CreditBox({ credit }: { credit: CreditStatus }) {
         >
           {credit.left === null
             ? "Unlimited"
-            : `${formatBaht(credit.left)} left`}
+            : `${formatDollars(credit.left)} left`}
         </span>
       </div>
       <div className="mt-1 text-xs text-subtle">
-        {formatBaht(credit.used)} used this month · notes on your saved rules
+        {formatDollars(credit.used)} used this month · notes on your saved rules
         are free
       </div>
     </div>

@@ -11,8 +11,8 @@ const HEADERS = [
   "Name",
   "Email",
   "What",
-  "Amount (฿)",
-  "Credit after (฿)",
+  "Amount ($)",
+  "Credit after ($)",
 ];
 
 export type CreditLogRow = {
@@ -20,8 +20,8 @@ export type CreditLogRow = {
   name: string;
   email: string;
   what: string;
-  amount?: number; // baht
-  after?: number | null; // baht, null = unlimited
+  amount?: number; // dollars
+  after?: number | null; // dollars, null = unlimited
 };
 
 const cells = (r: CreditLogRow) => [

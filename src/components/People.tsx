@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  formatBaht,
+  formatDollars,
   type HistoryEntry,
   type PeopleAction,
   type PeopleData,
@@ -124,9 +124,9 @@ export function People({ onClose }: { onClose: () => void }) {
           </h1>
           {data && !data.problem && (
             <p className="mt-1 text-sm text-subtle">
-              {month} · AI cost so far {formatBaht(total)}
+              {month} · AI cost so far {formatDollars(total)}
               {total > 0 &&
-                ` (you ${formatBaht(mine)}, others ${formatBaht(total - mine)})`}
+                ` (you ${formatDollars(mine)}, others ${formatDollars(total - mine)})`}
             </p>
           )}
         </div>
@@ -198,12 +198,11 @@ export function People({ onClose }: { onClose: () => void }) {
               className="overflow-hidden rounded-[20px] border border-border bg-surface text-left hover:bg-muted/50 active:bg-muted"
             >
               {[
-                ["Baht per $1 of AI", `฿${data.settings.rate}`],
                 [
                   "Starting credit for new people",
-                  formatBaht(data.settings.start),
+                  formatDollars(data.settings.start),
                 ],
-                ['"Running low" warning at', formatBaht(data.settings.warn)],
+                ['"Running low" warning at', formatDollars(data.settings.warn)],
               ].map(([k, v], i) => (
                 <div
                   key={k}
@@ -276,7 +275,7 @@ function PersonLine({
         </span>
         <span className="block truncate text-[13px] text-subtle">
           {p.seen
-            ? `${formatBaht(p.used)} this month`
+            ? `${formatDollars(p.used)} this month`
             : "Invited · hasn't opened the app yet"}
         </span>
       </span>
@@ -290,7 +289,7 @@ function PersonLine({
             className={`font-bold tabular-nums ${isLow ? "text-[#9a6a00] dark:text-status-warning" : ""}`}
           >
             {isLow && <span aria-label="running low">⚠ </span>}
-            {formatBaht(p.left)} left
+            {formatDollars(p.left)} left
           </span>
         )}
       </span>
@@ -350,7 +349,7 @@ function PlanSwitch({
           {p === "prepaid"
             ? start === undefined
               ? "Prepaid"
-              : `Prepaid · ${formatBaht(start)}`
+              : `Prepaid · ${formatDollars(start)}`
             : "Unlimited"}
         </button>
       ))}
@@ -359,7 +358,8 @@ function PlanSwitch({
 }
 
 function historyLine(e: HistoryEntry): [string, string] {
-  const amount = (s?: number) => (s === undefined ? "" : formatBaht(s / 100));
+  const amount = (s?: number) =>
+    s === undefined ? "" : formatDollars(s / 1_000_000);
   switch (e.k) {
     case "start":
       return ["starting credit", `+${amount(e.a)}`];
@@ -393,7 +393,7 @@ function PersonSheet({
   act: (a: PeopleAction) => Promise<boolean>;
   onAmount: (mode: "topup" | "set") => void;
 }) {
-  const [pick, setPick] = useState(200);
+  const [pick, setPick] = useState(5);
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const historyKey = `${p.id}:${p.left}:${p.plan}:${p.name}`;
 
@@ -465,7 +465,7 @@ function PersonSheet({
                 <div
                   className={`text-xl font-bold tabular-nums ${isLow ? "text-[#9a6a00] dark:text-status-warning" : ""}`}
                 >
-                  {formatBaht(p.left)}
+                  {formatDollars(p.left)}
                 </div>
                 <div className="text-xs text-subtle">left</div>
               </>
@@ -487,7 +487,7 @@ function PersonSheet({
               Add credit
             </h3>
             <div className="grid grid-cols-4 gap-2">
-              {[50, 100, 200].map((n) => (
+              {[1, 2, 5].map((n) => (
                 <button
                   key={n}
                   type="button"
@@ -499,7 +499,7 @@ function PersonSheet({
                       : "border-border bg-surface hover:bg-muted/50"
                   }`}
                 >
-                  +฿{n}
+                  +${n}
                 </button>
               ))}
               <button
@@ -518,7 +518,7 @@ function PersonSheet({
               }
               className="hover-fill h-[50px] rounded-full bg-accent font-semibold text-accent-foreground disabled:opacity-60"
             >
-              Add ฿{pick} → {formatBaht(p.left + pick)} left
+              Add ${pick} → {formatDollars(p.left + pick)} left
             </button>
             <button
               type="button"
@@ -597,7 +597,6 @@ function FormPanel({
   const [name, setName] = useState("");
   const [plan, setPlan] = useState<Plan>("prepaid");
   const [amount, setAmount] = useState("");
-  const [rate, setRate] = useState(String(settings.rate));
   const [start, setStart] = useState(String(settings.start));
   const [warn, setWarn] = useState(String(settings.warn));
 
@@ -617,12 +616,11 @@ function FormPanel({
     } else if (form.kind === "settings") {
       ok = await act({
         action: "settings",
-        rate: Number(rate),
         start: Number(start),
         warn: Number(warn),
       });
     } else {
-      const n = Number(amount.replace(/[฿,\s]/g, "").replace("−", "-"));
+      const n = Number(amount.replace(/[$,\s]/g, "").replace("−", "-"));
       if (!Number.isFinite(n) || (form.mode === "topup" && n === 0)) return;
       ok = await act({ action: form.mode, id: form.person.id, amount: n });
     }
@@ -689,8 +687,8 @@ function FormPanel({
               inputMode="decimal"
               placeholder={
                 form.mode === "topup"
-                  ? "฿ amount (−200 to take back)"
-                  : "฿ amount"
+                  ? "$ amount (−5 to take back)"
+                  : "$ amount"
               }
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -700,7 +698,7 @@ function FormPanel({
             <p className="text-xs leading-relaxed text-subtle">
               {form.mode === "topup"
                 ? "A minus amount corrects a mistake. It's kept in the history either way."
-                : `Now ${formatBaht(form.person.left ?? 0)}. The history will show what it was before.`}
+                : `Now ${formatDollars(form.person.left ?? 0)}. The history will show what it was before.`}
             </p>
           </>
         )}
@@ -708,9 +706,8 @@ function FormPanel({
           <>
             {(
               [
-                ["Baht per $1 of AI", rate, setRate],
-                ["Starting credit for new people (฿)", start, setStart],
-                ['"Running low" warning at (฿)', warn, setWarn],
+                ["Starting credit for new people ($)", start, setStart],
+                ['"Running low" warning at ($)', warn, setWarn],
               ] as const
             ).map(([label, value, set]) => (
               <label
@@ -728,8 +725,8 @@ function FormPanel({
               </label>
             ))}
             <p className="text-xs leading-relaxed text-subtle">
-              The rate turns what Claude charges (US dollars) into baht. A bit
-              above the bank rate covers card fees.
+              Credit is in US dollars, what Claude charges: a reply costs
+              exactly what it cost you.
             </p>
           </>
         )}

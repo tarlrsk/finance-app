@@ -80,7 +80,7 @@ export type ChatEvent =
   | { type: "save_failed"; message: string }
   | { type: "work_list"; list: WorkListStatus | null } // the list being gone through one by one (null: none)
   | { type: "usage"; usd: number } // what the AI part of this reply cost (US dollars, list prices)
-  | { type: "credit"; left: number } // a prepaid person's AI credit left after this reply (baht)
+  | { type: "credit"; left: number } // a prepaid person's AI credit left after this reply (US dollars)
   | { type: "error"; message: string }
   | { type: "done" };
 
