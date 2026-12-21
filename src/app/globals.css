@@ -129,12 +129,21 @@ body {
 [data-keyboard] .composer {
   padding-bottom: 0.5rem;
 }
-/* With the keyboard up there are only 8 px under the box, and the page ends there: the usual glass shadow
-   (30 px down) was cut off into a hard line. A short shadow that fits. */
-[data-keyboard] .composer-box {
-  box-shadow:
-    0 0 6px rgb(40 35 20 / 0.08),
-    0 1px 2px rgb(40 35 20 / 0.06);
+/* The text box keeps one short shadow, keyboard up or down: with the keyboard up there are only 8 px under
+   it and the page ends there, so the usual glass shadow (30 px down) was cut into a line; switching shadows
+   only while typing made the box change look. In the components layer (a utility ring still wins) and more
+   specific than .glass. */
+@layer components {
+  .composer .composer-box {
+    box-shadow:
+      0 1px 8px rgb(40 35 20 / 0.1),
+      0 0 1px rgb(40 35 20 / 0.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    .composer .composer-box {
+      box-shadow: 0 1px 8px rgb(0 0 0 / 0.5);
+    }
+  }
 }
 
 /* Follow the iPhone's text size (Settings → Display & Brightness → Text Size), like its own apps: sizes in
