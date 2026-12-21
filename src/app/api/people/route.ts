@@ -49,6 +49,7 @@ const actionSchema = z.discriminatedUnion("action", [
     name: z.string().trim().min(1).max(40),
   }),
   z.object({ action: z.literal("remove"), id: z.string().min(1) }),
+  z.object({ action: z.literal("keeper") }),
   z.object({
     action: z.literal("settings"),
     start: z.number().finite().min(0).max(10_000),
@@ -85,6 +86,79 @@ async function pageData(me: string): Promise<PeopleData> {
   };
 }
 
+async function sheetIdOf(user: SignedInUser): Promise<string> {
+  return (
+    user.spreadsheetId ??
+    (await ensureSheet(user.accessToken, undefined, { mayCreate: false }))
+      .spreadsheetId
+  );
+}
+
+/**
+ * The record of changes lives in one owner's sheet (the "keeper"; the app can only write to the sheet of
+ * the owner using it). For the keeper: writes the records that were waiting, then `rows`. For another
+ * owner: `rows` wait in Upstash (`queue`) until the keeper next opens the page. Nothing is lost when the
+ * sheet can't be written: the rows wait and are tried again.
+ */
+async function keepRecord(
+  user: SignedInUser,
+  rows: CreditLogRow[],
+  queue = true,
+): Promise<{ written: boolean; warning?: string }> {
+  const store = creditStore();
+  const mine = (await store.keeper(user.email)) === store.idOf(user.email);
+  if (!mine) {
+    const by = user.email.split("@")[0];
+    if (queue)
+      for (const r of rows)
+        await store.queueRecord({ ...r, what: `${r.what} (by ${by})` });
+    return { written: false };
+  }
+  const waiting = await store.pendingRecords<CreditLogRow>();
+  const all = [...waiting.rows, ...rows];
+  if (!all.length) return { written: true };
+  try {
+    await logCredit(user.accessToken, await sheetIdOf(user), all);
+    await store.dropRecords(waiting.count);
+    return { written: true };
+  } catch (err) {
+    console.error(
+      "credit log failed:",
+      err instanceof Error ? err.message : err,
+    );
+    if (queue) for (const r of rows) await store.queueRecord(r);
+    return {
+      written: false,
+      warning:
+        "Saved. It couldn't be written to the AI credit tab in your sheet yet; it will be next time you open this page.",
+    };
+  }
+}
+
+/** Whose sheet keeps the record, for the page. */
+async function recordInfo(user: SignedInUser): Promise<PeopleData["record"]> {
+  const store = creditStore();
+  const keeper = await store.keeper(user.email);
+  const mine = keeper === store.idOf(user.email);
+  const email = adminEmails().find((e) => store.idOf(e) === keeper);
+  return {
+    mine,
+    keeper: mine ? "you" : (email?.split("@")[0] ?? "another owner"),
+    waiting: await store.waitingRecords(),
+  };
+}
+
+/** One row per person: the daily snapshot of their credit and use. */
+function snapshotRows(data: PeopleData, today: string): CreditLogRow[] {
+  return data.people.map((p) => ({
+    date: today,
+    name: p.admin ? p.email.split("@")[0] : p.name,
+    email: p.email,
+    what: `Snapshot · ${formatDollars(p.used)} this month · ${formatDollars(p.total)} total`,
+    after: p.left,
+  }));
+}
+
 function fail(err: unknown): Response {
   if (err instanceof AuthError) return authErrorResponse(err);
   if (err instanceof CreditError)
@@ -108,7 +182,20 @@ export async function GET(req: Request) {
         { history: await creditStore().history(id) },
         { headers: noStore },
       );
-    return Response.json(await pageData(user.email), { headers: noStore });
+    const data = await pageData(user.email);
+    if (!creditStore().kv) return Response.json(data, { headers: noStore });
+    // Opening the page: the keeper's sheet gets what was waiting, and once a day a snapshot.
+    const store = creditStore();
+    const today = todayBangkok();
+    const snapshot = (await store.snapshotDue(today))
+      ? snapshotRows(data, today)
+      : [];
+    const kept = await keepRecord(user, snapshot, false);
+    if (kept.written && snapshot.length) await store.markSnapshot(today);
+    return Response.json(
+      { ...data, record: await recordInfo(user), warning: kept.warning },
+      { headers: noStore },
+    );
   } catch (err) {
     return fail(err);
   }
@@ -201,6 +288,16 @@ export async function POST(req: Request) {
         };
         break;
       }
+      case "keeper": {
+        await store.setKeeper(user.email);
+        row = {
+          date: today,
+          name: "",
+          email: "",
+          what: "The record is kept in this sheet from now on",
+        };
+        break;
+      }
       case "settings": {
         await store.saveSettings({
           start: toMicros(a.start),
@@ -219,29 +316,17 @@ export async function POST(req: Request) {
     return fail(err);
   }
 
-  // The permanent record in the owner's own sheet, written while the list is read again (both take a
-  // moment). The change above is already saved, so a problem with the sheet is reported, not undone.
-  const log = (async (): Promise<string | undefined> => {
-    try {
-      const sheetId =
-        user.spreadsheetId ??
-        (await ensureSheet(user.accessToken, undefined, { mayCreate: false }))
-          .spreadsheetId;
-      await logCredit(user.accessToken, sheetId, [row]);
-      return undefined;
-    } catch (err) {
-      console.error(
-        "credit log failed:",
-        err instanceof Error ? err.message : err,
-      );
-      return "Saved, but it couldn't be written to the AI credit tab in your sheet.";
-    }
-  })();
+  // The record (this sheet, or waiting for the keeper's), written while the list is read again.
   try {
-    const [data, warning] = await Promise.all([pageData(user.email), log]);
-    return Response.json({ ...data, warning }, { headers: noStore });
+    const [data, kept] = await Promise.all([
+      pageData(user.email),
+      keepRecord(user, [row]),
+    ]);
+    return Response.json(
+      { ...data, record: await recordInfo(user), warning: kept.warning },
+      { headers: noStore },
+    );
   } catch (err) {
-    await log;
     return fail(err);
   }
 }

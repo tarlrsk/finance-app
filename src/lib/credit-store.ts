@@ -13,6 +13,8 @@
 //   fc:spent:<id>:<YYYY-MM>  int   micro-dollars of AI used that month (deletes itself after ~13 months)
 //   fc:total:<id>            int   micro-dollars of AI used in total (since counting began)
 //   fc:log:<id>              list  last 100 changes, newest first (the owner's sheet keeps them all)
+//   fc:record                hash  keeper (the owner whose sheet keeps the record) · snap (last snapshot day)
+//   fc:pending               list  records waiting for the keeper's sheet (locked), newest first
 import {
   createCipheriv,
   createDecipheriv,
@@ -47,6 +49,7 @@ export interface Kv {
   lpush(key: string, ...values: string[]): Promise<unknown>;
   ltrim(key: string, start: number, stop: number): Promise<unknown>;
   lrange(key: string, start: number, stop: number): Promise<unknown[]>;
+  llen(key: string): Promise<number>;
   ping(): Promise<unknown>;
 }
 
@@ -145,6 +148,8 @@ export class CreditStore {
     person: (id: string) => `${this.p}person:${id}`,
     used: (id: string, month: string) => `${this.p}spent:${id}:${month}`,
     total: (id: string) => `${this.p}total:${id}`,
+    record: () => `${this.p}record`,
+    pending: () => `${this.p}pending`,
     history: (id: string) => `${this.p}log:${id}`,
   };
 
@@ -505,6 +510,62 @@ export class CreditStore {
       }
     }
     await this.saveSettings(s);
+  }
+
+  // ---- the record in one owner's sheet -----------------------------------------------------------
+  // The app can write only to the sheet of the owner who is using it. One owner's sheet keeps the whole
+  // record: changes another owner makes wait here (locked) until the keeper next opens the page.
+
+  /** The id of the owner whose sheet keeps the record; the first owner to ask becomes it. */
+  async keeper(ownerEmail: string): Promise<string> {
+    const kv = this.need();
+    const r = await kv.hgetall(this.k.record());
+    if (typeof r?.keeper === "string" && r.keeper) return r.keeper;
+    const id = this.idOf(ownerEmail);
+    await kv.hset(this.k.record(), { keeper: id });
+    return id;
+  }
+
+  async setKeeper(ownerEmail: string): Promise<void> {
+    await this.need().hset(this.k.record(), { keeper: this.idOf(ownerEmail) });
+  }
+
+  /** True once a day (Bangkok): time for a snapshot of everyone's credit in the keeper's sheet. */
+  async snapshotDue(today: string): Promise<boolean> {
+    const r = await this.need().hgetall(this.k.record());
+    return r?.snap !== today;
+  }
+
+  async markSnapshot(today: string): Promise<void> {
+    await this.need().hset(this.k.record(), { snap: today });
+  }
+
+  async queueRecord(row: unknown): Promise<void> {
+    const kv = this.need();
+    await kv.lpush(this.k.pending(), this.lock(JSON.stringify(row)));
+    await kv.ltrim(this.k.pending(), 0, 999);
+  }
+
+  /** The waiting records, oldest first, and how many were read (to drop them once written). */
+  async pendingRecords<T>(): Promise<{ rows: T[]; count: number }> {
+    const raw = await this.need().lrange(this.k.pending(), 0, -1);
+    const rows = raw.flatMap((r) => {
+      try {
+        return [JSON.parse(this.unlock(r)) as T];
+      } catch {
+        return [];
+      }
+    });
+    return { rows: rows.reverse(), count: raw.length };
+  }
+
+  /** Drops the `count` oldest waiting records (records added meanwhile stay). */
+  async dropRecords(count: number): Promise<void> {
+    if (count > 0) await this.need().ltrim(this.k.pending(), 0, -(count + 1));
+  }
+
+  async waitingRecords(): Promise<number> {
+    return this.kv ? Number(await this.kv.llen(this.k.pending())) || 0 : 0;
   }
 
   /** Keeps the free database from being archived for lack of use (a daily scheduled call). */

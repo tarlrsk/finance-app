@@ -63,6 +63,7 @@ export function People({ onClose }: { onClose: () => void }) {
       if (!res.ok) throw new Error(body.error ?? "Couldn't load the list.");
       setData(body as PeopleData);
       setError(null);
+      if (body.warning) setNote(body.warning);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No connection.");
     }
@@ -213,10 +214,40 @@ export function People({ onClose }: { onClose: () => void }) {
                 </div>
               ))}
             </button>
+            {data.record && (
+              <div className="flex items-center justify-between gap-3 rounded-[20px] border border-border bg-surface px-4 py-3.5">
+                <div className="min-w-0">
+                  <div>Record kept in</div>
+                  <div className="text-xs text-subtle">
+                    &quot;AI credit&quot; tab · once a day a snapshot of
+                    everyone&apos;s credit
+                    {data.record.waiting > 0 &&
+                      ` · ${data.record.waiting} waiting`}
+                  </div>
+                </div>
+                {data.record.mine ? (
+                  <span className="shrink-0 text-subtle">Your sheet</span>
+                ) : (
+                  <div className="shrink-0 text-right text-sm">
+                    <div className="text-subtle">
+                      {data.record.keeper}&apos;s sheet
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void act({ action: "keeper" })}
+                      className="hover-dim -my-2 py-2 font-semibold text-accent disabled:opacity-60"
+                    >
+                      Use mine
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <p className="px-1.5 text-xs leading-relaxed text-subtle">
               Owners (set in Vercel) are always allowed and never limited. Every
-              change here is also added to the &quot;AI credit&quot; tab in your
-              sheet.
+              change here is added to the record: straight away from the owner
+              who keeps it, or the next time they open this page.
             </p>
           </>
         )}

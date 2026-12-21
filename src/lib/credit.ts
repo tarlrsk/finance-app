@@ -52,6 +52,8 @@ export type PeopleData = {
   month: string; // YYYY-MM
   people: PersonRow[];
   settings: { start: number; warn: number }; // dollars
+  /** Whose sheet keeps the record ("AI credit" tab), and how many records wait for it. */
+  record?: { mine: boolean; keeper: string; waiting: number };
   /** Problems the owner should know about (e.g. Upstash not set up). */
   problem?: string;
 };
@@ -63,7 +65,8 @@ export type PeopleAction =
   | { action: "plan"; id: string; plan: Plan }
   | { action: "rename"; id: string; name: string }
   | { action: "remove"; id: string }
-  | { action: "settings"; start: number; warn: number }; // dollars
+  | { action: "settings"; start: number; warn: number } // dollars
+  | { action: "keeper" }; // keep the record in my sheet from now on
 
 /** Micro-dollars for one reply that cost `usd`: never 0 for a reply that cost something. */
 export function microsFor(usd: number): number {

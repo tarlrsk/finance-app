@@ -106,6 +106,10 @@ class MemoryKv implements Kv {
       .slice(start, stop === -1 ? undefined : stop + 1)
       .map((v) => this.parse(v));
   }
+  async llen(key: string) {
+    this.hit();
+    return ((this.data.get(key) as string[]) ?? []).length;
+  }
   async ping() {
     this.hit();
     return "PONG";
@@ -235,6 +239,38 @@ describe("owners on the page", () => {
       ["You", true],
       ["second", true],
     ]);
+  });
+});
+
+describe("the record in one owner's sheet", () => {
+  it("makes the first owner who asks the keeper, until another takes it over", async () => {
+    const s = make();
+    expect(await s.keeper(OWNER)).toBe(s.idOf(OWNER));
+    expect(await s.keeper("second@example.com")).toBe(s.idOf(OWNER));
+    await s.setKeeper("second@example.com");
+    expect(await s.keeper(OWNER)).toBe(s.idOf("second@example.com"));
+  });
+  it("keeps waiting records locked, oldest first, and drops only those written", async () => {
+    const kv = new MemoryKv();
+    const s = make(kv);
+    await s.queueRecord({ what: "Top-up", email: "mint@example.com" });
+    await s.queueRecord({ what: "Added", email: "ploy@example.com" });
+    expect(JSON.stringify([...kv.data.values()])).not.toContain("mint@");
+    const { rows, count } = await s.pendingRecords<{ what: string }>();
+    expect(rows.map((r) => r.what)).toEqual(["Top-up", "Added"]);
+    await s.queueRecord({ what: "Set credit" }); // arrives while the sheet is being written
+    await s.dropRecords(count);
+    expect((await s.pendingRecords<{ what: string }>()).rows).toEqual([
+      { what: "Set credit" },
+    ]);
+    expect(await s.waitingRecords()).toBe(1);
+  });
+  it("is due a snapshot once a day", async () => {
+    const s = make();
+    expect(await s.snapshotDue(TODAY)).toBe(true);
+    await s.markSnapshot(TODAY);
+    expect(await s.snapshotDue(TODAY)).toBe(false);
+    expect(await s.snapshotDue("2026-12-22")).toBe(true);
   });
 });
 

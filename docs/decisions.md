@@ -395,3 +395,11 @@ up; $1.50 starting credit, "running low" under $0.50. At $0 the AI isn't called;
 Overview keep working; the last reply may go a little below 0. Every change on the page is also added to an "AI credit"
 tab in the owner's sheet (the permanent record). Region stays iad1: chat makes several calls to Claude (US) per
 message, so Singapore would gain little; measure before moving.
+
+**2026-12-21 · One owner's sheet keeps the AI credit record, with a daily snapshot** — by: user
+The app can write only to the sheet of the owner using it, and there are two owner accounts (both the user's).
+So one owner is the "keeper" (the first to open People & AI credit; "Use mine" moves it): changes the keeper
+makes go to their "AI credit" tab at once; changes by another owner wait in Upstash (locked) and are written
+the next time the keeper opens the page. Opening the page also adds, once a day, a snapshot row per person
+(credit left, this month, total), so the sheet has recent numbers and not only top-ups. AI replies themselves
+are counted only in Upstash (friends' replies happen without the owner's Google access).
