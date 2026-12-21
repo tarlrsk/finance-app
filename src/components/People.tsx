@@ -459,6 +459,7 @@ function useSwipeToClose(
     let dy = 0;
     let pulling = false;
     let tracking = false;
+    let inner: HTMLElement | null = null;
     const move = (y: number) => {
       el.style.transform = y ? `translateY(${y}px)` : "";
       if (backdrop.current)
@@ -478,7 +479,15 @@ function useSwipeToClose(
       }, 200);
     };
     const onStart = (e: TouchEvent) => {
-      tracking = el.scrollTop <= 0 && e.touches.length === 1;
+      // Inside the history list, pull-to-close starts only once that list is at its top too.
+      inner =
+        e.target instanceof Element
+          ? e.target.closest<HTMLElement>("[data-scroll]")
+          : null;
+      tracking =
+        el.scrollTop <= 0 &&
+        (inner?.scrollTop ?? 0) <= 0 &&
+        e.touches.length === 1;
       pulling = false;
       dy = 0;
       startY = e.touches[0].clientY;
@@ -488,7 +497,7 @@ function useSwipeToClose(
       if (!tracking) return;
       dy = e.touches[0].clientY - startY;
       if (!pulling) {
-        if (dy <= 0 || el.scrollTop > 0) {
+        if (dy <= 0 || el.scrollTop > 0 || (inner?.scrollTop ?? 0) > 0) {
           tracking = false; // scrolling the sheet up: leave it to the browser
           return;
         }
@@ -569,7 +578,7 @@ function PersonSheet({
         ref={sheetRef}
         role="dialog"
         aria-label={p.name}
-        className="sheet-in absolute overscroll-contain [&>*]:shrink-0 inset-x-0 bottom-0 mx-auto flex max-h-[88dvh] max-w-2xl flex-col gap-3.5 overflow-y-auto rounded-t-[30px] bg-background px-[18px] pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgb(0_0_0/0.15)]"
+        className="sheet-in absolute overscroll-contain [&>*]:shrink-0 inset-x-0 bottom-0 mx-auto flex h-[85dvh] max-w-2xl flex-col gap-3.5 overflow-y-auto rounded-t-[30px] bg-background px-[18px] pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgb(0_0_0/0.15)]"
       >
         <div
           aria-hidden
@@ -702,25 +711,31 @@ function PersonSheet({
         <h3 className="px-1 text-[13px] font-semibold tracking-wide text-subtle uppercase">
           History
         </h3>
-        <div className="overflow-hidden rounded-[20px] border border-border bg-surface text-sm">
-          {history.length === 0 ? (
-            <div className="px-3.5 py-3 text-subtle">Nothing yet.</div>
-          ) : (
-            history.slice(0, 20).map((e, i) => {
-              const [what, amount] = historyLine(e);
-              return (
-                <div
-                  key={i}
-                  className={`flex justify-between gap-3 px-3.5 py-2.5 ${i ? "border-t border-border" : ""}`}
-                >
-                  <span>
-                    {shortDate(e.d)} · {what}
-                  </span>
-                  <span className="font-semibold tabular-nums">{amount}</span>
-                </div>
-              );
-            })
-          )}
+        {/* The sheet has a fixed height; this list fills what's left and scrolls on its own. */}
+        <div className="flex min-h-24 grow basis-0 flex-col">
+          <div
+            data-scroll
+            className="min-h-0 overflow-y-auto overscroll-contain rounded-[20px] border border-border bg-surface text-sm"
+          >
+            {history.length === 0 ? (
+              <div className="px-3.5 py-3 text-subtle">Nothing yet.</div>
+            ) : (
+              history.slice(0, 20).map((e, i) => {
+                const [what, amount] = historyLine(e);
+                return (
+                  <div
+                    key={i}
+                    className={`flex justify-between gap-3 px-3.5 py-2.5 ${i ? "border-t border-border" : ""}`}
+                  >
+                    <span>
+                      {shortDate(e.d)} · {what}
+                    </span>
+                    <span className="font-semibold tabular-nums">{amount}</span>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
         <p className="text-center text-xs text-subtle">
           The full history is in your sheet (AI credit tab).
