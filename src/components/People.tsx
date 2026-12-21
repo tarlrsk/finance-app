@@ -186,7 +186,7 @@ export function People({ onClose }: { onClose: () => void }) {
               onClick={() => setForm({ kind: "invite" })}
               className="hover-fill flex h-12 items-center justify-center rounded-full bg-muted font-semibold active:opacity-70"
             >
-              + Invite someone
+              + Add someone
             </button>
 
             <h2 className="px-1.5 pt-1 text-[13px] font-semibold tracking-wide text-subtle uppercase">
@@ -241,7 +241,44 @@ export function People({ onClose }: { onClose: () => void }) {
           act={act}
         />
       )}
+      {busy && (
+        // Every change shows this until it's saved (a change takes a second or two).
+        <div
+          role="status"
+          className="glass fade-in fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-1/2 z-[60] flex h-10 -translate-x-1/2 items-center gap-2 rounded-full px-4 text-sm font-medium"
+        >
+          <Spinner /> Saving…
+        </div>
+      )}
     </div>
+  );
+}
+
+/** A small turning circle for "working on it". */
+function Spinner() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-4 animate-spin motion-reduce:animate-none"
+      aria-hidden
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity="0.25"
+        strokeWidth="3"
+      />
+      <path
+        d="M21 12a9 9 0 0 0-9-9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
@@ -276,7 +313,7 @@ function PersonLine({
         <span className="block truncate text-[13px] text-subtle">
           {p.seen
             ? `${formatDollars(p.used)} this month`
-            : "Invited · hasn't opened the app yet"}
+            : "Added · hasn't opened the app yet"}
         </span>
       </span>
       <span className="shrink-0 text-right">
@@ -372,7 +409,7 @@ function historyLine(e: HistoryEntry): [string, string] {
     case "plan":
       return [e.p === "unlimited" ? "→ Unlimited" : "→ Prepaid", ""];
     case "invite":
-      return [e.p === "unlimited" ? "invited · unlimited" : "invited", ""];
+      return [e.p === "unlimited" ? "added · unlimited" : "added", ""];
     case "rename":
       return ["renamed", ""];
   }
@@ -518,7 +555,15 @@ function PersonSheet({
               }
               className="hover-fill h-[50px] rounded-full bg-accent font-semibold text-accent-foreground disabled:opacity-60"
             >
-              Add ${pick} → {formatDollars(p.left + pick)} left
+              {busy ? (
+                <span className="inline-flex items-center gap-2">
+                  <Spinner /> Adding…
+                </span>
+              ) : (
+                <>
+                  Add ${pick} → {formatDollars(p.left + pick)} left
+                </>
+              )}
             </button>
             <button
               type="button"
@@ -629,7 +674,7 @@ function FormPanel({
 
   const title =
     form.kind === "invite"
-      ? "Invite someone"
+      ? "Add someone"
       : form.kind === "settings"
         ? "Settings"
         : form.mode === "topup"
@@ -741,15 +786,24 @@ function FormPanel({
           <button
             type="submit"
             disabled={busy}
-            className="hover-fill h-12 flex-1 rounded-full bg-accent font-semibold text-accent-foreground disabled:opacity-60"
+            className="hover-fill inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-accent font-semibold text-accent-foreground disabled:opacity-60"
           >
+            {busy && <Spinner />}
             {form.kind === "invite"
-              ? "Invite"
+              ? busy
+                ? "Adding…"
+                : "Add"
               : form.kind === "settings"
-                ? "Save"
+                ? busy
+                  ? "Saving…"
+                  : "Save"
                 : form.mode === "topup"
-                  ? "Add"
-                  : "Set"}
+                  ? busy
+                    ? "Adding…"
+                    : "Add"
+                  : busy
+                    ? "Setting…"
+                    : "Set"}
           </button>
         </div>
       </form>

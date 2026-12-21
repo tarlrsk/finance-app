@@ -40,7 +40,7 @@ In https://platform.claude.com (Claude Console; separate from a claude.ai subscr
       (next to the app's functions in iad1), eviction off, connected to the project. Vercel adds
       `KV_REST_API_URL` / `KV_REST_API_TOKEN` (and a few other `KV_*`/`REDIS_URL` names) by itself.
 - [x] `ADMIN_EMAILS` in Vercel (Production + Preview): the owner's Gmail.
-- [x] `ALLOWED_EMAILS` removed from Vercel (2026-12-21): people are invited on **Menu → People & AI credit**.
+- [x] `ALLOWED_EMAILS` removed from Vercel (2026-12-21): people are added on **Menu → People & AI credit**.
       (Where it is still set, e.g. locally, it is copied in as Unlimited the first time an owner opens the page.)
 - A daily Vercel cron (`vercel.json`, `/api/keepalive`) keeps the free database from being archived.
   Optional: a `CRON_SECRET` env var makes that route accept only Vercel's call.

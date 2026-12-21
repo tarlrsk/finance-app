@@ -309,6 +309,7 @@ export class CreditStore {
     month: string,
     today: string,
     ownerEmails: string[],
+    me = "", // the owner looking at the page: shown as "You", other owners by their email
   ): Promise<PersonRow[]> {
     const kv = this.need();
     await this.adoptLegacy(today);
@@ -341,7 +342,10 @@ export class CreditStore {
         const used = await kv.get(this.k.used(id, month));
         return {
           id,
-          name: "You",
+          name:
+            normalEmail(email) === normalEmail(me)
+              ? "You"
+              : email.split("@")[0],
           email,
           admin: true,
           plan: "unlimited",
@@ -351,6 +355,7 @@ export class CreditStore {
         };
       }),
     );
+    owners.sort((a, b) => Number(b.name === "You") - Number(a.name === "You"));
     const people = rows
       .filter((r): r is PersonRow => r !== null)
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -408,7 +413,7 @@ export class CreditStore {
       existing &&
       (existing.plan === "prepaid" || existing.plan === "unlimited")
     )
-      throw new CreditError("This email is already invited.");
+      throw new CreditError("This email is already on the list.");
     const { start } = await this.settings();
     const credit = plan === "prepaid" ? start : 0;
     await kv.hset(this.k.person(id), {

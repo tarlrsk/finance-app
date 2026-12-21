@@ -19,7 +19,7 @@ import {
   type SignedInUser,
 } from "@/lib/server/user";
 
-// The People & AI credit page: owners only (ADMIN_EMAILS). Lists everyone and changes invites and credit.
+// The People & AI credit page: owners only (ADMIN_EMAILS). Lists everyone and adds and removes people and changes credit.
 
 const noStore = { "Cache-Control": "private, no-store" };
 const plan = z.enum(["prepaid", "unlimited"]);
@@ -63,7 +63,7 @@ async function owner(req: Request): Promise<SignedInUser> {
   return user;
 }
 
-async function pageData(): Promise<PeopleData> {
+async function pageData(me: string): Promise<PeopleData> {
   const store = creditStore();
   const month = thisMonth();
   if (!store.kv)
@@ -72,10 +72,10 @@ async function pageData(): Promise<PeopleData> {
       people: [],
       settings: { start: 1.5, warn: 0.5 },
       problem:
-        "Upstash isn't connected to this app yet, so invites and credit can't be kept.",
+        "Upstash isn't connected to this app yet, so people and credit can't be kept.",
     };
   const [people, s] = await Promise.all([
-    store.list(month, todayBangkok(), adminEmails()),
+    store.list(month, todayBangkok(), adminEmails(), me),
     store.settings(),
   ]);
   return {
@@ -94,21 +94,21 @@ function fail(err: unknown): Response {
     err instanceof Error ? err.message : err,
   );
   return Response.json(
-    { error: "Couldn't reach the invite list (Upstash). Try again." },
+    { error: "Couldn't reach the list of people (Upstash). Try again." },
     { status: 503 },
   );
 }
 
 export async function GET(req: Request) {
   try {
-    await owner(req);
+    const user = await owner(req);
     const id = new URL(req.url).searchParams.get("history");
     if (id)
       return Response.json(
         { history: await creditStore().history(id) },
         { headers: noStore },
       );
-    return Response.json(await pageData(), { headers: noStore });
+    return Response.json(await pageData(user.email), { headers: noStore });
   } catch (err) {
     return fail(err);
   }
@@ -143,8 +143,8 @@ export async function POST(req: Request) {
           email,
           what:
             a.plan === "prepaid"
-              ? "Invited · starting credit"
-              : "Invited · unlimited",
+              ? "Added · starting credit"
+              : "Added · unlimited",
           amount: a.plan === "prepaid" ? toDollars(credit) : undefined,
           after: a.plan === "prepaid" ? toDollars(credit) : null,
         };
@@ -219,29 +219,29 @@ export async function POST(req: Request) {
     return fail(err);
   }
 
-  // The permanent record in the owner's own sheet. The change above is already saved, so a problem here
-  // is reported, not undone.
-  let warning: string | undefined;
+  // The permanent record in the owner's own sheet, written while the list is read again (both take a
+  // moment). The change above is already saved, so a problem with the sheet is reported, not undone.
+  const log = (async (): Promise<string | undefined> => {
+    try {
+      const sheetId =
+        user.spreadsheetId ??
+        (await ensureSheet(user.accessToken, undefined, { mayCreate: false }))
+          .spreadsheetId;
+      await logCredit(user.accessToken, sheetId, [row]);
+      return undefined;
+    } catch (err) {
+      console.error(
+        "credit log failed:",
+        err instanceof Error ? err.message : err,
+      );
+      return "Saved, but it couldn't be written to the AI credit tab in your sheet.";
+    }
+  })();
   try {
-    const sheetId =
-      user.spreadsheetId ??
-      (await ensureSheet(user.accessToken, undefined, { mayCreate: false }))
-        .spreadsheetId;
-    await logCredit(user.accessToken, sheetId, [row]);
+    const [data, warning] = await Promise.all([pageData(user.email), log]);
+    return Response.json({ ...data, warning }, { headers: noStore });
   } catch (err) {
-    console.error(
-      "credit log failed:",
-      err instanceof Error ? err.message : err,
-    );
-    warning =
-      "Saved, but it couldn't be written to the AI credit tab in your sheet.";
-  }
-  try {
-    return Response.json(
-      { ...(await pageData()), warning },
-      { headers: noStore },
-    );
-  } catch (err) {
+    await log;
     return fail(err);
   }
 }

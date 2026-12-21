@@ -198,7 +198,7 @@ describe("access", () => {
     const kv = new MemoryKv();
     const s = make(kv, ["fah@example.com", OWNER]);
     expect((await allowed(s, "fah@example.com")).plan).toBe("unlimited");
-    const rows = await s.list(MONTH, TODAY, [OWNER]);
+    const rows = await s.list(MONTH, TODAY, [OWNER], OWNER);
     expect(rows.map((r) => [r.name, r.plan])).toEqual([
       ["You", "unlimited"],
       ["fah", "unlimited"],
@@ -219,6 +219,22 @@ describe("access", () => {
     expect((await bank())?.seen).toBe(false);
     await s.access("bank@example.com", TODAY);
     expect((await bank())?.seen).toBe(true);
+  });
+});
+
+describe("owners on the page", () => {
+  it("shows the owner looking as You first, and other owners by their email", async () => {
+    const s = make();
+    const rows = await s.list(
+      MONTH,
+      TODAY,
+      ["second@example.com", OWNER],
+      OWNER,
+    );
+    expect(rows.map((r) => [r.name, r.admin])).toEqual([
+      ["You", true],
+      ["second", true],
+    ]);
   });
 });
 
@@ -244,7 +260,7 @@ describe("credit", () => {
     const fah = await allowed(s, "fah@example.com");
     expect(await s.charge(fah, 0.1, MONTH)).toBeNull();
     await s.charge(await allowed(s, OWNER), 1, MONTH);
-    const rows = await s.list(MONTH, TODAY, [OWNER]);
+    const rows = await s.list(MONTH, TODAY, [OWNER], OWNER);
     expect(rows.map((r) => [r.name, r.left, r.used])).toEqual([
       ["You", null, 1],
       ["Fah", null, 0.1],
@@ -288,7 +304,7 @@ describe("credit", () => {
     const { id } = await s.invite("ploy@example.com", "Ploy", "prepaid", TODAY);
     await expect(
       s.invite("PLOY@example.com", "P", "prepaid", TODAY),
-    ).rejects.toThrow("already invited");
+    ).rejects.toThrow("already on the list");
     await s.remove(id);
     await expect(s.topUp(id, 100, TODAY)).rejects.toThrow("isn't on the list");
     await expect(s.invite(OWNER, "Me", "prepaid", TODAY)).rejects.toThrow(

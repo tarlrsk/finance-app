@@ -96,8 +96,8 @@ export function formatDollars(dollars: number): string {
 export function noCreditText(leftDollars: number, thai: boolean): string {
   const left = formatDollars(leftDollars);
   return thai
-    ? `**เครดิต AI หมดแล้ว (เหลือ ${left})**\n\nโน้ตที่ตรงกับกฎที่บันทึกไว้ยังบันทึกได้ และหน้า Overview ยังใช้ได้ตามปกติ ถ้าจะถามหรือให้ AI ช่วย ขอให้คนที่ชวนคุณเติมเครดิตให้นะ`
-    : `**Your AI credit is used up (${left} left).**\n\nNotes that match your saved rules still save, and Overview still works. For questions and new kinds of notes, ask the person who invited you to top up.`;
+    ? `**เครดิต AI หมดแล้ว (เหลือ ${left})**\n\nโน้ตที่ตรงกับกฎที่บันทึกไว้ยังบันทึกได้ และหน้า Overview ยังใช้ได้ตามปกติ ถ้าจะถามหรือให้ AI ช่วย ขอให้คนที่เพิ่มคุณเข้าแอปเติมเครดิตให้นะ`
+    : `**Your AI credit is used up (${left} left).**\n\nNotes that match your saved rules still save, and Overview still works. For questions and new kinds of notes, ask the person who added you to top up.`;
 }
 
 /** A clean email for comparing: trimmed, lower case. */
