@@ -361,3 +361,12 @@ call), and it had to hide for the keyboard. The switch is now a labeled segmente
 (each half 44 pt; switching is rare, typing is constant); the bottom is only the text box, set up as before
 (home-bar space dropped while the keyboard is up). No logo or app name, and no bar behind the controls:
 they float (like iOS 26) over a soft fade at the top edge, so content scrolling under them fades out. Glass only on bars and controls, never on cards or amounts (readability).
+
+**2026-12-21 · Colors: warm look kept for now, iPhone-neutral ready if wanted** — by: user
+Light mode is a warm off-white page (`#f8f7f3`) with white cards, close to the Claude app. An iPhone-neutral
+version was tried and shown in pictures; the user chose to decide later. To switch, change these tokens in
+`globals.css` (and the matching page color in `layout.tsx` themeColor and `manifest.ts`):
+light `--background #f2f2f7`, `--muted #e9e9ee`, `--border #e0e0e5`, `--foreground #1c1c1e`, `--subtle #6e6e73`,
+glass shadow `rgb(0 0 0 / 0.1)` and `/ 0.07`; dark `--background #000000`, `--surface #1c1c1e`, `--muted #2c2c2e`,
+`--border #38383a`, `--foreground #f5f5f7`, `--subtle #98989d`, `--seg-on #5a5a5e`. Green, chart colors and
+layout stay as they are.
