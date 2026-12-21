@@ -99,6 +99,7 @@ export function Chat({
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const [awayFromBottom, setAwayFromBottom] = useState(false); // shows the ↓ button
 
   const sheetProblems = boot.sheet.tabs.filter((t) => t.state !== "ok");
 
@@ -557,8 +558,9 @@ export function Chat({
         onScroll={(e) => {
           if (Date.now() < resizingUntil.current) return; // the keyboard moved, not the user
           const el = e.currentTarget;
-          stickToBottom.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+          stickToBottom.current = fromBottom < 80;
+          setAwayFromBottom(fromBottom > 400);
         }}
       >
         <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
@@ -617,7 +619,37 @@ export function Chat({
         ref={bottomRef}
         className="pointer-events-none absolute inset-x-0 bottom-0 z-20"
       >
-        <div className={view === "chat" ? "" : "hidden"}>
+        <div className={view === "chat" ? "relative" : "hidden"}>
+          {/* Scrolled up to read: a glass ↓ just above the text box jumps back to the newest message. */}
+          <button
+            type="button"
+            aria-label="Go to the newest message"
+            tabIndex={awayFromBottom ? 0 : -1}
+            aria-hidden={!awayFromBottom}
+            onClick={() => {
+              const el = scrollRef.current;
+              if (!el) return;
+              stickToBottom.current = true;
+              setAwayFromBottom(false);
+              el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            }}
+            className={`glass hover-lift absolute bottom-full left-1/2 mb-2 flex size-11 -translate-x-1/2 items-center justify-center rounded-full text-foreground/80 active:scale-110 motion-safe:transition-[opacity,scale,transform] motion-safe:duration-200 ${
+              awayFromBottom
+                ? "pointer-events-auto opacity-100"
+                : "pointer-events-none scale-75 opacity-0"
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
+              <path
+                d="M12 5v14m-6-6 6 6 6-6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
           {workList && (
             <div className="px-3 pt-1">
               <div className="glass pointer-events-auto mx-auto flex min-h-11 max-w-2xl items-center gap-2 rounded-full pr-0.5 pl-4 text-xs text-subtle">
@@ -1322,7 +1354,7 @@ function Composer({
         </p>
       )}
       <div
-        className={`glass mx-auto max-w-2xl rounded-[28px] p-1.5 ${dragging ? "ring-2 ring-accent/40" : ""}`}
+        className={`composer-box glass mx-auto max-w-2xl rounded-[28px] p-1.5 ${dragging ? "ring-2 ring-accent/40" : ""}`}
       >
         {pending.length > 0 && (
           <div className="flex flex-wrap gap-2 px-1 pb-2">

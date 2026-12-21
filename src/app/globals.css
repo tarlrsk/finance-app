@@ -129,6 +129,13 @@ body {
 [data-keyboard] .composer {
   padding-bottom: 0.5rem;
 }
+/* With the keyboard up there are only 8 px under the box, and the page ends there: the usual glass shadow
+   (30 px down) was cut off into a hard line. A short shadow that fits. */
+[data-keyboard] .composer-box {
+  box-shadow:
+    0 0 6px rgb(40 35 20 / 0.08),
+    0 1px 2px rgb(40 35 20 / 0.06);
+}
 
 /* Follow the iPhone's text size (Settings → Display & Brightness → Text Size), like its own apps: sizes in
    the app are in rem, so everything scales together. Elsewhere the browser's own setting applies. */
