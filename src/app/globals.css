@@ -236,3 +236,49 @@ textarea,
     animation: none;
   }
 }
+
+/* A glass panel opening (the month picker): grows from the top with a slight spring. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+}
+.pop-in {
+  transform-origin: top center;
+  animation: pop-in 0.28s cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop-in {
+    animation: none;
+  }
+}
+
+/* Touch: buttons react the moment a finger lands, like native controls (see the touchstart listener in
+   App.tsx, without which iPhone shows no pressed state at all). No double-tap-zoom wait, no text
+   selection or long-press menu on buttons. Buttons without their own pressed look dim a little. */
+@layer base {
+  button,
+  a,
+  [role="tab"] {
+    touch-action: manipulation;
+  }
+  button,
+  [role="tab"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  button {
+    transition: opacity 0.2s ease-out;
+  }
+  button:not(:disabled):not(.glass):active {
+    opacity: 0.6;
+  }
+}
+/* The press is near instant; only the release animates (unlayered, so it wins over the utilities). */
+button:active,
+a:active,
+[role="tab"]:active {
+  transition-duration: 70ms;
+}

@@ -470,7 +470,7 @@ export function Chat({
           href={boot.sheet.url}
           target="_blank"
           rel="noreferrer"
-          className="glass pointer-events-auto flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-95 motion-safe:transition-transform"
+          className="glass pointer-events-auto flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
           aria-label="Open my Google Sheet"
           title="Open my Google Sheet"
         >
@@ -478,7 +478,7 @@ export function Chat({
         </a>
         <div className="pointer-events-auto relative">
           <button
-            className="glass flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-95 motion-safe:transition-transform"
+            className="glass flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
             aria-label="Menu"
             onClick={() => setMenuOpen((o) => !o)}
           >

@@ -173,6 +173,9 @@ Answer them → "review items settled". Import the same PDF again → "already i
       mounted (a reply keeps streaming, typed text stays). Buttons at least 44 pt
 - [x] Glass look on the bars, text box, buttons and menu (light and dark); content scrolls under the bars.
       Solid where the phone asks for less transparency or has no blur
+- [x] Month: ‹ month › with glass arrows, tap the name for a month grid (any year), "Back to this month"
+- [x] Pull to refresh moves with a transform (no stutter); the switch's pill slides and stretches
+- [x] Buttons react on touch-down on iPhone (touchstart listener for :active), no double-tap wait
 - [ ] Glass and the top switch tried on the phone by the user (keyboard: no gap, no jump)
 - [x] Overview of one month, from the sheet by code (no AI, free): spent with last month at the same point, income
       and what's left, days left, what's waiting (review items, money owed each way, the list in progress),

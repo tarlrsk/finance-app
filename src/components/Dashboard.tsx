@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BudgetRow, Bar, rangeLabel, shortMonth } from "@/components/Cards";
 import { baht } from "@/lib/finance/cards";
+import { addMonths } from "@/lib/finance/periods";
 import type { Dashboard as Data } from "@/lib/finance/dashboard";
 
 const cacheKey = (email: string) =>
@@ -163,7 +164,7 @@ export function Dashboard({
     >
       {/* Room for the floating top controls (Chat sets --top-h). */}
       <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
-      <div ref={pullRef} className="relative will-change-transform">
+      <div ref={pullRef} className="relative">
         <div
           className="absolute inset-x-0 -top-11 flex h-11 items-center justify-center text-subtle"
           aria-hidden
@@ -188,8 +189,8 @@ export function Dashboard({
         </div>
         <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
           {data && (
-            <Months
-              data={data}
+            <MonthStepper
+              current={data.months.at(-1)!.month}
               selected={month ?? data.months.at(-1)!.month}
               onPick={pick}
             />
@@ -289,46 +290,184 @@ function Section({
   );
 }
 
-function Months({
-  data,
+const monthName = (month: string) => {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+  });
+};
+
+const MONTHS = Array.from({ length: 12 }, (_, i) =>
+  new Date(2000, i, 1).toLocaleDateString("en-GB", { month: "short" }),
+);
+
+/** ‹ December 2026 ›, like Health or Calendar. Tap the name to pick any month; on an earlier month,
+ * "Back to this month" under it. */
+function MonthStepper({
+  current,
   selected,
   onPick,
 }: {
-  data: Data;
+  current: string;
   selected: string;
   onPick: (m: string) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const isCurrent = selected === current;
+  const [open, setOpen] = useState(false);
+  const [year, setYear] = useState(() => Number(selected.slice(0, 4)));
+  const currentYear = Number(current.slice(0, 4));
   useEffect(() => {
-    ref.current?.scrollTo({ left: ref.current.scrollWidth });
-  }, []);
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  const choose = (m: string) => {
+    setOpen(false);
+    if (m !== selected) onPick(m);
+  };
   return (
-    <div
-      ref={ref}
-      className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]"
-      role="tablist"
-      aria-label="Month"
-    >
-      {data.months.map((m, i) => {
-        const on = m.month === selected;
-        const current = i === data.months.length - 1;
-        return (
-          <button
-            key={m.month}
-            role="tab"
-            aria-selected={on}
-            onClick={() => onPick(m.month)}
-            className={`flex h-11 shrink-0 snap-end items-center rounded-full px-4 text-sm transition-[colors,transform] active:scale-[0.97] ${
-              on
-                ? "bg-foreground text-background font-medium"
-                : "bg-surface border border-border text-subtle"
-            }`}
+    <div className="relative flex items-center justify-between gap-2">
+      <GlassArrow
+        dir={-1}
+        label="Earlier month"
+        onClick={() => onPick(addMonths(selected, -1))}
+      />
+      <div className="flex min-w-0 flex-col items-center">
+        <button
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => {
+            setYear(Number(selected.slice(0, 4)));
+            setOpen((o) => !o);
+          }}
+          className="flex h-9 items-center gap-1 rounded-full px-3 text-[17px] font-semibold active:bg-muted"
+        >
+          <span aria-live="polite">{monthName(selected)}</span>
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden
+            className={`size-4 text-subtle motion-safe:transition-transform motion-safe:duration-200 ${open ? "rotate-180" : ""}`}
           >
-            {current ? "This month" : shortMonth(m.month)}
+            <path
+              d="m6 9 6 6 6-6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+        {isCurrent ? (
+          <div className="text-xs text-subtle">This month</div>
+        ) : (
+          <button
+            onClick={() => onPick(current)}
+            className="-my-2 py-2 text-xs font-medium text-accent"
+          >
+            Back to this month
           </button>
-        );
-      })}
+        )}
+      </div>
+      <GlassArrow
+        dir={1}
+        label="Later month"
+        disabled={isCurrent}
+        onClick={() => onPick(addMonths(selected, 1))}
+      />
+
+      {open && (
+        <>
+          <button
+            aria-label="Close"
+            className="fixed inset-0 z-30 cursor-default"
+            onClick={() => setOpen(false)}
+          />
+          <div
+            role="dialog"
+            aria-label="Pick a month"
+            className="glass-menu pop-in absolute top-full left-1/2 z-40 mt-2 w-[19rem] -translate-x-1/2 rounded-3xl p-3"
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <GlassArrow
+                dir={-1}
+                label="Earlier year"
+                disabled={year <= currentYear - 10}
+                onClick={() => setYear((y) => y - 1)}
+              />
+              <div className="text-[17px] font-semibold tabular-nums">
+                {year}
+              </div>
+              <GlassArrow
+                dir={1}
+                label="Later year"
+                disabled={year >= currentYear}
+                onClick={() => setYear((y) => y + 1)}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {MONTHS.map((name, i) => {
+                const m = `${year}-${String(i + 1).padStart(2, "0")}`;
+                const on = m === selected;
+                const future = m > current;
+                return (
+                  <button
+                    key={m}
+                    disabled={future}
+                    aria-pressed={on}
+                    onClick={() => choose(m)}
+                    className={`h-11 rounded-full text-[15px] active:scale-105 disabled:opacity-30 motion-safe:transition-transform ${
+                      on
+                        ? "seg-on font-semibold text-foreground"
+                        : m === current
+                          ? "font-semibold text-accent"
+                          : "text-foreground"
+                    }`}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
     </div>
+  );
+}
+
+/** A round 44 pt glass arrow that grows a little while pressed, like iOS's Liquid Glass controls. */
+function GlassArrow({
+  dir,
+  label,
+  disabled,
+  onClick,
+}: {
+  dir: -1 | 1;
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="glass flex size-11 shrink-0 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 disabled:opacity-35 disabled:active:scale-100 motion-safe:transition-[transform,opacity] motion-safe:duration-200"
+    >
+      <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
+        <path
+          d={dir === -1 ? "m15 6-6 6 6 6" : "m9 6 6 6-6 6"}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
   );
 }
 
@@ -339,7 +478,10 @@ function Hero({ d }: { d: Data }) {
   const day = d.days - d.daysLeft + 1; // days left counts today
   return (
     <section className="rounded-2xl border border-border bg-surface px-5 pt-4 pb-5">
-      <div className="text-sm text-subtle">Spent · {rangeLabel(d)}</div>
+      <div className="text-sm text-subtle">
+        Spent
+        {rangeLabel(d) !== monthName(d.month) ? ` · ${rangeLabel(d)}` : ""}
+      </div>
       <div className="mt-1 text-[40px] leading-tight font-semibold tracking-tight tabular-nums">
         ฿{baht(Math.round(d.spent))}
       </div>
