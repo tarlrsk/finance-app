@@ -42,6 +42,9 @@ import {
   saveWorkList,
   loadDraft,
   saveDraft,
+  messagesKey,
+  listKey,
+  withOtherTabs,
 } from "@/lib/client/chat-store";
 import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
@@ -212,14 +215,54 @@ export function Chat({
     };
   }, []);
 
+  // Every message this tab has had: another tab's new ones are told apart from ones removed here.
+  const seenIds = useRef<Set<string> | null>(null);
+  const seen = () =>
+    (seenIds.current ??= new Set(messagesRef.current.map((m) => m.id)));
+
   function update(fn: (m: ChatMessage[]) => ChatMessage[], persist = false) {
     setMessages((prev) => {
-      const next = fn(prev);
+      let next = fn(prev);
+      const ids = seen();
+      prev.forEach((m) => ids.add(m.id));
+      next.forEach((m) => ids.add(m.id));
+      if (persist) {
+        // Another tab may have saved since: keep its messages instead of writing over them.
+        next = withOtherTabs(next, loadMessages(email), ids);
+        next.forEach((m) => ids.add(m.id));
+        saveMessages(email, next);
+      }
       messagesRef.current = next;
-      if (persist) saveMessages(email, next);
       return next;
     });
   }
+
+  // Another tab (on a computer) saved the chat or the list bar: show the same here.
+  const streamingRef = useRef(false);
+  useEffect(() => {
+    streamingRef.current = streaming;
+  }, [streaming]);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === listKey(email)) setWorkList(loadWorkList(email));
+      if (e.key !== messagesKey(email)) return;
+      const stored = loadMessages(email);
+      setMessages((prev) => {
+        const ids = seen();
+        prev.forEach((m) => ids.add(m.id));
+        // Mid-reply here: only add what's new (this reply saves the whole chat when it ends).
+        const next = streamingRef.current
+          ? withOtherTabs(prev, stored, ids)
+          : stored;
+        next.forEach((m) => ids.add(m.id));
+        messagesRef.current = next;
+        return next;
+      });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seen() reads refs only
+  }, [email]);
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);

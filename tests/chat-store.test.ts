@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadDraft, saveDraft } from "@/lib/client/chat-store";
+import {
+  loadDraft,
+  saveDraft,
+  withOtherTabs,
+  type ChatMessage,
+} from "@/lib/client/chat-store";
 
 describe("draft message", () => {
   beforeEach(() => {
@@ -22,5 +27,30 @@ describe("draft message", () => {
   it("is kept per person", () => {
     saveDraft("a@example.com", "one");
     expect(loadDraft("b@example.com")).toBe("");
+  });
+});
+
+describe("chat shared by several tabs", () => {
+  const msg = (id: string, at: number): ChatMessage => ({
+    id,
+    role: "user",
+    content: id,
+    createdAt: at,
+  });
+
+  it("adds what another tab saved, in time order", () => {
+    const mine = [msg("a", 1), msg("c", 3)];
+    const stored = [msg("a", 1), msg("b", 2)];
+    const out = withOtherTabs(mine, stored, new Set(["a", "c"]));
+    expect(out.map((m) => m.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("does not bring back what this tab removed", () => {
+    const out = withOtherTabs(
+      [msg("a", 1)],
+      [msg("a", 1), msg("x", 2)],
+      new Set(["a", "x"]),
+    );
+    expect(out.map((m) => m.id)).toEqual(["a"]);
   });
 });

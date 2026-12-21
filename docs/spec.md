@@ -177,6 +177,7 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Changing month: card-shaped placeholders until it loads (never the old month under the new name);
       months already seen are instant (kept until the app closes), only the latest tap counts
 - [x] Scrolled up in the chat: a glass ↓ above the text box jumps to the newest message
+- [x] Several tabs (computer): saving keeps the other tab's messages; open tabs update to match
 - [x] Unsent text is kept on the phone and comes back after closing the app (text only, not attachments)
 - [x] Copy button next to each message's time: copies the whole message as plain text, "✓ Copied"
 - [x] Hover on a computer: pointer cursor, glass buttons lift (brighter, a little bigger), text fades, chart shows the amount

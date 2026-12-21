@@ -64,13 +64,13 @@ export function contentForHistory(m: ChatMessage): string {
 
 const KEEP = 300; // older messages are dropped from the phone; the sheet keeps the money data
 
-function key(email: string) {
+export function messagesKey(email: string) {
   return `finance-chat:v1:messages:${email.toLowerCase()}`;
 }
 
 export function loadMessages(email: string): ChatMessage[] {
   try {
-    const raw = localStorage.getItem(key(email));
+    const raw = localStorage.getItem(messagesKey(email));
     const list = raw ? (JSON.parse(raw) as ChatMessage[]) : [];
     return Array.isArray(list) ? list : [];
   } catch {
@@ -83,14 +83,14 @@ export function saveMessages(email: string, messages: ChatMessage[]) {
     const kept = messages
       .slice(-KEEP)
       .map((m) => ({ ...m, status: undefined }));
-    localStorage.setItem(key(email), JSON.stringify(kept));
+    localStorage.setItem(messagesKey(email), JSON.stringify(kept));
   } catch {
     // Storage full or blocked (private mode): the chat still works, it just won't be remembered.
   }
 }
 
 /** The list being gone through one by one, as the last reply reported it (shown in a bar above the text box). */
-const listKey = (email: string) =>
+export const listKey = (email: string) =>
   `finance-chat:v1:work-list:${email.toLowerCase()}`;
 
 export function loadWorkList(email: string): WorkListStatus | null {
@@ -111,8 +111,20 @@ export function saveWorkList(email: string, list: WorkListStatus | null) {
   }
 }
 
+/** Several tabs share one saved chat. Messages another tab saved that this tab never had are added in
+ * time order; ones this tab had and dropped stay dropped. */
+export function withOtherTabs(
+  mine: ChatMessage[],
+  stored: ChatMessage[],
+  seen: Set<string>,
+): ChatMessage[] {
+  const extra = stored.filter((m) => !seen.has(m.id));
+  if (!extra.length) return mine;
+  return [...mine, ...extra].sort((a, b) => a.createdAt - b.createdAt);
+}
+
 export function clearMessages(email: string) {
-  localStorage.removeItem(key(email));
+  localStorage.removeItem(messagesKey(email));
 }
 
 /** What is typed but not sent yet, so closing the app by accident doesn't lose it. Text only: photos and
