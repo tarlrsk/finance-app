@@ -44,6 +44,7 @@ export type PersonRow = {
   left: number | null; // dollars, null = unlimited
   used: number; // dollars this month
   total: number; // dollars in total (since counting began)
+  balance: number; // prepaid credit in dollars, kept while on Unlimited too
   since?: string;
   seen: boolean; // has opened the app since being invited
 };

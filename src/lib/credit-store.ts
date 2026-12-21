@@ -339,6 +339,7 @@ export class CreditStore {
           plan,
           left:
             plan === "prepaid" ? toDollars(Number(p.micros ?? 0) || 0) : null,
+          balance: toDollars(Number(p.micros ?? 0) || 0),
           used: toDollars(Number(used) || 0),
           total: toDollars(Number(total) || 0),
           since: typeof p.since === "string" ? p.since : undefined,
@@ -363,6 +364,7 @@ export class CreditStore {
           admin: true,
           plan: "unlimited",
           left: null,
+          balance: 0,
           used: toDollars(Number(used) || 0),
           total: toDollars(Number(total) || 0),
           seen: true,

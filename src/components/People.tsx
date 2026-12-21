@@ -272,15 +272,6 @@ export function People({ onClose }: { onClose: () => void }) {
           act={act}
         />
       )}
-      {busy && (
-        // Every change shows this until it's saved (a change takes a second or two).
-        <div
-          role="status"
-          className="glass fade-in fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-1/2 z-[60] flex h-10 -translate-x-1/2 items-center gap-2 rounded-full px-4 text-sm font-medium"
-        >
-          <Spinner /> Saving…
-        </div>
-      )}
     </div>
   );
 }
@@ -461,7 +452,22 @@ function PersonSheet({
   act: (a: PeopleAction) => Promise<boolean>;
   onAmount: (mode: "topup" | "set") => void;
 }) {
-  const [pick, setPick] = useState(5);
+  // Nothing is saved until Save: the plan and the credit to add are a draft.
+  const [plan, setPlan] = useState<Plan>(p.plan);
+  const [pick, setPick] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const changed = plan !== p.plan || pick !== null;
+  const after = plan === "prepaid" ? p.balance + (pick ?? 0) : null;
+
+  async function save() {
+    setSaving(true);
+    let ok = true;
+    if (plan !== p.plan) ok = await act({ action: "plan", id: p.id, plan });
+    if (ok && plan === "prepaid" && pick !== null)
+      ok = await act({ action: "topup", id: p.id, amount: pick });
+    setSaving(false);
+    if (ok) onClose();
+  }
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const historyKey = `${p.id}:${p.left}:${p.plan}:${p.name}`;
 
@@ -541,15 +547,9 @@ function PersonSheet({
           </div>
         </div>
 
-        <PlanSwitch
-          plan={p.plan}
-          disabled={busy}
-          onPick={(plan) =>
-            plan !== p.plan && void act({ action: "plan", id: p.id, plan })
-          }
-        />
+        <PlanSwitch plan={plan} disabled={saving} onPick={setPlan} />
 
-        {p.plan === "prepaid" && p.left !== null && (
+        {plan === "prepaid" && (
           <>
             <h3 className="px-1 text-[13px] font-semibold tracking-wide text-subtle uppercase">
               Add credit
@@ -560,7 +560,8 @@ function PersonSheet({
                   key={n}
                   type="button"
                   aria-pressed={pick === n}
-                  onClick={() => setPick(n)}
+                  disabled={saving}
+                  onClick={() => setPick(pick === n ? null : n)}
                   className={`h-12 rounded-2xl border text-[15.5px] font-bold ${
                     pick === n
                       ? "border-accent bg-accent text-accent-foreground"
@@ -572,38 +573,60 @@ function PersonSheet({
               ))}
               <button
                 type="button"
+                // These two open their own form and save from there; only once the plan is saved.
+                disabled={saving || plan !== p.plan}
                 onClick={() => onAmount("topup")}
-                className="h-12 rounded-2xl border border-border bg-surface text-sm font-semibold hover:bg-muted/50"
+                className="h-12 rounded-2xl border border-border bg-surface text-sm font-semibold hover:bg-muted/50 disabled:opacity-40"
               >
                 Other…
               </button>
             </div>
             <button
               type="button"
-              disabled={busy}
-              onClick={() =>
-                void act({ action: "topup", id: p.id, amount: pick })
-              }
-              className="hover-fill h-[50px] rounded-full bg-accent font-semibold text-accent-foreground disabled:opacity-60"
-            >
-              {busy ? (
-                <span className="inline-flex items-center gap-2">
-                  <Spinner /> Adding…
-                </span>
-              ) : (
-                <>
-                  Add ${pick} → {formatDollars(p.left + pick)} left
-                </>
-              )}
-            </button>
-            <button
-              type="button"
+              disabled={saving || plan !== p.plan}
               onClick={() => onAmount("set")}
-              className="hover-dim -mt-1 self-center py-2 text-sm text-subtle underline"
+              className="hover-dim -mt-1 self-center py-2 text-sm text-subtle underline disabled:opacity-40"
             >
               Set credit to an exact amount…
             </button>
           </>
+        )}
+
+        {changed && (
+          <div className="fade-in flex flex-col gap-1.5">
+            <div className="text-center text-sm text-subtle">
+              {[
+                plan !== p.plan &&
+                  (plan === "unlimited" ? "Unlimited" : "Back to prepaid"),
+                after !== null &&
+                  `${pick ? `+$${pick} → ` : ""}${formatDollars(after)} left`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  setPlan(p.plan);
+                  setPick(null);
+                }}
+                className="hover-fill h-[50px] flex-1 rounded-full bg-muted font-semibold disabled:opacity-60"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void save()}
+                className="hover-fill inline-flex h-[50px] flex-[2] items-center justify-center gap-2 rounded-full bg-accent font-semibold text-accent-foreground disabled:opacity-60"
+              >
+                {saving && <Spinner />}
+                {saving ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </div>
         )}
 
         <h3 className="px-1 text-[13px] font-semibold tracking-wide text-subtle uppercase">
