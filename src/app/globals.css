@@ -267,14 +267,15 @@ a:active,
   transition-duration: 70ms;
 }
 
-/* With a mouse (not on phones): a pointer on anything clickable, a light tint on buttons
-   (.hover-tint, drawn over their own background, glass included) and links that dim (.hover-dim). */
+/* With a mouse (not on phones), like iPad and Mac with a pointer: a hand cursor on anything clickable;
+   glass buttons, chips and month cells lift (brighter, a little bigger: .hover-lift); filled buttons dim
+   a little (.hover-fill); text buttons fade (.hover-dim). No grey wash over glass. */
 :root {
-  --hover-tint: rgb(0 0 0 / 0.06);
+  --hover-lift: var(--surface);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --hover-tint: rgb(255 255 255 / 0.1);
+    --hover-lift: color-mix(in srgb, var(--surface) 88%, white);
   }
 }
 @layer base {
@@ -286,9 +287,23 @@ a:active,
     }
   }
 }
+@layer components {
+  .hover-lift {
+    transition:
+      transform 0.2s ease-out,
+      background-color 0.2s ease-out;
+  }
+}
 @media (hover: hover) and (pointer: fine) {
-  .hover-tint:not(:disabled):hover {
-    background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+  .hover-lift:not(:disabled):not([aria-pressed="true"]):hover {
+    background: var(--hover-lift);
+    transform: scale(1.05);
+  }
+  .hover-lift:not(:disabled):not([aria-pressed="true"]):hover:active {
+    transform: none; /* the press has its own grow */
+  }
+  .hover-fill:not(:disabled):hover {
+    opacity: 0.88;
   }
   .hover-dim:not(:disabled):hover {
     opacity: 0.7;

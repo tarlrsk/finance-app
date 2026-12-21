@@ -365,7 +365,7 @@ function MonthStepper({
             setYear(Number(selected.slice(0, 4)));
             setOpen((o) => !o);
           }}
-          className="flex h-9 items-center gap-1 rounded-full px-3 text-[17px] font-semibold hover:bg-muted active:bg-muted"
+          className="flex h-9 items-center gap-1 rounded-full px-3 text-[17px] font-semibold hover-dim active:bg-muted"
         >
           <span aria-live="polite">{monthName(selected)}</span>
           <svg
@@ -441,7 +441,7 @@ function MonthStepper({
                     disabled={future}
                     aria-pressed={on}
                     onClick={() => choose(m)}
-                    className={`hover-tint h-11 rounded-full text-[15px] active:scale-105 disabled:opacity-30 motion-safe:transition-transform ${
+                    className={`hover-lift h-11 rounded-full text-[15px] active:scale-105 disabled:opacity-30 motion-safe:transition-transform ${
                       on
                         ? "seg-on font-semibold text-foreground"
                         : m === current
@@ -478,7 +478,7 @@ function GlassArrow({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="glass hover-tint flex size-11 shrink-0 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 disabled:opacity-35 disabled:active:scale-100 motion-safe:transition-[transform,opacity] motion-safe:duration-200"
+      className="glass hover-lift flex size-11 shrink-0 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 disabled:opacity-35 disabled:active:scale-100 motion-safe:transition-[transform,opacity] motion-safe:duration-200"
     >
       <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
         <path

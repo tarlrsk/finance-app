@@ -147,7 +147,7 @@ function AppInner() {
           </p>
           <div className="mt-6 flex flex-col items-center gap-3">
             <button
-              className="hover-tint rounded-full bg-accent px-5 py-2 text-accent-foreground disabled:opacity-60"
+              className="hover-fill rounded-full bg-accent px-5 py-2 text-accent-foreground disabled:opacity-60"
               disabled={state.busy}
               onClick={() => {
                 setState({ kind: "missing", busy: true });
@@ -188,7 +188,7 @@ function AppInner() {
         <Centered>
           <p className="text-subtle">{state.message}</p>
           <button
-            className="hover-tint mt-4 rounded-full bg-accent px-5 py-2 text-accent-foreground"
+            className="hover-fill mt-4 rounded-full bg-accent px-5 py-2 text-accent-foreground"
             onClick={() => location.reload()}
           >
             Try again
@@ -249,7 +249,7 @@ function SignIn({ message }: { message?: string }) {
       <form action={signInWithGoogle} className="mt-8">
         <button
           type="submit"
-          className="hover-tint flex items-center gap-3 rounded-full border border-border bg-surface px-6 py-3 font-medium shadow-sm active:scale-[0.98]"
+          className="hover-lift flex items-center gap-3 rounded-full border border-border bg-surface px-6 py-3 font-medium shadow-sm active:scale-[0.98]"
         >
           <GoogleMark />
           Sign in with Google

@@ -176,7 +176,7 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Month: ‹ month › with glass arrows, tap the name for a month grid (any year), "Back to this month"
 - [x] Changing month: card-shaped placeholders until it loads (never the old month under the new name);
       months already seen are instant (kept until the app closes), only the latest tap counts
-- [x] Hover on a computer: pointer cursor, a light tint on buttons, links dim, chart shows the amount
+- [x] Hover on a computer: pointer cursor, glass buttons lift (brighter, a little bigger), text fades, chart shows the amount
 - [x] Pull to refresh moves with a transform (no stutter); the switch's pill slides and stretches
 - [x] Buttons react on touch-down on iPhone (touchstart listener for :active), no double-tap wait
 - [ ] Glass and the top switch tried on the phone by the user (keyboard: no gap, no jump)

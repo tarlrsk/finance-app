@@ -470,7 +470,7 @@ export function Chat({
           href={boot.sheet.url}
           target="_blank"
           rel="noreferrer"
-          className="glass hover-tint pointer-events-auto flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
+          className="glass hover-lift pointer-events-auto flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
           aria-label="Open my Google Sheet"
           title="Open my Google Sheet"
         >
@@ -478,7 +478,7 @@ export function Chat({
         </a>
         <div className="pointer-events-auto relative">
           <button
-            className="glass hover-tint flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
+            className="glass hover-lift flex size-11 items-center justify-center rounded-full text-foreground/80 shadow-sm active:scale-110 motion-safe:transition-transform motion-safe:duration-200"
             aria-label="Menu"
             onClick={() => setMenuOpen((o) => !o)}
           >
@@ -754,7 +754,7 @@ function EmptyState({
           <button
             key={s}
             onClick={() => onPick(s)}
-            className="hover-tint rounded-full border border-border bg-surface px-4 py-2 text-sm active:scale-[0.98]"
+            className="hover-lift rounded-full border border-border bg-surface px-4 py-2 text-sm active:scale-[0.98]"
           >
             {s}
           </button>
@@ -1412,7 +1412,7 @@ function Composer({
             <button
               onClick={onStop}
               aria-label="Stop"
-              className="hover-tint flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
+              className="hover-fill flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
             >
               <span className="size-3 rounded-sm bg-background" />
             </button>
@@ -1421,7 +1421,7 @@ function Composer({
               onClick={submit}
               disabled={!canSend}
               aria-label="Send"
-              className="hover-tint flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-30"
+              className="hover-fill flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-30"
             >
               <ArrowUpIcon />
             </button>
@@ -1482,7 +1482,7 @@ function StatementChip({
             />
             <button
               type="submit"
-              className="hover-tint rounded-lg bg-accent px-3 text-accent-foreground"
+              className="hover-fill rounded-lg bg-accent px-3 text-accent-foreground"
             >
               Open
             </button>
