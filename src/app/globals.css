@@ -294,8 +294,9 @@ a:active,
     opacity: 0.7;
   }
 }
-/* Keyboard: a clear ring on whatever has focus (not on mouse clicks). */
-:focus-visible {
+/* Keyboard: a clear ring on the button or link that has focus (not on mouse clicks or taps). Text boxes
+   are left out: they count as focus-visible on every tap, which drew a green box around the message box. */
+:is(button, a[href], [role="tab"]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
