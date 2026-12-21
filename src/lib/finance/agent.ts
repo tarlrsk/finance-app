@@ -1,6 +1,7 @@
 // Handles one chat message: a saved rule logs a quick note without AI; otherwise Claude replies
 // (Haiku for quick notes, Sonnet for questions) using the tools. Changes are written after the reply.
 import Anthropic from "@anthropic-ai/sdk";
+import { noCreditText, toBaht } from "@/lib/credit";
 import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
 import { todayBangkok } from "@/lib/finance/dates";
 import { DEFAULT_ACCOUNT_KEY, type WriteOp } from "@/lib/finance/model";
@@ -47,6 +48,11 @@ export type ChatInput = {
   send: (e: ChatEvent) => void;
   signal?: AbortSignal;
   today?: string;
+  /** A prepaid person's AI credit (satang left, null = unlimited) and how to charge a reply to it. */
+  credit?: {
+    left: number | null;
+    charge: (usd: number) => Promise<number | null>;
+  };
 };
 
 const isThai = (s: string) => /[\u0E00-\u0E7F]/.test(s);
@@ -155,7 +161,16 @@ export async function runChat(input: ChatInput) {
       return;
     }
 
-    // 3. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
+    // 3. No AI credit left (a prepaid friend): say so instead of calling the AI, so nothing is spent.
+    const credit = input.credit?.left;
+    if (credit !== undefined && credit !== null && credit <= 0) {
+      send({ type: "text", text: noCreditText(toBaht(credit), isThai(last)) });
+      send({ type: "credit", left: toBaht(credit) });
+      send({ type: "route", route: "rule" });
+      return;
+    }
+
+    // 4. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
     const route = hasFiles
       ? "sonnet"
       : routeMessage(
@@ -170,7 +185,7 @@ export async function runChat(input: ChatInput) {
       send({ type: "error", message: friendlyError(err) });
     }
   } finally {
-    // 4. Write everything from this message to the sheet, even if the reply was cut short.
+    // 5. Write everything from this message to the sheet, even if the reply was cut short.
     session.settleUndecided(); // possible matches nobody decided become questions, never guesses
     const listAfter = statusOf(session.data, today);
     if (listBefore || listAfter) send({ type: "work_list", list: listAfter });
@@ -186,6 +201,18 @@ export async function runChat(input: ChatInput) {
         "ai-usage " +
           JSON.stringify({ kind, ...usage, usd: Number(usage.usd.toFixed(5)) }),
       );
+      // Take the cost off the person's AI credit (a reply that was cut short still cost what it used).
+      if (input.credit) {
+        try {
+          const left = await input.credit.charge(usage.usd);
+          if (left !== null) send({ type: "credit", left: toBaht(left) });
+        } catch (err) {
+          console.error(
+            "credit charge failed:",
+            err instanceof Error ? err.message : err,
+          );
+        }
+      }
     }
     await commit(session, store, send);
   }

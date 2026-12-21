@@ -35,6 +35,18 @@ In https://platform.claude.com (Claude Console; separate from a claude.ai subscr
       statements cost the most), and check **Usage** in the Console after the first week. The limit is the hard
       stop for the whole app: when it is reached, replies fail until next month or until it is raised.
 
+## 3b. Upstash (who may sign in + AI credit)
+- [x] Vercel → finance-app → **Storage** → **Upstash for Redis**, **Free** plan, region **US East (N. Virginia)**
+      (next to the app's functions in iad1), eviction off, connected to the project. Vercel adds
+      `KV_REST_API_URL` / `KV_REST_API_TOKEN` (and a few other `KV_*`/`REDIS_URL` names) by itself.
+- [x] `ADMIN_EMAILS` in Vercel (Production + Preview): the owner's Gmail.
+- [ ] Open **Menu → People & AI credit** once: everyone on `ALLOWED_EMAILS` is copied in as Unlimited, and
+      from then on the page decides who may sign in. `ALLOWED_EMAILS` can then be deleted from Vercel.
+- A daily Vercel cron (`vercel.json`, `/api/keepalive`) keeps the free database from being archived.
+  Optional: a `CRON_SECRET` env var makes that route accept only Vercel's call.
+- Don't change `AUTH_SECRET` without a plan: invite ids and locked names/emails in Upstash are made with it.
+  (If it ever must change, the people can be invited again from the "AI credit" tab in the owner's sheet.)
+
 ## 4. Run locally
 - [x] `npm install` then `npm run dev` → http://localhost:3000
 - [x] `npm run check` shows everything green

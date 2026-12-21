@@ -13,7 +13,9 @@ import remarkGfm from "remark-gfm";
 import { signOutOfApp } from "@/app/actions";
 import { forgetCachedBoot, type Boot } from "@/components/App";
 import { ChatCard } from "@/components/Cards";
+import { People } from "@/components/People";
 import { APP_NAME } from "@/lib/app-name";
+import { formatBaht, type CreditStatus } from "@/lib/credit";
 import {
   MAX_BODY_BYTES,
   MAX_IMAGES,
@@ -73,6 +75,16 @@ export function Chat({
   );
   const [streaming, setStreaming] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [peopleOpen, setPeopleOpen] = useState(false); // the owner's People & AI credit page
+  // AI credit from the start-up data, with the latest "left" from a reply (until the next start-up).
+  const [creditLeft, setCreditLeft] = useState<{
+    base: CreditStatus | undefined;
+    left: number;
+  } | null>(null);
+  const credit: CreditStatus | undefined =
+    boot.credit && creditLeft?.base === boot.credit
+      ? { ...boot.credit, left: creditLeft.left }
+      : boot.credit;
   // The list being gone through one by one (kept in the sheet; this is what the last reply said about it).
   const [workList, setWorkList] = useState(() => loadWorkList(email));
   // Chat or the dashboard ("Overview"); the dashboard is mounted the first time it is opened.
@@ -420,7 +432,9 @@ export function Chat({
           else if (event.type === "work_list") {
             setWorkList(event.list);
             saveWorkList(email, event.list);
-          } else if (event.type === "usage")
+          } else if (event.type === "credit")
+            setCreditLeft({ base: boot.credit, left: event.left });
+          else if (event.type === "usage")
             setReply((r) => ({ ...r, cost: (r.cost ?? 0) + event.usd }));
           else if (event.type === "saved") {
             if (event.receipts.length || event.notes.length)
@@ -539,6 +553,21 @@ export function Chat({
               />
               <div className="glass-menu absolute right-0 z-20 mt-2 w-64 rounded-2xl p-1">
                 <div className="px-3 py-2 text-sm text-subtle">{email}</div>
+                {credit && !credit.admin && <CreditBox credit={credit} />}
+                {credit?.admin && (
+                  <button
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setPeopleOpen(true);
+                    }}
+                  >
+                    People &amp; AI credit
+                    <span aria-hidden className="text-lg text-subtle/70">
+                      ›
+                    </span>
+                  </button>
+                )}
                 <button
                   className="w-full rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
                   onClick={() => {
@@ -584,6 +613,7 @@ export function Chat({
           />
         </div>
       )}
+      {peopleOpen && <People onClose={() => setPeopleOpen(false)} />}
       {/* The chat stays mounted on the dashboard: a reply keeps streaming, typed text and photos stay. */}
       <div
         ref={scrollRef}
@@ -720,6 +750,20 @@ export function Chat({
               </div>
             </div>
           )}
+          {credit?.left != null && credit.left < credit.low && (
+            <div className="px-3 pt-1">
+              <div
+                role="status"
+                className="glass mx-auto flex min-h-9 max-w-2xl items-center rounded-full px-4 text-xs text-subtle"
+              >
+                <span className="truncate">
+                  {credit.left <= 0
+                    ? "AI credit used up · notes on your saved rules still save"
+                    : `AI credit running low · ${formatBaht(credit.left)} left`}
+                </span>
+              </div>
+            </div>
+          )}
           <Composer
             email={email}
             disabled={false}
@@ -793,6 +837,32 @@ function ViewSwitch({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** In a friend's menu: their own AI credit (never anyone else's). */
+function CreditBox({ credit }: { credit: CreditStatus }) {
+  return (
+    <div className="mx-1 mb-1 rounded-xl bg-muted px-3 py-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm text-subtle">AI credit</span>
+        <span
+          className={`text-base font-bold tabular-nums ${
+            credit.left !== null && credit.left < credit.low
+              ? "text-[#9a6a00] dark:text-status-warning"
+              : ""
+          }`}
+        >
+          {credit.left === null
+            ? "Unlimited"
+            : `${formatBaht(credit.left)} left`}
+        </span>
+      </div>
+      <div className="mt-1 text-xs text-subtle">
+        {formatBaht(credit.used)} used this month · notes on your saved rules
+        are free
+      </div>
     </div>
   );
 }

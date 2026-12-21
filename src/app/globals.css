@@ -248,8 +248,27 @@ textarea,
   transform-origin: top center;
   animation: pop-in 0.28s cubic-bezier(0.34, 1.4, 0.5, 1);
 }
+/* A sheet rising from the bottom (a person on the People & AI credit page), and its dimmed backdrop. */
+@keyframes sheet-in {
+  from {
+    translate: 0 100%;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.sheet-in {
+  animation: sheet-in 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.fade-in {
+  animation: fade-in 0.2s ease-out;
+}
 @media (prefers-reduced-motion: reduce) {
-  .pop-in {
+  .pop-in,
+  .sheet-in,
+  .fade-in {
     animation: none;
   }
 }

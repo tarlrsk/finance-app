@@ -1,6 +1,8 @@
 import NextAuth from "next-auth";
 import type { JWT } from "next-auth/jwt";
 import Google from "next-auth/providers/google";
+import { todayBangkok } from "@/lib/finance/dates";
+import { creditStore } from "@/lib/server/credit";
 
 // Google sign-in. `drive.file` lets the app see and edit only the files it created
 // (the user's own finance sheet), nothing else in their Drive.
@@ -11,14 +13,15 @@ const SCOPES = [
   "https://www.googleapis.com/auth/drive.file",
 ].join(" ");
 
-/** Emails allowed to sign in, from ALLOWED_EMAILS (comma separated). Empty means nobody. */
-export function isAllowedEmail(email: string | null | undefined): boolean {
+/**
+ * May this email sign in? Owners (ADMIN_EMAILS) always; anyone else only if invited on the People & AI
+ * credit page (kept in Upstash). Refused when that can't be checked.
+ */
+export async function isAllowedEmail(
+  email: string | null | undefined,
+): Promise<boolean> {
   if (!email) return false;
-  const allowed = (process.env.ALLOWED_EMAILS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  return allowed.includes(email.toLowerCase());
+  return (await creditStore().access(email, todayBangkok())).allowed;
 }
 
 /** Gets a new Google access token with the refresh token. Used when the old one has expired. */
@@ -67,8 +70,11 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   ],
   session: { strategy: "jwt" },
   callbacks: {
-    signIn({ profile }) {
-      return isAllowedEmail(profile?.email) && profile?.email_verified === true;
+    async signIn({ profile }) {
+      return (
+        profile?.email_verified === true &&
+        (await isAllowedEmail(profile?.email))
+      );
     },
     async jwt({ token, account, trigger, session }) {
       // First sign-in: keep Google's tokens in the encrypted cookie (never sent to the page).

@@ -18,11 +18,16 @@ names=$(grep -E '^[A-Z_][A-Z0-9_]*=' .env.example | cut -d= -f1)
 if [ ! -f .env.local ]; then
   bad ".env.local missing — cp .env.example .env.local (docs/setup.md)"
 else
-  missing=()
+  # Set on Vercel; locally the app works without them (old allow list, nobody limited).
+  optional=" ADMIN_EMAILS ALLOWED_EMAILS KV_REST_API_URL KV_REST_API_TOKEN "
+  missing=(); skipped=(); count=0
   for n in $names; do
-    grep -Eq "^${n}=.+" .env.local || missing+=("$n")
+    if grep -Eq "^${n}=.+" .env.local; then count=$((count + 1))
+    elif [[ "$optional" == *" $n "* ]]; then skipped+=("$n")
+    else missing+=("$n"); fi
   done
-  if [ ${#missing[@]} -eq 0 ]; then ok "all set ($(echo $names | wc -w) vars)"; else bad "missing: ${missing[*]}"; fi
+  if [ ${#missing[@]} -eq 0 ]; then ok "all set ($count vars)"; else bad "missing: ${missing[*]}"; fi
+  [ ${#skipped[@]} -gt 0 ] && note "not set locally (fine, set on Vercel): ${skipped[*]}"
 fi
 
 echo "Repo:"

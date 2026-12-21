@@ -196,7 +196,12 @@ Answer them → "review items settled". Import the same PDF again → "already i
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)
 - [x] Anthropic workspace spend cap documented (docs/setup.md)
-- [ ] Per-user monthly AI limit (later, user's call; plan: Upstash Redis counter, ~$2/friend/month, owner exempt)
+- [x] Per-user AI limit as prepaid credit (Upstash): owners in `ADMIN_EMAILS` unlimited; the owner's
+      People & AI credit page invites/removes people (no redeploy), tops up, sets an exact credit, switches
+      Prepaid/Unlimited, keeps a history, and sets the rate (฿36/$1), starting credit (฿50) and warning (฿20);
+      each change is also added to an "AI credit" tab in the owner's sheet. Friends see their own credit in the
+      menu and a note when low; at ฿0 the AI isn't called (rule notes and Overview still work). A daily cron keeps the free database active
+- [ ] People & AI credit tried by the owner on the phone (first open copies `ALLOWED_EMAILS` in)
 - [x] Sheet recovery: if a known sheet can't be found, ask instead of creating a new one (look again, open
       Drive trash, or start a new sheet on purpose)
 - [ ] "Pick my existing sheet" with Google's file picker (skipped for now: needs a Google token in the browser; revisit with the old-sheet import)

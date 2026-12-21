@@ -380,3 +380,17 @@ No legal rules (caps, discounts) are coded: the numbers come from the user's con
 rule on the web or sends the user to the lender instead of stating it from memory. A code runner for unusual
 cases (refinancing, rate changes) can come later if needed.
 
+
+**2026-12-21 · Invites and prepaid AI credit in Upstash; payments record in the owner's sheet** — by: user
+Who may sign in and each friend's AI credit live in Upstash Redis (free plan, US East next to the functions),
+not in sheets: it must be checked on every request, counted exactly when two replies finish at once, and the
+server has no access to the owner's sheet while a friend chats. Chosen over Prisma Postgres for now (less code,
+further from free limits); all Upstash code is in `credit-store.ts`, so moving to Postgres later is one file plus
+copying a few KB. Move when chat or reminders start being kept on the server. What's stored: an HMAC id per
+email, plan, credit in satang, name and email locked with AES-GCM, monthly use, last 100 changes. No messages or
+money data. Owners (`ADMIN_EMAILS`) are always allowed and never limited; anyone else is refused when Upstash
+can't be reached. Friends are prepaid (the owner tops up after being paid outside the app; ฿36 per $1 by
+default, ฿50 starting credit) or unlimited. At ฿0 the AI isn't called; notes on saved rules and Overview keep
+working; the last reply may go a few baht below 0. Every change on the page is also added to an "AI credit"
+tab in the owner's sheet (the permanent record). Region stays iad1: chat makes several calls to Claude (US) per
+message, so Singapore would gain little; measure before moving.

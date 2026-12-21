@@ -4,6 +4,7 @@ import { Suspense, use, useEffect, useState } from "react";
 import { browser } from "react-dom";
 import { signInWithGoogle } from "@/app/actions";
 import { Chat } from "@/components/Chat";
+import type { CreditStatus } from "@/lib/credit";
 import type { TabCheck } from "@/lib/sheet-schema";
 import { APP_NAME } from "@/lib/app-name";
 
@@ -15,6 +16,7 @@ export type Boot = {
     created: boolean;
     tabs: TabCheck[];
   };
+  credit?: CreditStatus; // missing in a start-up saved by an older version
 };
 
 type State =

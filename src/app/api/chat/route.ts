@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { chatRequestSchema, type ChatEvent } from "@/lib/chat-protocol";
 import { runChat } from "@/lib/finance/agent";
+import { creditStore, thisMonth } from "@/lib/server/credit";
 import { SheetStore } from "@/lib/server/sheet-store";
 import {
   GoogleApiError,
@@ -84,6 +85,11 @@ export async function POST(req: Request) {
           client,
           send,
           signal: req.signal,
+          credit: {
+            left: user.access.credit,
+            charge: (usd) =>
+              creditStore().charge(user.access, usd, thisMonth()),
+          },
         });
       } catch (err) {
         console.error("chat failed", err);

@@ -4,6 +4,7 @@ import {
   GoogleApiError,
   SheetMissingError,
 } from "@/lib/server/sheets";
+import { creditStore, thisMonth } from "@/lib/server/credit";
 import { AuthError, authErrorResponse, requireUser } from "@/lib/server/user";
 
 // Called when the app opens: who is signed in, and is their sheet in place?
@@ -21,8 +22,9 @@ export async function GET(req: Request) {
     if (sheet.spreadsheetId !== user.spreadsheetId) {
       await unstable_update({ spreadsheetId: sheet.spreadsheetId });
     }
+    const credit = await creditStore().status(user.access, thisMonth());
     return Response.json(
-      { user: { email: user.email, name: user.name }, sheet },
+      { user: { email: user.email, name: user.name }, sheet, credit },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (err) {

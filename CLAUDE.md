@@ -26,7 +26,9 @@ each user's money data in their own Google Sheet, Claude API for replies.
   `duplicate_mode` is "ask". Code allows only the candidates it found, one note per line; undecided → To review.
 - **Google tokens never reach the browser.** They live in the encrypted Auth.js cookie; the session sent
   to the page has name/email/picture only. Scope is `drive.file` (only files this app created).
-- **Only allow-listed emails** (`ALLOWED_EMAILS`) can sign in or call the API.
+- **Only invited emails** can sign in or call the API: owners in `ADMIN_EMAILS`, plus people invited on the
+  owner's People & AI credit page (kept in Upstash, checked on every request; refused if Upstash can't be
+  reached). Before the owner first opens that page, the old `ALLOWED_EMAILS` list still decides.
 - **The GitHub repo is public.** Never read, print or commit `.env*` files (a hook blocks it), and keep
   emails, keys and sheet IDs out of code, docs and commit messages. Use `.env.example` for names.
 - **AI:** called only from route handlers. Models: Haiku 5.5 for quick notes, Sonnet 5.5 for questions,
@@ -46,7 +48,9 @@ each user's money data in their own Google Sheet, Claude API for replies.
 ## Layout
 ```
 src/auth.ts                 Auth.js (Google, JWT cookie, token refresh, allow list)
-src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), dashboard (no AI)
+src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), dashboard (no AI),
+                            people (owner's invites + AI credit), keepalive (daily cron for Upstash)
+src/lib/credit*.ts          AI credit: shared types/formatting, and the Upstash store (ids, locking, credit)
 src/lib/sheet-schema.ts     tab names + headers (single source for the sheet layout)
 src/lib/finance/            pure logic, no Google: model, categories, accounts, settings (Memory keys),
                             periods (month start day), notes (parse/route/rules), people (People tab), habits (habits + clues), names (typos), queries (totals/search),
