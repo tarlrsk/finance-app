@@ -202,12 +202,15 @@ Optional: whoever doesn't connect keeps the app as it was. Read only; no calenda
 - [x] Phase 2, recording: events near today (3 days back, 14 ahead) in the context; "จ่าย 1500" on a dinner day → asks
       about the dinner; slow or failing calendar → the reply goes on; rule notes never wait for it;
       `use_calendar` on/off by chat and with a Turn off / Turn on button in the menu (replaces the "Say …" hint)
-- [ ] AI checks for phases 2 and 3 (tests-ai/calendar.ai.ts, 6 checks) pass, and notes.ai.ts still does
+- [ ] AI checks for phases 2 to 4 (tests-ai/calendar.ai.ts, 8 checks) pass, and notes.ai.ts still does
 - [ ] Phase 2 tried by the user on the phone
 - [x] Phase 3, forecast: `read_calendar` (other dates, up to 100 days) and `forecast_month` (sums by code, follows the month
       start day, works without a calendar), usual cost per kind of event (`event_cost_…` in Memory)
 - [ ] Phase 3 tried by the user on the phone
-- [ ] Phase 4, insights and budgets that look at the calendar
+- [x] Phase 4, insights and budgets that look at the calendar: "why was last week expensive" connects the days of an event
+      with the spending on them; a budget suggestion sets money aside for next month's events; a trip's name goes in the
+      notes once the user agrees; a search now comes with what it adds up to (bills apart, per day), by code
+- [ ] Phase 4 tried by the user on the phone
 
 **How to test phase 1:** do the Calendar steps in `docs/setup.md` first. Menu → Connect Google Calendar → allow → back in
 the app with the same sheet and chat, the menu says "connected". Then sign out and in again: does it still say
@@ -221,6 +224,10 @@ Menu → Turn off → "จ่าย 1500" → it asks what it was, without the d
 **How to test phase 3:** put a wedding and a trip in the calendar later this month → "เดือนนี้เงินจะพอไหม" → enough or not, by how
 much, and what the wedding and the trip may cost. Check its numbers against Overview (spent so far, bills due).
 "งานแต่งปกติใส่ซอง 1500" → remembered (Memory tab: event_cost_wedding), nothing recorded; ask again → it uses 1,500.
+
+**How to test phase 4:** after a trip or a busy week that is in the calendar → "ทำไมอาทิตย์ที่แล้วใช้เยอะ" → it names the event and what was
+spent on those days, with rent and bills apart → say yes to tagging them → "ทริป… หมดไปเท่าไหร่". "ตั้งงบเดือนหน้าเท่าไหร่ดี" → leaves room for
+next month's events, and saves a budget only after you agree.
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarEvent } from "@/lib/finance/calendar";
 import { addDays } from "@/lib/finance/dates";
+import { addMonths } from "@/lib/finance/periods";
 import type { Snapshot } from "@/lib/finance/model";
 import { TODAY, chat, saved, withDefault } from "./helpers";
 
@@ -129,5 +130,92 @@ describe("forecast", () => {
       reply,
     ).toContain("1500");
     expect(tx).toHaveLength(0);
+  });
+});
+
+describe("insights and budgets", () => {
+  // Monday of last week; a trip from Wednesday to Friday, and the rent on Tuesday.
+  const monday = addDays(
+    TODAY,
+    -((new Date(`${TODAY}T00:00:00Z`).getUTCDay() + 6) % 7) - 7,
+  );
+  const spend = (date: string, amount: number, note: string, over = {}) =>
+    saved({ id: `t_${date}${amount}`, date, amount, note, ...over });
+  const rentDay = Number(addDays(monday, 1).slice(8, 10));
+  const rent = {
+    name: "ค่าเช่าห้อง",
+    kind: "bill" as const,
+    amount: 8000,
+    every: "month" as const,
+    dueDay: rentDay,
+    dueMonth: 0,
+    account: "",
+    lastPayment: "",
+    owedTotal: 0,
+    status: "active" as const,
+    note: "",
+    updatedAt: "",
+  };
+  const trip = (from: string, to: string, title = "ทริปเชียงใหม่") => ({
+    ...today(title),
+    id: title,
+    start: from,
+    end: to,
+    allDay: true,
+    time: "",
+  });
+
+  it("why was last week expensive: the trip days, without the rent, not as what the trip cost", async () => {
+    const { reply } = await say(
+      "ทำไมอาทิตย์ที่แล้วใช้เงินเยอะจัง",
+      [trip(addDays(monday, 2), addDays(monday, 4))],
+      {
+        ...withDefault(),
+        commitments: [rent],
+        transactions: [
+          ...Array.from({ length: 14 }, (_, i) =>
+            spend(addDays(monday, -i - 1), 200, "ข้าว"),
+          ),
+          spend(addDays(monday, 1), 8000, "ค่าเช่าห้อง", { category: "Bills" }),
+          spend(addDays(monday, 2), 1800, "มื้อเย็น"),
+          spend(addDays(monday, 3), 1400, "คาเฟ่"),
+          spend(addDays(monday, 4), 1000, "แท็กซี่", { category: "Transport" }),
+          spend(addDays(monday, 5), 210, "ข้าว"),
+        ],
+      },
+    );
+    expect(reply).toContain("เชียงใหม่");
+    expect(reply.replace(/,/g, "")).toContain("4200");
+    expect(reply.replace(/,/g, "")).not.toContain("12200");
+  });
+
+  it("a budget for next month leaves room for its events, and is only suggested", async () => {
+    const next = addMonths(TODAY.slice(0, 7), 1);
+    const past = [1, 2, 3].map((k) => addMonths(TODAY.slice(0, 7), -k));
+    const { reply, store, events } = await say(
+      "ตั้งงบเดือนหน้าเท่าไหร่ดี",
+      [
+        trip(`${next}-09`, `${next}-11`),
+        trip(`${next}-20`, `${next}-20`, "งานแต่งพี่บี ใส่ซอง 2000"),
+      ],
+      {
+        ...withDefault(),
+        commitments: [rent],
+        transactions: past.flatMap((m) => [
+          spend(`${m}-01`, 30_000, "เงินเดือน", {
+            type: "income",
+            category: "Salary",
+          }),
+          spend(`${m}-02`, 6000, "ข้าว"),
+          spend(`${m}-15`, 1500, "BTS", { category: "Transport" }),
+        ]),
+      },
+    );
+    const steps = events.flatMap((e) =>
+      e.type === "step" && e.step.kind === "tool" ? [e.step.text] : [],
+    );
+    expect(steps.join("\n")).toContain("Checked your calendar");
+    expect(reply).toMatch(/เชียงใหม่|แต่ง/);
+    expect(store.data.budgets, reply).toEqual([]);
   });
 });

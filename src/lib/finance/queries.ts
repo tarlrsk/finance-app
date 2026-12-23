@@ -72,6 +72,17 @@ export function monthTotals(
   };
 }
 
+/** What one entry adds to spending: nothing for a transfer or income, less for a payback or refund. */
+export function spendingOf(
+  t: Transaction,
+  kindOf: (category: string) => string | undefined,
+): number {
+  if (t.category === "Transfer" || kindOf(t.category) === "transfer") return 0;
+  if (t.type === "income")
+    return kindOf(t.category) === "expense" ? -t.amount : 0;
+  return t.amount;
+}
+
 export type SearchQuery = {
   text?: string | null;
   from?: string | null; // YYYY-MM-DD inclusive

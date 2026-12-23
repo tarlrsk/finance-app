@@ -24,7 +24,8 @@ import {
   startDayOf,
   type Period,
 } from "@/lib/finance/periods";
-import { monthTotals } from "@/lib/finance/queries";
+import { labelOf } from "@/lib/finance/habits";
+import { monthTotals, spendingOf } from "@/lib/finance/queries";
 
 export type ForecastEvent = {
   title: string;
@@ -151,6 +152,72 @@ function paymentsBetween(
     used.add(t);
   }
   return found;
+}
+
+/** Regular payments that aren't commitments yet but come about once a month (not a weekly shop). */
+function regularNotListed(data: Snapshot, today: string): Commitment[] {
+  return summarize(data, today)
+    .notListed.filter((r) => {
+      const same = data.transactions.filter(
+        (t) => t.status !== "void" && labelOf(t) === r.label,
+      );
+      const months = new Set(same.map((t) => t.date.slice(0, 7))).size;
+      return r.amount >= MIN_BY_AMOUNT && same.length <= months + 1;
+    })
+    .map((r) => ({
+      name: r.label,
+      kind: "bill",
+      amount: r.amount,
+      every: "month",
+      dueDay: r.day,
+      dueMonth: 0,
+      account: "",
+      lastPayment: "",
+      owedTotal: 0,
+      status: "active",
+      note: "",
+      updatedAt: "",
+    }));
+}
+
+const MAX_BY_DAY = 31;
+
+/**
+ * What these entries add up to, for "why was last week expensive": spending without transfers, how much of it
+ * is regular bills (rent on the 25th says nothing about the trip that week), and the rest per day.
+ */
+export function addUp(data: Snapshot, rows: Transaction[], today: string) {
+  const cats = new Categories(data.categories);
+  const spending = (t: Transaction) =>
+    spendingOf(t, (c) => cats.kindOf(c));
+  const live = rows.filter((t) => t.status !== "void");
+  const active = data.transactions.filter((t) => t.status !== "void");
+  const items = [
+    ...(data.commitments ?? []).filter((c) => c.amount > 0),
+    ...regularNotListed(data, today),
+  ];
+  const bills = new Set(
+    [...new Set(live.map((t) => t.date.slice(0, 7)))].flatMap((m) => {
+      const p = periodOf(m, 1);
+      return [...paymentsBetween(items, active, p.from, p.to).values()];
+    }),
+  );
+  const add = (xs: Transaction[]) =>
+    Math.round(xs.reduce((s, t) => s + spending(t), 0) * 100) / 100;
+  const others = live.filter((t) => !bills.has(t));
+  const days = [...new Set(others.map((t) => t.date))].sort();
+  return {
+    spent: add(live),
+    regular_bills: add(live.filter((t) => bills.has(t))),
+    spent_besides_bills: add(others),
+    ...(days.length && days.length <= MAX_BY_DAY
+      ? {
+          besides_bills_by_day: Object.fromEntries(
+            days.map((d) => [d, add(others.filter((t) => t.date === d))]),
+          ),
+        }
+      : {}),
+  };
 }
 
 /** The forecast for this month or a later one (`month` = the period's name). */

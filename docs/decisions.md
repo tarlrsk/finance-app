@@ -440,3 +440,8 @@ without commitments) + events, against the Total budget or else the average inco
 - Against income, only savings and debt commitments come off, not every transfer: a card bill payment is a transfer too, and
   its purchases are already counted as spending.
 - An event with "จ่ายแล้ว" or "paid" in its title is left out by code; a trip that crosses into next month counts where it starts.
+
+**2026-12-23 · A search says what it adds up to** — by: claude
+search_transactions now returns the sum of every match (transfers left out, paybacks taken off), how much of it is regular
+bills, and the rest per day, so "฿4,200 on the days of your trip" is added up by code, not by the AI. Regular bills are the
+commitments plus payments from ฿300 that come once a month and aren't commitments yet (a weekly shop doesn't count as one).

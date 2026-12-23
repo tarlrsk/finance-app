@@ -29,7 +29,9 @@ describe("quick notes", () => {
   });
 
   it("uses the account the user names", async () => {
-    const { tx } = await chat("ข้าว 60 kbank");
+    // An account on the list: for one that isn't, adding it and asking first are both fine.
+    const account = (name: string, type: "cash" | "bank") => ({ name, type, last4: "", statementDay: 0, note: "" });
+    const { tx } = await chat("ข้าว 60 kbank", { ...withDefault(), accounts: [account("Cash", "cash"), account("KBank", "bank")] });
     expect(tx[0].account.toLowerCase()).toContain("kbank");
   });
 

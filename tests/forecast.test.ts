@@ -367,6 +367,63 @@ describe("the forecast_month tool", () => {
   });
 });
 
+describe("what a search adds up to", () => {
+  const search = (d: Snapshot, input: object) =>
+    JSON.parse(runTool(new Session(d), "search_transactions", input, TODAY).content);
+
+  it("covers every match: no transfers or income, paybacks taken off, bills apart, the rest per day", () => {
+    const d = data({
+      transactions: [
+        ...history(),
+        rent("2026-12-14"),
+        tx("2026-12-14", 1000),
+        tx("2026-12-15", 3000),
+        tx("2026-12-15", 500, { type: "income", note: "เพื่อนคืนค่าข้าว" }),
+        tx("2026-12-15", 9000, { category: "Transfer" }),
+        tx("2026-12-15", 700, { status: "void" }),
+        salary("2026-12-15"),
+      ],
+    });
+    d.commitments[0].dueDay = 14;
+    const r = search(d, {
+      from: "2026-12-14",
+      to: "2026-12-20",
+      include_void: true,
+      limit: 1,
+    });
+    expect(r).toMatchObject({ total: 7, count: 1 });
+    expect(r.adds_up_to).toEqual({
+      spent: 11_500,
+      regular_bills: 8000,
+      spent_besides_bills: 3500,
+      besides_bills_by_day: { "2026-12-14": 1000, "2026-12-15": 2500 },
+    });
+  });
+
+  it("rent that isn't a commitment yet is still a regular bill; a weekly shop isn't", () => {
+    const weekly = ["2026-10", "2026-11", "2026-12"].flatMap((m) =>
+      ["03", "10", "17"].map((day) => tx(`${m}-${day}`, 1500, { note: "Big C" })),
+    );
+    const d = data({
+      commitments: [],
+      transactions: [...history(), ...weekly],
+    });
+    const usual = search(d, { from: "2026-11-15", to: "2026-11-30" });
+    expect(usual.adds_up_to).toMatchObject({
+      regular_bills: 8000,
+      spent_besides_bills: 1500,
+    });
+  });
+
+  it("nothing found: no sums", () => {
+    expect(search(data(), { text: "ไม่มี" })).toEqual({
+      total: 0,
+      count: 0,
+      transactions: [],
+    });
+  });
+});
+
 describe("routing", () => {
   it.each(["forecast เดือนนี้", "can i afford a trip", "พยากรณ์เดือนหน้า 1", "คาดการณ์ 3 เดือน"])(
     "%s goes to Sonnet",

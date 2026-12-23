@@ -17,6 +17,7 @@ import {
   type CalendarReader,
 } from "@/lib/finance/calendar";
 import {
+  addUp,
   forecast,
   forecastResult,
   type ForecastEvent,
@@ -394,7 +395,7 @@ export function buildTools(opts: { calendar?: boolean } = {}): Tool[] {
     ),
     looseTool(
       "search_transactions",
-      `Find saved transactions (newest first, or oldest first). Use for questions about older or specific spending, and to list everything the user asks to see (total = how many match; when it is more than you got, ask again with a higher limit). Leave out unused filters.`,
+      `Find saved transactions (newest first, or oldest first). Use for questions about older or specific spending, and to list everything the user asks to see (total = how many match; when it is more than you got, ask again with a higher limit). adds_up_to covers every match, also the ones not listed: spending without transfers, how much of it is regular bills, and the rest per day. Quote it; never add up yourself. Leave out unused filters.`,
       {
         text: {
           ...str,
@@ -1883,6 +1884,7 @@ export function runTool(
       return ok({
         total: all.length,
         count: rows.length,
+        ...(all.length ? { adds_up_to: addUp(session.data, all, today) } : {}),
         transactions: rows.map(
           ({
             id,
