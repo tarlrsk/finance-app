@@ -10,6 +10,19 @@ const baht = (n: unknown) =>
   `฿${Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 const cut = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+const MONTHS =
+  "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const monthName = (m: string) => MONTHS[Number(m.slice(5, 7)) - 1] ?? "";
+/** "1–31 Jan", "28 Dec – 3 Jan" */
+function dates(from: string, to: string): string {
+  const day = (d: string) => String(Number(d.slice(8, 10)));
+  const [a, b] = [monthName(from), monthName(to)];
+  if (from === to) return `${day(from)} ${a}`;
+  return from.slice(0, 7) === to.slice(0, 7)
+    ? `${day(from)}–${day(to)} ${b}`
+    : `${day(from)} ${a} – ${day(to)} ${b}`;
+}
+
 /** The first sentence of an error: tool errors are written for the AI, the first sentence says what happened. */
 function reason(content: string): string {
   const first = content.split(/(?<=[.!?])\s/)[0].replace(/\.$/, "");
@@ -64,6 +77,12 @@ export function describeStep(
         return r.removed
           ? `No longer: “${str(i.text)}”`
           : `For now: “${str(i.text)}”`;
+      case "read_calendar":
+        return `Checked your calendar ${dates(str(r.from), str(r.to))}: ${Number(r.count)} event${Number(r.count) === 1 ? "" : "s"}`;
+      case "forecast_month":
+        return r.total_low === undefined
+          ? `Looked ahead at ${monthName(str(r.month))}: no full month of data yet`
+          : `Worked out ${monthName(str(r.month))}: about ${baht(r.total_low)}${r.total_high === r.total_low ? "" : `–${baht(r.total_high).slice(1)}`} in all`;
       case "plan_debts":
         return `Worked out a debt plan${Number(i.extra_per_month) > 0 ? ` with ${baht(i.extra_per_month)} extra a month` : ""}: debt-free ${str((r.plan as { debt_free?: string })?.debt_free)}`;
       case "read_month_totals":
@@ -139,6 +158,8 @@ const LABELS: Record<string, string> = {
   update_transaction: "Update",
   search_transactions: "Search",
   read_month_totals: "Add up",
+  read_calendar: "Calendar",
+  forecast_month: "Forecast",
   plan_debts: "Debt plan",
   import_statement: "Read statement",
   decide_matches: "Compare duplicates",

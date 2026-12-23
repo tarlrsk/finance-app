@@ -59,7 +59,8 @@ src/lib/finance/            pure logic, no Google: model, categories, accounts, 
                             periods (month start day), notes (parse/route/rules), people (People tab), habits (habits + clues), names (typos), queries (totals/search),
                             session (changes + write queue), tools (schemas + validation), prompt, agent (chat loop),
                             statements (duplicate checks for imports: code decides, not AI),
-                            calendar (cleans up Google Calendar events, the text the AI sees)
+                            calendar (cleans up Google Calendar events, the text the AI sees),
+                            forecast (will the money last: all sums in code)
 src/lib/client/             browser-only: chat history (localStorage), photo shrinking, PDF reading (pdf.js;
                             the statement password stays on the phone)
 src/lib/server/             server-only: user/session helper, Google Sheets/Drive/Calendar REST, SheetStore

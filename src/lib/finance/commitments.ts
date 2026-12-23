@@ -99,7 +99,8 @@ const dueIn = (c: Commitment, month: string) =>
   c.amount > 0 &&
   (c.every === "month" || c.dueMonth === Number(month.slice(5, 7)));
 
-const key = (s: string) =>
+/** A name without spaces, digits and signs, to compare how it is written in different places. */
+export const nameKey = (s: string) =>
   s
     .normalize("NFC")
     .toLowerCase()
@@ -109,9 +110,9 @@ const key = (s: string) =>
 function listed(r: Recurring, items: Commitment[]): boolean {
   return items.some(
     (c) =>
-      (key(c.name) &&
-        (key(r.label).includes(key(c.name)) ||
-          key(c.name).includes(key(r.label)))) ||
+      (nameKey(c.name) &&
+        (nameKey(r.label).includes(nameKey(c.name)) ||
+          nameKey(c.name).includes(nameKey(r.label)))) ||
       (Math.abs(c.amount - r.amount) <= Math.max(20, r.amount * 0.1) &&
         (!c.dueDay || Math.abs(c.dueDay - r.day) <= 5)),
   );

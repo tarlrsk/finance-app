@@ -275,11 +275,20 @@ describe("the calendar in a chat reply", () => {
   /** A Claude that answers "ok" (after one tool call, if given) and keeps the context it was given. */
   function fakeClaude(tool?: ToolUse) {
     const contexts: string[] = [];
+    const tools: string[][] = [];
+    const results: string[] = []; // what the tool answered
     const client = {
       beta: {
         messages: {
-          stream: (body: { system: { text: string }[] }) => {
+          stream: (body: {
+            system: { text: string }[];
+            tools: { name: string }[];
+            messages: { content: string | { content?: string }[] }[];
+          }) => {
             contexts.push(body.system[1].text);
+            tools.push(body.tools.map((t) => t.name));
+            const last = body.messages.at(-1)!.content;
+            if (typeof last !== "string") results.push(last[0].content ?? "");
             const handlers: Record<string, (x: string) => void> = {};
             return {
               on: (name: string, f: (x: string) => void) =>
@@ -303,7 +312,7 @@ describe("the calendar in a chat reply", () => {
         },
       },
     } as unknown as Anthropic;
-    return { client, contexts };
+    return { client, contexts, tools, results };
   }
 
   async function say(
@@ -314,7 +323,7 @@ describe("the calendar in a chat reply", () => {
     tool?: ToolUse,
   ) {
     const spy = vi.fn(list);
-    const { client, contexts } = fakeClaude(tool);
+    const { client, contexts, tools, results } = fakeClaude(tool);
     const events: ChatEvent[] = [];
     const done = runChat({
       messages: [{ role: "user", content: text }],
@@ -327,7 +336,14 @@ describe("the calendar in a chat reply", () => {
     await vi.advanceTimersByTimeAsync(wait);
     await done;
     const reply = events.flatMap((e) => (e.type === "text" ? [e.text] : []));
-    return { list: spy, contexts, events, reply: reply.join("") };
+    return {
+      list: spy,
+      contexts,
+      tools,
+      results,
+      events,
+      reply: reply.join(""),
+    };
   }
 
   it("reads 3 days back to 14 ahead and shows it to the AI", async () => {
@@ -382,6 +398,79 @@ describe("the calendar in a chat reply", () => {
     });
     expect(r.list).not.toHaveBeenCalled();
     expect(r.contexts[0]).toContain("turned it off");
+  });
+
+  const readJanuary = {
+    name: "read_calendar",
+    input: { from: "2027-01-01", to: "2027-01-31" },
+  };
+
+  it("other dates: reads them when asked, waits for them, and shows the step", async () => {
+    const r = await say(
+      "เดือนหน้าเงินจะพอไหม",
+      async () => [event({ start: "2027-01-10", end: "2027-01-10" })],
+      {},
+      0,
+      readJanuary,
+    );
+    expect(r.list.mock.calls[1]).toEqual(["2027-01-01", "2027-01-31"]);
+    expect(r.results[0]).toContain("ดินเนอร์วันเกิดเพื่อน");
+    expect(r.events).toContainEqual({
+      type: "step",
+      step: {
+        kind: "tool",
+        text: "Checked your calendar 1–31 Jan: 1 event",
+        ok: true,
+      },
+    });
+    expect(r.tools[1]).toEqual(r.tools[0]);
+  });
+
+  it("other dates: a calendar that fails doesn't stop the reply", async () => {
+    let calls = 0;
+    const r = await say(
+      "เดือนหน้าเงินจะพอไหม",
+      async () => {
+        if (calls++) throw new Error("503");
+        return [];
+      },
+      {},
+      0,
+      readJanuary,
+    );
+    expect(r.results[0]).toContain("couldn't be read just now");
+    expect(r.reply).toBe("ok");
+  });
+
+  it("other dates: checks the range", async () => {
+    for (const [from, to] of [
+      ["2027-01-31", "2027-01-01"],
+      ["2027-01-01", "2027-12-31"],
+      ["January", "2027-01-31"],
+    ]) {
+      const r = await say("เดือนหน้าเงินจะพอไหม", async () => [], {}, 0, {
+        name: "read_calendar",
+        input: { from, to },
+      });
+      expect(r.results[0]).toContain("Invalid input");
+      expect(r.list).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("read_calendar is offered only when the calendar is connected and on", async () => {
+    const on = await say("จ่าย 1500", async () => []);
+    expect(on.tools[0]).toContain("read_calendar");
+    const off = await say(
+      "จ่าย 1500",
+      async () => [],
+      { memory: [{ key: "use_calendar", value: "off", updatedAt: "" }] },
+      0,
+      readJanuary,
+    );
+    expect(off.tools[0]).not.toContain("read_calendar");
+    expect(off.tools[0]).toContain("forecast_month");
+    expect(off.results[0]).toContain("Unknown tool");
+    expect(off.list).not.toHaveBeenCalled();
   });
 
   it("turned off by chat: the menu is told, and the context stays the same within the reply", async () => {

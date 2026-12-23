@@ -76,7 +76,7 @@ export function findMatchingRule(
 }
 
 const QUESTION =
-  /[?？]|เท่าไหร่|เท่าไร|ไหม|มั้ย|หรือเปล่า|ยังไง|อย่างไร|ทำไม|ควร|ช่วย|สรุป|วิเคราะห์|แนะนำ|\b(how|what|why|when|which|should|could|summar\w*|advice|analy[sz]e|compare)\b/i;
+  /[?？]|เท่าไหร่|เท่าไร|ไหม|มั้ย|หรือเปล่า|ยังไง|อย่างไร|ทำไม|ควร|ช่วย|สรุป|วิเคราะห์|แนะนำ|พยากรณ์|คาดการณ์|\b(how|what|why|when|which|should|could|summar\w*|advice|analy[sz]e|compare|forecast|afford)\b/i;
 const HAS_AMOUNT = /\d/;
 
 export type Route = "haiku" | "sonnet";

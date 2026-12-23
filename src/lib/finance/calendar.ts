@@ -47,7 +47,10 @@ export const NEAR_BACK = 3;
 export const NEAR_AHEAD = 14;
 const MAX_TITLE = 80;
 const MAX_PLACE = 60;
-const MAX_SHOWN = 30;
+const MAX_SHOWN = 30; // in the context, with every message
+export const MAX_READ = 100; // when the AI reads other dates
+export const MAX_RANGE_DAYS = 100;
+const WAIT_MS = 2500; // then the reply goes on without the calendar
 const SKIPPED_TYPES = ["workingLocation", "focusTime", "outOfOffice"];
 
 /** One line, no double quotes (titles are shown in quotes), cut to a length. */
@@ -131,17 +134,46 @@ function nearName(e: CalendarEvent, today: string): string {
   return "";
 }
 
-/** One line per event, in order of date. With too many, the ones nearest today are kept. */
-export function describeCalendar(
+/** The events the AI is shown, in order of date. With too many, the ones nearest today are kept. */
+export const shownEvents = (
   events: CalendarEvent[],
   today: string,
-): string {
-  const shown = [...events]
+  max = MAX_SHOWN,
+): CalendarEvent[] =>
+  [...events]
     .sort((a, b) => distance(a, today) - distance(b, today))
-    .slice(0, MAX_SHOWN)
+    .slice(0, max)
     .sort((a, b) =>
       `${a.start} ${a.time}`.localeCompare(`${b.start} ${b.time}`),
     );
+
+/** Reads events, giving up when it takes too long. Throws when it fails. */
+export async function readEvents(
+  calendar: CalendarReader,
+  from: string,
+  to: string,
+): Promise<CalendarEvent[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("calendar too slow")),
+        WAIT_MS,
+      );
+    });
+    return await Promise.race([calendar.list(from, to), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** One line per event shown. */
+export function describeCalendar(
+  events: CalendarEvent[],
+  today: string,
+  max = MAX_SHOWN,
+): string {
+  const shown = shownEvents(events, today, max);
   const day = (d: string) => `${d} (${weekday(d).slice(0, 3)})`;
   const lines = shown.map(
     (e) =>

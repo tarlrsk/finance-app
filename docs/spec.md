@@ -202,9 +202,11 @@ Optional: whoever doesn't connect keeps the app as it was. Read only; no calenda
 - [x] Phase 2, recording: events near today (3 days back, 14 ahead) in the context; "จ่าย 1500" on a dinner day → asks
       about the dinner; slow or failing calendar → the reply goes on; rule notes never wait for it;
       `use_calendar` on/off by chat and with a Turn off / Turn on button in the menu (replaces the "Say …" hint)
-- [ ] AI checks for phase 2 (tests-ai/calendar.ai.ts, 4 checks) pass
+- [ ] AI checks for phases 2 and 3 (tests-ai/calendar.ai.ts, 6 checks) pass, and notes.ai.ts still does
 - [ ] Phase 2 tried by the user on the phone
-- [ ] Phase 3, forecast: `read_calendar` and `forecast_month` (sums by code), usual cost per kind of event
+- [x] Phase 3, forecast: `read_calendar` (other dates, up to 100 days) and `forecast_month` (sums by code, follows the month
+      start day, works without a calendar), usual cost per kind of event (`event_cost_…` in Memory)
+- [ ] Phase 3 tried by the user on the phone
 - [ ] Phase 4, insights and budgets that look at the calendar
 
 **How to test phase 1:** do the Calendar steps in `docs/setup.md` first. Menu → Connect Google Calendar → allow → back in
@@ -215,6 +217,10 @@ the app keeps working and the menu still offers Connect.
 **How to test phase 2:** put "ดินเนอร์วันเกิดเพื่อน" in the calendar today → "จ่าย 1500" → it asks if it was the dinner → "ใช่" →
 saved under Food with the event in the note, and no rule for "จ่าย". "ข้าว 60" → saved as usual, no word about the dinner.
 Menu → Turn off → "จ่าย 1500" → it asks what it was, without the dinner. "Use my calendar again" → the menu says On.
+
+**How to test phase 3:** put a wedding and a trip in the calendar later this month → "เดือนนี้เงินจะพอไหม" → enough or not, by how
+much, and what the wedding and the trip may cost. Check its numbers against Overview (spent so far, bills due).
+"งานแต่งปกติใส่ซอง 1500" → remembered (Memory tab: event_cost_wedding), nothing recorded; ask again → it uses 1,500.
 
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)

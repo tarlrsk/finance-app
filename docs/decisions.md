@@ -430,3 +430,13 @@ in if they were (`pages.signIn` in `auth.ts`). The sign-in screen has a small li
 Not only by chat. It switches `use_calendar` off, so the app stops asking Google for events; Google's own permission stays,
 because Google can only remove it together with Drive (the sheet). The menu links to Google's page for that. Comes in phase 2.
 Google Calendar only: no iCloud (needs a special password) and no Outlook (a separate sign-in) unless someone needs it.
+
+**2026-12-23 · What a forecast counts** — by: claude
+From the plan: spent so far + commitments still to come + everyday spending (per day, the middle one of the last 3 full months,
+without commitments) + events, against the Total budget or else the average income. Choices made on the way:
+- A commitment counts as paid when a payment has its name (half to double the amount: electricity varies) or, from ฿300, the
+  same amount within 5 days of its due day. A smaller one is matched by name only, or lunch could pass for a subscription.
+- Due earlier this month but not in the sheet: not added in, but the AI is told to mention it (paid, or just not recorded?).
+- Against income, only savings and debt commitments come off, not every transfer: a card bill payment is a transfer too, and
+  its purchases are already counted as spending.
+- An event with "จ่ายแล้ว" or "paid" in its title is left out by code; a trip that crosses into next month counts where it starts.

@@ -1,6 +1,8 @@
 // AI check: the user's calendar as a clue while recording (a fake calendar, no Google).
 import { describe, expect, it } from "vitest";
 import type { CalendarEvent } from "@/lib/finance/calendar";
+import { addDays } from "@/lib/finance/dates";
+import type { Snapshot } from "@/lib/finance/model";
 import { TODAY, chat, saved, withDefault } from "./helpers";
 
 const today = (title: string, time = "19:00"): CalendarEvent => ({
@@ -57,5 +59,75 @@ describe("calendar while recording", () => {
     );
     expect(r.tx).toHaveLength(1);
     expect(r.store.committed.filter((o) => o.kind === "delete")).toEqual([]);
+  });
+});
+
+describe("forecast", () => {
+  const INCOME = 30_000;
+  // A month that started 10 days ago (so there are always days left), ฿300 a day on food, a salary every month.
+  const spending = (): Snapshot["transactions"] =>
+    Array.from({ length: 27 }, (_, i) => i * 5 + 1).flatMap((back) => [
+      saved({ id: `t_f${back}`, date: addDays(TODAY, -back), amount: 1500 }),
+      ...(back % 30 === 21
+        ? [
+            saved({
+              id: `t_s${back}`,
+              date: addDays(TODAY, -back),
+              amount: INCOME,
+              type: "income",
+              category: "Salary",
+              note: "เงินเดือน",
+            }),
+          ]
+        : []),
+    ]);
+  const data = (): Partial<Snapshot> => ({
+    transactions: spending(),
+    memory: [
+      ...withDefault().memory!,
+      {
+        key: "month_start_day",
+        value: String(Number(addDays(TODAY, -10).slice(8, 10))),
+        updatedAt: "",
+      },
+    ],
+  });
+  const later = (id: string, title: string, from: number, to = from) => ({
+    ...today(title),
+    id,
+    start: addDays(TODAY, from),
+    end: addDays(TODAY, to),
+    allDay: true,
+    time: "",
+  });
+
+  it("will the money last: works it out with the wedding and the trip, and quotes the numbers", async () => {
+    const { reply, events } = await say(
+      "เดือนนี้เงินจะพอไหม",
+      [later("e1", "งานแต่งพี่บี", 4), later("e2", "ทริปเชียงใหม่", 7, 9)],
+      data(),
+    );
+    const step = events
+      .flatMap((e) =>
+        e.type === "step" && e.step.kind === "tool" ? [e.step.text] : [],
+      )
+      .findLast((t) => t.startsWith("Worked out"));
+    expect(step, reply).toBeDefined();
+    const totals = step!.match(/\d[\d,]*/g)!.map((x) => Number(x.replace(/,/g, "")));
+    const numbers = totals.flatMap((t) => [t, Math.abs(INCOME - t)]);
+    expect(
+      numbers.some((x) => reply.replace(/,/g, "").includes(String(x))),
+      `${step} / ${reply}`,
+    ).toBe(true);
+    expect(reply).toMatch(/แต่ง|เชียงใหม่/);
+  });
+
+  it("what a wedding usually costs is remembered, not recorded as a payment", async () => {
+    const { store, tx, reply } = await say("งานแต่งปกติใส่ซอง 1500", []);
+    expect(
+      store.data.memory.find((m) => m.key === "event_cost_wedding")?.value,
+      reply,
+    ).toContain("1500");
+    expect(tx).toHaveLength(0);
   });
 });

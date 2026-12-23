@@ -6,6 +6,8 @@ import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
 import {
   NEAR_AHEAD,
   NEAR_BACK,
+  readEvents,
+  shownEvents,
   type CalendarContext,
   type CalendarReader,
 } from "@/lib/finance/calendar";
@@ -29,7 +31,13 @@ import {
   USE_CALENDAR_KEY,
   calendarOnOf,
 } from "@/lib/finance/settings";
-import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
+import {
+  READ_CALENDAR,
+  WEB_SEARCH_TOOL,
+  buildTools,
+  readCalendar,
+  runTool,
+} from "@/lib/finance/tools";
 import { describeStep, webStep } from "@/lib/finance/steps";
 import { addUsage, emptyUsage, type Usage } from "@/lib/finance/usage";
 import { numberLines } from "@/lib/finance/statement-rows";
@@ -47,7 +55,6 @@ export const MODELS: Record<Route, string> = {
 };
 
 const MAX_TURNS = 8;
-const CALENDAR_WAIT_MS = 2500; // then the reply goes on without the calendar
 
 export type ChatInput = {
   messages: { role: "user" | "assistant"; content: string }[];
@@ -255,20 +262,12 @@ async function readNearby(
   if (!calendarOnOf(session.data)) return { state: "off" };
   const from = addDays(today, -NEAR_BACK);
   const to = addDays(today, NEAR_AHEAD);
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error("calendar too slow")),
-        CALENDAR_WAIT_MS,
-      );
-    });
-    const events = await Promise.race([calendar.list(from, to), late]);
+    const events = await readEvents(calendar, from, to);
+    for (const e of shownEvents(events, today)) session.shownEvents.set(e.id, e);
     return { state: "read", from, to, events };
   } catch {
     return { state: "failed" }; // already logged (status only) where it was read
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -297,7 +296,10 @@ async function runModel(
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
   // conversation (system prompt included), so it must not change mid-reply. Tool results carry the updates.
   const context = buildContext(session.data, today, calendar);
-  const tools = [...buildTools(), WEB_SEARCH_TOOL]; // also fixed for the whole reply
+  // Also fixed for the whole reply. read_calendar only when the calendar is connected and on.
+  const reader =
+    calendar && calendar.state !== "off" ? input.calendar : undefined;
+  const tools = [...buildTools({ calendar: Boolean(reader) }), WEB_SEARCH_TOOL];
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const stream = client.beta.messages.stream(
@@ -398,7 +400,10 @@ async function runModel(
       for (const block of message.content) {
         if (block.type !== "tool_use") continue;
         send({ type: "status", text: block.name });
-        const r = runTool(session, block.name, block.input, today);
+        const r =
+          block.name === READ_CALENDAR && reader
+            ? await readCalendar(session, reader, block.input, today)
+            : runTool(session, block.name, block.input, today);
         send({ type: "step", step: describeStep(block.name, block.input, r) });
         while (cardsSent < session.cards.length)
           send({ type: "card", card: session.cards[cardsSent++] });

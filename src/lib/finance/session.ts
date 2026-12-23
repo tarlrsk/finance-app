@@ -1,5 +1,6 @@
 // One chat message's view of the user's data: changes apply here at once (so later reads in the
 // same reply see them) and are queued as write operations, written to the sheet after the reply.
+import type { CalendarEvent } from "@/lib/finance/calendar";
 import { daysBetween, nowBangkok } from "@/lib/finance/dates";
 import {
   DEFAULT_ACCOUNT_KEY,
@@ -223,6 +224,8 @@ export class Session {
 
   /** The user's message this reply answers (some checks depend on what they said). */
   userText = "";
+  /** Calendar events the AI was shown in this reply, by id: a forecast may use only these (or none). */
+  shownEvents = new Map<string, CalendarEvent>();
 
   /** Cards (budget, charts) to show under this reply. */
   readonly cards: Card[] = [];

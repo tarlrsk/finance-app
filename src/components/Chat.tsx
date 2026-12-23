@@ -1097,6 +1097,8 @@ const STATUS_TEXT: Record<string, string> = {
   update_transaction: "Updating…",
   read_month_totals: "Checking your sheet…",
   search_transactions: "Checking your sheet…",
+  read_calendar: "Checking your calendar…",
+  forecast_month: "Working out the month…",
   save_rule: "Learning that…",
   save_memory: "Remembering…",
   import_statement: "Checking for duplicates and saving…",
