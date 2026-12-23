@@ -12,6 +12,7 @@ import {
   type Route,
 } from "@/lib/finance/notes";
 import { SYSTEM_PROMPT, buildContext } from "@/lib/finance/prompt";
+import { summaryBlock } from "@/lib/finance/summary";
 import { Session } from "@/lib/finance/session";
 import type { FinanceStore } from "@/lib/finance/store";
 import {
@@ -42,6 +43,7 @@ const MAX_TURNS = 8;
 export type ChatInput = {
   messages: { role: "user" | "assistant"; content: string }[];
   attachments?: Attachments;
+  summary?: string; // the older part of the chat, summarised (see summary.ts)
   stopList?: boolean; // the ✕ on the "Going through" bar
   store: FinanceStore;
   client: Anthropic;
@@ -263,6 +265,9 @@ async function runModel(
             cache_control: { type: "ephemeral" },
           },
           { type: "text", text: context },
+          ...(input.summary?.trim()
+            ? [{ type: "text" as const, text: summaryBlock(input.summary) }]
+            : []),
         ],
         tools,
         messages: conversation,

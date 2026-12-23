@@ -10,6 +10,14 @@ import type { Step } from "@/lib/finance/steps";
 export const MAX_HISTORY = 30; // ~15 back-and-forths; a list gone through one by one is kept in the sheet
 export const MAX_MESSAGE_CHARS = 4000;
 
+// Older messages are folded into a running summary, kept on the phone and sent with every message.
+// It is written a little before messages fall out of the last MAX_HISTORY, so there is no gap.
+export const MAX_SUMMARY_CHARS = 4000;
+const SUMMARIZE_AT = MAX_HISTORY - 2; // this many messages not in the summary yet: time to write it
+const SUMMARY_LEAVES = 8; // the newest messages, left for the next time
+const MAX_SUMMARY_MESSAGES = 60; // in one request (a long chat from before this existed takes several)
+const SUMMARY_MESSAGE_CHARS = 2000;
+
 // Attachments ride on the newest message only and are never stored on the server.
 // Vercel accepts request bodies up to 4.5 MB, so the phone shrinks photos and keeps the total under 4 MB.
 export const MAX_BODY_BYTES = 4_000_000;
@@ -47,6 +55,7 @@ export type Attachments = z.infer<typeof attachmentsSchema>;
 
 export const chatRequestSchema = z.object({
   attachments: attachmentsSchema.optional(),
+  summary: z.string().max(MAX_SUMMARY_CHARS).optional(), // of the messages before these
   stopList: z.boolean().optional(), // the ✕ on the "Going through" bar: ends the list without the AI
   messages: z
     .array(
@@ -65,6 +74,44 @@ export const chatRequestSchema = z.object({
 });
 
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
+
+export const summaryRequestSchema = z.object({
+  summary: z.string().max(MAX_SUMMARY_CHARS), // so far ("" = none yet)
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().trim().min(1).max(SUMMARY_MESSAGE_CHARS),
+      }),
+    )
+    .min(1)
+    .max(MAX_SUMMARY_MESSAGES),
+});
+
+export type SummaryRequest = z.infer<typeof summaryRequestSchema>;
+
+/** The next messages to fold into the summary (those after `upTo`), or null while there are too few. */
+export function messagesToSummarize(
+  messages: { role: "user" | "assistant"; content: string; at: number }[],
+  upTo: number,
+): { messages: SummaryRequest["messages"]; upTo: number } | null {
+  const waiting = messages.filter((m) => m.at > upTo && m.content.trim());
+  if (waiting.length < SUMMARIZE_AT) return null;
+  const next = waiting.slice(
+    0,
+    Math.min(MAX_SUMMARY_MESSAGES, waiting.length - SUMMARY_LEAVES),
+  );
+  // Stop after a reply, so a question and its answer stay together.
+  const end = next.findLastIndex((m) => m.role === "assistant");
+  const batch = end > 0 ? next.slice(0, end + 1) : next;
+  return {
+    messages: batch.map(({ role, content }) => ({
+      role,
+      content: content.trim().slice(0, SUMMARY_MESSAGE_CHARS).trim(),
+    })),
+    upTo: batch[batch.length - 1].at,
+  };
+}
 
 /** One line of the streamed reply (newline-delimited JSON). Later steps add cards and charts. */
 export type ChatEvent =

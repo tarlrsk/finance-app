@@ -21,6 +21,7 @@ import {
   MAX_IMAGES,
   historyStart,
   historyToSend,
+  messagesToSummarize,
   type Attachments,
   type ChatEvent,
 } from "@/lib/chat-protocol";
@@ -34,6 +35,10 @@ import {
 import {
   addThinking,
   clearMessages,
+  loadSummary,
+  saveSummary,
+  summaryKey,
+  NO_SUMMARY,
   contentForHistory,
   loadMessages,
   newId,
@@ -73,6 +78,9 @@ export function Chat({
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     loadMessages(email),
   );
+  // The older messages in short, sent along so the AI doesn't forget them (kept on this phone).
+  const [summary, setSummary] = useState(() => loadSummary(email));
+  const summarizing = useRef(false);
   const [streaming, setStreaming] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false); // the owner's People & AI credit page
@@ -127,16 +135,19 @@ export function Chat({
   }, [messages]);
 
   // The first message the AI will see with the next message (the same cut as historyToSend); the divider
-  // goes above it once older messages fall out. -1 = everything is still sent.
+  // goes above it once older messages fall out and aren't in the summary (it couldn't be written: offline, or
+  // no AI credit). -1 = the AI knows everything, in full or in short.
   const contextFrom = useMemo(() => {
     const start = historyStart([
       ...messages.map(forHistory),
       { role: "user", content: "next" },
     ]);
-    return messages.slice(0, start).some((m) => forHistory(m).content.trim())
+    return messages
+      .slice(0, start)
+      .some((m) => m.createdAt > summary.upTo && forHistory(m).content.trim())
       ? start
       : -1;
-  }, [messages]);
+  }, [messages, summary.upTo]);
 
   // iPhone keyboard: iOS slides the page up by itself, smoothly; we don't resize or move anything (that
   // fought the animation and stuttered). We only drop the home-bar space under the text box (.composer)
@@ -257,6 +268,7 @@ export function Chat({
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === listKey(email)) setWorkList(loadWorkList(email));
+      if (e.key === summaryKey(email)) setSummary(loadSummary(email));
       if (e.key !== messagesKey(email)) return;
       const stored = loadMessages(email);
       setMessages((prev) => {
@@ -325,6 +337,57 @@ export function Chat({
     }
   }
 
+  /**
+   * Folds messages about to fall out of what the AI sees into the summary. Runs quietly after a reply: when
+   * it fails, the next reply tries again.
+   */
+  async function updateSummary() {
+    if (summarizing.current) return;
+    summarizing.current = true;
+    try {
+      for (;;) {
+        const before = loadSummary(email);
+        const batch = messagesToSummarize(
+          messagesRef.current.map((m) => ({
+            ...forHistory(m),
+            at: m.createdAt,
+          })),
+          before.upTo,
+        );
+        if (!batch) return;
+        const res = await fetch("/api/summary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            summary: before.text,
+            messages: batch.messages,
+          }),
+        });
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          summary: string;
+          left: number | null;
+        };
+        if (body.left !== null)
+          setCreditLeft({ base: boot.credit, left: body.left });
+        // The chat was cleared, or another tab wrote the summary meanwhile: drop this one.
+        if (
+          loadSummary(email).upTo !== before.upTo ||
+          !messagesRef.current.some((m) => m.createdAt === batch.upTo)
+        )
+          return;
+        const next = { text: body.summary, upTo: batch.upTo };
+        saveSummary(email, next);
+        if (loadSummary(email).upTo !== next.upTo) return; // storage blocked: don't loop
+        setSummary(next);
+      }
+    } catch {
+      // Offline: tried again after the next reply.
+    } finally {
+      summarizing.current = false;
+    }
+  }
+
   /** Returns whether the reply finished without an error. */
   async function send(
     text: string,
@@ -369,6 +432,7 @@ export function Chat({
     try {
       const body = JSON.stringify({
         messages: history,
+        summary: loadSummary(email).text || undefined,
         attachments: extra?.attachments,
         ...(stopList ? { stopList: true } : {}),
       });
@@ -483,6 +547,7 @@ export function Chat({
       setStreaming(false);
       abortRef.current = null;
     }
+    if (!failed) void updateSummary();
     return !failed;
   }
 
@@ -577,7 +642,9 @@ export function Chat({
                       )
                     ) {
                       clearMessages(email);
+                      messagesRef.current = [];
                       setMessages([]);
+                      setSummary(NO_SUMMARY);
                     }
                     setMenuOpen(false);
                   }}

@@ -403,3 +403,11 @@ makes go to their "AI credit" tab at once; changes by another owner wait in Upst
 the next time the keeper opens the page. Opening the page also adds, once a day, a snapshot row per person
 (credit left, this month, total), so the sheet has recent numbers and not only top-ups. AI replies themselves
 are counted only in Upstash (friends' replies happen without the owner's Google access).
+
+**2026-12-23 · Older messages are summarised, not dropped** — by: user
+The AI silently forgot anything older than 30 messages, and nobody scrolls up to see the divider. Now the last 30 still
+go word for word, and about every 20 messages Haiku folds the older ones into a short summary (gist, plans, decisions;
+no transactions or totals: the sheet has those). It is written after a reply and before messages fall out, so there is no
+wait and no gap; kept on the phone with the chat, cleared with it, and charged to the person's AI credit. The divider
+shows only when older messages are not in the summary (offline, no credit). Claude's own threshold compaction wasn't
+used: it starts at 50,000 tokens at the earliest, far above these chats.

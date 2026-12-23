@@ -123,8 +123,36 @@ export function withOtherTabs(
   return [...mine, ...extra].sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** The running summary of the older messages; `upTo` is the time of the last message in it. */
+export type ChatSummary = { text: string; upTo: number };
+export const NO_SUMMARY: ChatSummary = { text: "", upTo: 0 };
+
+export const summaryKey = (email: string) =>
+  `finance-chat:v1:summary:${email.toLowerCase()}`;
+
+export function loadSummary(email: string): ChatSummary {
+  try {
+    const raw = localStorage.getItem(summaryKey(email));
+    const s = raw ? (JSON.parse(raw) as ChatSummary) : null;
+    return s && typeof s.text === "string" && typeof s.upTo === "number"
+      ? s
+      : NO_SUMMARY;
+  } catch {
+    return NO_SUMMARY;
+  }
+}
+
+export function saveSummary(email: string, s: ChatSummary) {
+  try {
+    localStorage.setItem(summaryKey(email), JSON.stringify(s));
+  } catch {
+    // Storage blocked: the older messages just aren't summarised.
+  }
+}
+
 export function clearMessages(email: string) {
   localStorage.removeItem(messagesKey(email));
+  localStorage.removeItem(summaryKey(email));
 }
 
 /** What is typed but not sent yet, so closing the app by accident doesn't lose it. Text only: photos and

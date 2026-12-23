@@ -80,6 +80,7 @@ export async function POST(req: Request) {
         await runChat({
           messages: parsed.data.messages,
           attachments: parsed.data.attachments,
+          summary: parsed.data.summary,
           stopList: parsed.data.stopList,
           store: snapshotStore,
           client,
