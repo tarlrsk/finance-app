@@ -8,6 +8,9 @@ export type DuplicateMode = "auto" | "ask";
 /** Whether the AI saves rules for everyday items by itself ("on", default) or asks first ("off"). */
 export const AUTO_RULES_KEY = "auto_rules";
 
+/** Whether a connected Google Calendar is read ("on", default) or left alone ("off"). */
+export const USE_CALENDAR_KEY = "use_calendar";
+
 /** The user's own instructions for the AI, like a Claude project's instructions. */
 export const INSTRUCTIONS_KEY = "instructions";
 export const MAX_INSTRUCTIONS = 1000;
@@ -27,6 +30,11 @@ export const duplicateModeOf = (data: Snapshot): DuplicateMode =>
 export const autoRulesOf = (data: Snapshot): boolean =>
   !["off", "no", "false", "ask"].includes(
     memoryValue(data, AUTO_RULES_KEY)?.trim().toLowerCase() ?? "",
+  );
+
+export const calendarOnOf = (data: Pick<Snapshot, "memory">): boolean =>
+  !["off", "no", "false"].includes(
+    memoryValue(data, USE_CALENDAR_KEY)?.trim().toLowerCase() ?? "",
   );
 
 export const instructionsOf = (data: Snapshot): string =>

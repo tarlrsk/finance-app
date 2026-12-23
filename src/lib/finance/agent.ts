@@ -3,7 +3,13 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { noCreditText, toDollars } from "@/lib/credit";
 import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
-import { todayBangkok } from "@/lib/finance/dates";
+import {
+  NEAR_AHEAD,
+  NEAR_BACK,
+  type CalendarContext,
+  type CalendarReader,
+} from "@/lib/finance/calendar";
+import { addDays, todayBangkok } from "@/lib/finance/dates";
 import { DEFAULT_ACCOUNT_KEY, type WriteOp } from "@/lib/finance/model";
 import {
   findExactRule,
@@ -20,6 +26,8 @@ import {
   DUPLICATE_MODE_KEY,
   INSTRUCTIONS_KEY,
   PROFILE_KEY,
+  USE_CALENDAR_KEY,
+  calendarOnOf,
 } from "@/lib/finance/settings";
 import { WEB_SEARCH_TOOL, buildTools, runTool } from "@/lib/finance/tools";
 import { describeStep, webStep } from "@/lib/finance/steps";
@@ -39,6 +47,7 @@ export const MODELS: Record<Route, string> = {
 };
 
 const MAX_TURNS = 8;
+const CALENDAR_WAIT_MS = 2500; // then the reply goes on without the calendar
 
 export type ChatInput = {
   messages: { role: "user" | "assistant"; content: string }[];
@@ -55,6 +64,8 @@ export type ChatInput = {
     left: number | null;
     charge: (usd: number) => Promise<number | null>;
   };
+  /** The user's Google Calendar, only when they connected it. */
+  calendar?: CalendarReader;
 };
 
 const isThai = (s: string) => /[\u0E00-\u0E7F]/.test(s);
@@ -86,6 +97,12 @@ export async function runChat(input: ChatInput) {
   if (attachments?.statement) session.statement = attachments.statement;
 
   const listBefore = statusOf(session.data, today);
+  const calendarBefore = calendarOnOf(session.data);
+  // Started now, waited for only just before the AI is called (a note on a saved rule never waits).
+  const calendar =
+    input.calendar && !attachments?.statement && !stopList
+      ? readNearby(input.calendar, session, today)
+      : undefined;
 
   try {
     // 0. The ✕ on the bar: end the list and the "for now" notes, no AI call.
@@ -183,7 +200,7 @@ export async function runChat(input: ChatInput) {
           previous?.role === "assistant" ? previous.content : undefined,
         );
     send({ type: "route", route });
-    await runModel(route, { ...input, today }, session, usage);
+    await runModel(route, { ...input, today }, session, usage, await calendar);
   } catch (err) {
     if (!signal?.aborted) {
       console.error("chat failed:", err instanceof Error ? err.message : err);
@@ -219,7 +236,39 @@ export async function runChat(input: ChatInput) {
         }
       }
     }
-    await commit(session, store, send);
+    const calendarNow = calendarOnOf(session.data);
+    await commit(
+      session,
+      store,
+      send,
+      calendarNow !== calendarBefore ? calendarNow : undefined,
+    );
+  }
+}
+
+/** Events near today. Never throws and never takes long: a calendar problem must not stop the reply. */
+async function readNearby(
+  calendar: CalendarReader,
+  session: Session,
+  today: string,
+): Promise<CalendarContext> {
+  if (!calendarOnOf(session.data)) return { state: "off" };
+  const from = addDays(today, -NEAR_BACK);
+  const to = addDays(today, NEAR_AHEAD);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("calendar too slow")),
+        CALENDAR_WAIT_MS,
+      );
+    });
+    const events = await Promise.race([calendar.list(from, to), late]);
+    return { state: "read", from, to, events };
+  } catch {
+    return { state: "failed" }; // already logged (status only) where it was read
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -228,6 +277,7 @@ async function runModel(
   input: Omit<ChatInput, "store">,
   session: Session,
   usage: Usage,
+  calendar?: CalendarContext,
 ) {
   const { client, send, signal, today = todayBangkok() } = input;
   const conversation: Anthropic.Beta.BetaMessageParam[] = input.messages.map(
@@ -246,7 +296,7 @@ async function runModel(
   let cardsSent = 0;
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
   // conversation (system prompt included), so it must not change mid-reply. Tool results carry the updates.
-  const context = buildContext(session.data, today);
+  const context = buildContext(session.data, today, calendar);
   const tools = [...buildTools(), WEB_SEARCH_TOOL]; // also fixed for the whole reply
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
@@ -427,6 +477,7 @@ async function commit(
   session: Session,
   store: FinanceStore,
   send: (e: ChatEvent) => void,
+  calendarOn?: boolean, // set when this message turned the calendar on or off
 ) {
   if (session.ops.length === 0) {
     send({ type: "done" });
@@ -443,6 +494,7 @@ async function commit(
         ...session.notes,
       ],
     });
+    if (calendarOn !== undefined) send({ type: "calendar", on: calendarOn });
   } catch (err) {
     console.error("sheet write failed", err);
     send({
@@ -499,6 +551,8 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
         if (key === PROFILE_KEY) return ["Updated what I know about you"];
         if (key === AUTO_RULES_KEY)
           return [`Auto-save rules: ${o.entry.value}`];
+        if (key === USE_CALENDAR_KEY)
+          return [`Google Calendar: ${o.entry.value}`];
         if (key === DUPLICATE_MODE_KEY)
           return [
             `Duplicates: ${o.entry.value === "ask" ? "you decide" : "AI decides"}`,

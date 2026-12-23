@@ -54,6 +54,21 @@ const LAST = {
 
 type WritableTab = keyof typeof LAST;
 
+/** Only the Memory tab (settings), for the app's start-up. */
+export async function readMemory(
+  accessToken: string,
+  spreadsheetId: string,
+): Promise<MemoryEntry[]> {
+  const range = encodeURIComponent(`'Memory'!A2:${LAST.Memory}`);
+  const res = await google<{ values?: Cell[][] }>(
+    accessToken,
+    `${SHEETS}/${spreadsheetId}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`,
+  );
+  return rowsOf(res.values ?? [])
+    .map(([cells, row]) => toMemory(cells, row))
+    .filter((m) => m.key);
+}
+
 /** The user's Google Sheet as a FinanceStore: reads in one call; writes adds, updates, then deletes the user asked for. */
 export class SheetStore implements FinanceStore {
   constructor(

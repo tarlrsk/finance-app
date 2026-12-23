@@ -59,6 +59,7 @@ import {
   MAX_INSTRUCTIONS,
   MAX_PROFILE,
   PROFILE_KEY,
+  USE_CALENDAR_KEY,
   autoRulesOf,
 } from "@/lib/finance/settings";
 
@@ -402,7 +403,7 @@ export function buildTools(): Tool[] {
     ),
     plainTool(
       "save_memory",
-      `Remember a fact or setting in the user's Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), '${DUPLICATE_MODE_KEY}' (auto/ask), '${AUTO_RULES_KEY}' (on/off), '${INSTRUCTIONS_KEY}' (the user's own instructions for you, the full text), goals, debts, budgets, what a statement name means ('name_…'). Overwrites the same key.`,
+      `Remember a fact or setting in the user's Memory tab: '${DEFAULT_ACCOUNT_KEY}', '${MONTH_START_KEY}' (1-31 or 'last'), '${DUPLICATE_MODE_KEY}' (auto/ask), '${AUTO_RULES_KEY}' (on/off), '${USE_CALENDAR_KEY}' (on/off), '${INSTRUCTIONS_KEY}' (the user's own instructions for you, the full text), goals, debts, budgets, what a statement name means ('name_…'). Overwrites the same key.`,
       {
         key: {
           ...str,
@@ -1797,6 +1798,13 @@ export function runTool(
           `${AUTO_RULES_KEY} must be "on" (save rules for everyday items by yourself) or "off" (ask the user first).`,
         );
       }
+      if (key === USE_CALENDAR_KEY) {
+        value = value.trim().toLowerCase();
+        if (!["on", "off"].includes(value))
+          return fail(
+            `${USE_CALENDAR_KEY} must be "on" (read the connected Google Calendar) or "off" (leave it alone).`,
+          );
+      }
       if (key === DEFAULT_ACCOUNT_KEY) {
         const acc = session.resolveAccount(value);
         if ("error" in acc) return fail(acc.error);
@@ -1819,6 +1827,9 @@ export function runTool(
         saved: true,
         ...(key === INSTRUCTIONS_KEY
           ? { note: "Follow these from the next message on." }
+          : {}),
+        ...(key === USE_CALENDAR_KEY
+          ? { note: "Counts from the next message on." }
           : {}),
       });
     }

@@ -50,7 +50,7 @@ each user's money data in their own Google Sheet, Claude API for replies.
 ## Layout
 ```
 src/auth.ts                 Auth.js (Google, JWT cookie, token refresh, allow list)
-src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), dashboard (no AI),
+src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), dashboard (no AI), calendar (turn on/off),
                             people (owner's invites + AI credit), keepalive (daily cron for Upstash)
 src/app/privacy/            what is read, sent and kept (public page; keep it true when that changes)
 src/lib/credit*.ts          AI credit: shared types/formatting, and the Upstash store (ids, locking, credit)
@@ -58,10 +58,11 @@ src/lib/sheet-schema.ts     tab names + headers (single source for the sheet lay
 src/lib/finance/            pure logic, no Google: model, categories, accounts, settings (Memory keys),
                             periods (month start day), notes (parse/route/rules), people (People tab), habits (habits + clues), names (typos), queries (totals/search),
                             session (changes + write queue), tools (schemas + validation), prompt, agent (chat loop),
-                            statements (duplicate checks for imports: code decides, not AI)
+                            statements (duplicate checks for imports: code decides, not AI),
+                            calendar (cleans up Google Calendar events, the text the AI sees)
 src/lib/client/             browser-only: chat history (localStorage), photo shrinking, PDF reading (pdf.js;
                             the statement password stays on the phone)
-src/lib/server/             server-only: user/session helper, Google Sheets/Drive REST, SheetStore
+src/lib/server/             server-only: user/session helper, Google Sheets/Drive/Calendar REST, SheetStore
 src/lib/chat-protocol.ts    request schema + stream events shared by browser and server
 src/components/             App (sign-in, boot), Chat (messages, composer, attachments), Dashboard, Cards
 tests/                      vitest unit tests (pure logic, no network)

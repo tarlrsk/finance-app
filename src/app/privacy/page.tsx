@@ -59,6 +59,9 @@ export default function PrivacyPage() {
           </Part>
           <Part title="ยกเลิกการเข้าถึง">
             <li>
+              หยุดให้แอปอ่านปฏิทินได้ที่เมนู: กด “Turn off” ข้าง Google Calendar
+            </li>
+            <li>
               ยกเลิกได้ทุกเมื่อที่{" "}
               <PermissionsLink>หน้าสิทธิ์ของบัญชี Google</PermissionsLink>{" "}
               ซึ่งจะยกเลิกทั้งปฏิทินและชีต
@@ -111,6 +114,10 @@ export default function PrivacyPage() {
             </li>
           </Part>
           <Part title="Removing access">
+            <li>
+              Stop the app reading your calendar: “Turn off” next to Google
+              Calendar in the menu.
+            </li>
             <li>
               Any time on your{" "}
               <PermissionsLink>Google account permissions page</PermissionsLink>

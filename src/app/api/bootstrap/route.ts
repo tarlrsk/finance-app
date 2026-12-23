@@ -4,6 +4,8 @@ import {
   GoogleApiError,
   SheetMissingError,
 } from "@/lib/server/sheets";
+import { calendarOnOf } from "@/lib/finance/settings";
+import { readMemory } from "@/lib/server/sheet-store";
 import { creditStore, thisMonth } from "@/lib/server/credit";
 import { AuthError, authErrorResponse, requireUser } from "@/lib/server/user";
 
@@ -22,13 +24,22 @@ export async function GET(req: Request) {
     if (sheet.spreadsheetId !== user.spreadsheetId) {
       await unstable_update({ spreadsheetId: sheet.spreadsheetId });
     }
-    const credit = await creditStore().status(user.access, thisMonth());
+    const [credit, calendarOn] = await Promise.all([
+      creditStore().status(user.access, thisMonth()),
+      // Only for the menu's button, so a failed read must not stop the app from opening.
+      user.calendar
+        ? readMemory(user.accessToken, sheet.spreadsheetId)
+            .then((memory) => calendarOnOf({ memory }))
+            .catch(() => undefined)
+        : undefined,
+    ]);
     return Response.json(
       {
         user: { email: user.email, name: user.name },
         sheet,
         credit,
         calendar: user.calendar,
+        calendarOn,
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

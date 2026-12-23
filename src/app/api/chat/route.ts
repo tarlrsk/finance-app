@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { chatRequestSchema, type ChatEvent } from "@/lib/chat-protocol";
 import { runChat } from "@/lib/finance/agent";
+import { calendarOf } from "@/lib/server/calendar";
 import { creditStore, thisMonth } from "@/lib/server/credit";
 import { SheetStore } from "@/lib/server/sheet-store";
 import {
@@ -86,6 +87,7 @@ export async function POST(req: Request) {
           client,
           send,
           signal: req.signal,
+          calendar: user.calendar ? calendarOf(user.accessToken) : undefined,
           credit: {
             left: user.access.credit,
             charge: (usd) =>

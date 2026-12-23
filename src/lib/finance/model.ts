@@ -218,7 +218,7 @@ export const reviewLine = (r: ReviewItem) =>
 export const DEFAULT_ACCOUNT_KEY = "default_account";
 
 export function memoryValue(
-  snapshot: Snapshot,
+  snapshot: Pick<Snapshot, "memory">,
   key: string,
 ): string | undefined {
   return (

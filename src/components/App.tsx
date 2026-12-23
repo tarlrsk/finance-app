@@ -19,6 +19,7 @@ export type Boot = {
   };
   credit?: CreditStatus; // missing in a start-up saved by an older version
   calendar?: boolean; // Google Calendar connected (missing in an older start-up too)
+  calendarOn?: boolean; // and used for replies (missing: not connected, or couldn't be read)
 };
 
 type State =

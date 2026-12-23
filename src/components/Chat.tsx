@@ -93,6 +93,13 @@ export function Chat({
     boot.credit && creditLeft?.base === boot.credit
       ? { ...boot.credit, left: creditLeft.left }
       : boot.credit;
+  // Whether a connected calendar is used, with the latest change from the menu or the chat.
+  const [calendarSet, setCalendarSet] = useState<{
+    base: Boot;
+    on: boolean;
+  } | null>(null);
+  const calendarOn =
+    calendarSet?.base === boot ? calendarSet.on : boot.calendarOn !== false;
   // The list being gone through one by one (kept in the sheet; this is what the last reply said about it).
   const [workList, setWorkList] = useState(() => loadWorkList(email));
   // Chat or the dashboard ("Overview"); the dashboard is mounted the first time it is opened.
@@ -498,6 +505,8 @@ export function Chat({
             saveWorkList(email, event.list);
           } else if (event.type === "credit")
             setCreditLeft({ base: boot.credit, left: event.left });
+          else if (event.type === "calendar")
+            setCalendarSet({ base: boot, on: event.on });
           else if (event.type === "usage")
             setReply((r) => ({ ...r, cost: (r.cost ?? 0) + event.usd }));
           else if (event.type === "saved") {
@@ -651,7 +660,12 @@ export function Chat({
                 >
                   Clear chat on this phone
                 </button>
-                <CalendarItem connected={boot.calendar} />
+                <CalendarItem
+                  connected={boot.calendar}
+                  on={calendarOn}
+                  onChange={(on) => setCalendarSet({ base: boot, on })}
+                  onAuthLost={onAuthLost}
+                />
                 <form action={signOutOfApp} onSubmit={() => forgetCachedBoot()}>
                   <button
                     type="submit"
@@ -937,31 +951,94 @@ function CreditBox({ credit }: { credit: CreditStatus }) {
   );
 }
 
-/** In the menu: connect Google Calendar, or that it is connected. Nothing until the start-up data says which. */
-function CalendarItem({ connected }: { connected?: boolean }) {
+/**
+ * In the menu: connect Google Calendar, or turn using it off and on. Nothing until the start-up data says
+ * whether it is connected.
+ */
+function CalendarItem({
+  connected,
+  on,
+  onChange,
+  onAuthLost,
+}: {
+  connected?: boolean;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  onAuthLost: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   if (connected === undefined) return null;
-  if (connected)
+  if (!connected)
     return (
-      <div className="px-3 py-3">
-        Google Calendar · connected
-        <div className="mt-1 text-xs text-subtle">
-          Say &ldquo;stop using my calendar&rdquo; to turn it off
-        </div>
-      </div>
+      <form action={connectCalendar}>
+        <button
+          type="submit"
+          className="w-full rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
+        >
+          Connect Google Calendar
+          <span className="mt-1 block text-xs text-subtle">
+            Read only. Events near the dates you ask about are sent to Claude to
+            answer you.
+          </span>
+        </button>
+      </form>
     );
+
+  async function turn(next: boolean) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/calendar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ on: next }),
+      });
+      if (res.status === 401) return onAuthLost();
+      if (!res.ok) throw new Error();
+      onChange(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <form action={connectCalendar}>
-      <button
-        type="submit"
-        className="w-full rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
-      >
-        Connect Google Calendar
-        <span className="mt-1 block text-xs text-subtle">
-          Read only. Events near the dates you ask about are sent to Claude to
-          answer you.
-        </span>
-      </button>
-    </form>
+    <div className="px-3 pt-1 pb-2">
+      <div className="flex items-center justify-between gap-2">
+        <span>Google Calendar</span>
+        <button
+          className="hover-dim -mr-2 min-h-11 shrink-0 px-2 font-medium text-accent disabled:opacity-60"
+          disabled={busy}
+          onClick={() => void turn(!on)}
+        >
+          {on ? "Turn off" : "Turn on"}
+        </button>
+      </div>
+      <div className="text-xs text-subtle">
+        {failed ? (
+          <span className="text-danger">
+            Couldn&apos;t save that. Try again.
+          </span>
+        ) : on ? (
+          "On. Read only, to help answer you."
+        ) : (
+          <>
+            Off: your events aren&apos;t read.{" "}
+            <a
+              href="https://myaccount.google.com/permissions"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              Remove Google&apos;s permission
+            </a>{" "}
+            too (you&apos;d sign in again for your sheet).
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

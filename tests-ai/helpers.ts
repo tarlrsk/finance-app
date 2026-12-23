@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { expect } from "vitest";
 import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
 import { runChat } from "@/lib/finance/agent";
+import type { CalendarEvent } from "@/lib/finance/calendar";
 import { addDays, todayBangkok } from "@/lib/finance/dates";
 import type { Snapshot, Transaction } from "@/lib/finance/model";
 import { MemoryStore } from "@/lib/finance/store";
@@ -39,12 +40,14 @@ export const saved = (over: Partial<Transaction>): Transaction => ({
 
 type Msg = { role: "user" | "assistant"; content: string };
 
-export async function chat(text: string | Msg[], data: Partial<Snapshot> = withDefault(), attachments?: Attachments, summary?: string) {
+export async function chat(text: string | Msg[], data: Partial<Snapshot> = withDefault(), attachments?: Attachments, summary?: string, calendar?: CalendarEvent[]) {
   const store = new MemoryStore(data);
   const events: ChatEvent[] = [];
   const messages = typeof text === "string" ? [{ role: "user" as const, content: text }] : text;
   const started = Date.now();
-  await runChat({ messages, attachments, summary, store, client, send: (e) => events.push(e), today: TODAY });
+  // Like the app: only the events that touch the days asked for.
+  const reader = calendar && { list: async (from: string, to: string) => calendar.filter((e) => e.start <= to && e.end >= from) };
+  await runChat({ messages, attachments, summary, store, client, send: (e) => events.push(e), today: TODAY, calendar: reader });
   // What this reply cost, one line per reply (vitest hides console output of passing tests).
   const usd = events.flatMap((e) => (e.type === "usage" ? [e.usd] : [])).reduce((a, b) => a + b, 0);
   appendFileSync(
