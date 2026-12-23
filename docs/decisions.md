@@ -425,3 +425,8 @@ used: it starts at 50,000 tokens at the earliest, far above these chats.
 **2026-12-23 · Cancel at Google comes back to the app; sign-in links to the privacy page** — by: claude
 Tapping Cancel on Google's page used to end on Auth.js's own plain sign-in page. Now it returns to the app, still signed
 in if they were (`pages.signIn` in `auth.ts`). The sign-in screen has a small link to `/privacy`.
+
+**2026-12-23 · A Turn off button for the calendar, in the menu** — by: user
+Not only by chat. It switches `use_calendar` off, so the app stops asking Google for events; Google's own permission stays,
+because Google can only remove it together with Drive (the sheet). The menu links to Google's page for that. Comes in phase 2.
+Google Calendar only: no iCloud (needs a special password) and no Outlook (a separate sign-in) unless someone needs it.

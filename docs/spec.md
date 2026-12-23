@@ -200,7 +200,7 @@ Optional: whoever doesn't connect keeps the app as it was. Read only; no calenda
       leaves the app working; Drive unticked at sign-in → says to allow it; `/privacy` page (Thai and English)
 - [ ] Phase 1 tried by the user on the phone
 - [ ] Phase 2, recording: events near today in the context; "จ่าย 1500" on a dinner day → asks about the dinner;
-      `use_calendar` on/off by chat
+      `use_calendar` on/off by chat and with a Turn off / Turn on button in the menu (replaces the "Say …" hint)
 - [ ] Phase 3, forecast: `read_calendar` and `forecast_month` (sums by code), usual cost per kind of event
 - [ ] Phase 4, insights and budgets that look at the calendar
 
