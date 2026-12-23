@@ -6,12 +6,12 @@ import { creditStore } from "@/lib/server/credit";
 
 // Google sign-in. `drive.file` lets the app see and edit only the files it created
 // (the user's own finance sheet), nothing else in their Drive.
-const SCOPES = [
-  "openid",
-  "email",
-  "profile",
-  "https://www.googleapis.com/auth/drive.file",
-].join(" ");
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+export const SCOPES = ["openid", "email", "profile", DRIVE_SCOPE].join(" ");
+
+/** Read only, the user's own events. Asked for only when they tap "Connect Google Calendar". */
+export const CALENDAR_SCOPE =
+  "https://www.googleapis.com/auth/calendar.events.owned.readonly";
 
 /**
  * May this email sign in? Owners (ADMIN_EMAILS) always; anyone else only if invited on the People & AI
@@ -64,11 +64,19 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
       clientId: process.env.GOOGLE_CLIENT_ID,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
       authorization: {
-        params: { scope: SCOPES, access_type: "offline", prompt: "consent" },
+        params: {
+          scope: SCOPES,
+          access_type: "offline",
+          prompt: "consent",
+          // A later normal sign-in keeps the calendar permission given before.
+          include_granted_scopes: "true",
+        },
       },
     }),
   ],
   session: { strategy: "jwt" },
+  // Tapping Cancel at Google comes back to the app (still signed in if they were), not to Auth.js's own page.
+  pages: { signIn: "/" },
   callbacks: {
     async signIn({ profile }) {
       return (
@@ -79,12 +87,16 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     async jwt({ token, account, trigger, session }) {
       // First sign-in: keep Google's tokens in the encrypted cookie (never sent to the page).
       if (account) {
+        // Google lets people untick single permissions, so look at what was really given.
+        const granted = account.scope?.split(" ") ?? [];
         return {
           ...token,
           accessToken: account.access_token,
           refreshToken: account.refresh_token,
           expiresAt: account.expires_at,
           spreadsheetId: undefined,
+          calendar: granted.includes(CALENDAR_SCOPE),
+          driveMissing: !granted.includes(DRIVE_SCOPE),
           error: undefined,
         };
       }
@@ -125,6 +137,10 @@ declare module "next-auth/jwt" {
     refreshToken?: string;
     expiresAt?: number;
     spreadsheetId?: string;
+    /** The user allowed reading their calendar (missing in cookies from before this existed). */
+    calendar?: boolean;
+    /** Google Drive was unticked at sign-in: the app can't reach the sheet. */
+    driveMissing?: boolean;
     error?: "RefreshFailed";
   }
 }

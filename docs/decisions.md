@@ -411,3 +411,17 @@ no transactions or totals: the sheet has those). It is written after a reply and
 wait and no gap; kept on the phone with the chat, cleared with it, and charged to the person's AI credit. The divider
 shows only when older messages are not in the summary (offline, no credit). Claude's own threshold compaction wasn't
 used: it starts at 50,000 tokens at the earliest, far above these chats.
+
+**2026-12-23 · Calendar in the chat: optional, read only, nothing kept** — by: user
+- Read only, the user's own events, main calendar (`calendar.events.owned.readonly`, `primary`). iPhone events count
+  only if they are saved to that Google calendar.
+- Asked for separately: normal sign-in still asks only for `drive.file`; a menu button asks for the calendar.
+- Nothing from the calendar is stored by us: events are read when a message is sent, used for that reply, never
+  logged. An event name reaches the sheet only as the note on a transaction it belongs to.
+- Code does the sums, the AI does the judging (as with `plan_debts`).
+- An event is a clue, not proof: the bot asks when unclear, and never records a payment just because an event exists.
+- A calendar problem never blocks the chat: slow, refused or down → the reply goes on without it.
+
+**2026-12-23 · Cancel at Google comes back to the app; sign-in links to the privacy page** — by: claude
+Tapping Cancel on Google's page used to end on Auth.js's own plain sign-in page. Now it returns to the app, still signed
+in if they were (`pages.signIn` in `auth.ts`). The sign-in screen has a small link to `/privacy`.

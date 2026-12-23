@@ -10,7 +10,7 @@ import {
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { signOutOfApp } from "@/app/actions";
+import { connectCalendar, signOutOfApp } from "@/app/actions";
 import { forgetCachedBoot, type Boot } from "@/components/App";
 import { ChatCard } from "@/components/Cards";
 import { People } from "@/components/People";
@@ -651,6 +651,7 @@ export function Chat({
                 >
                   Clear chat on this phone
                 </button>
+                <CalendarItem connected={boot.calendar} />
                 <form action={signOutOfApp} onSubmit={() => forgetCachedBoot()}>
                   <button
                     type="submit"
@@ -933,6 +934,34 @@ function CreditBox({ credit }: { credit: CreditStatus }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** In the menu: connect Google Calendar, or that it is connected. Nothing until the start-up data says which. */
+function CalendarItem({ connected }: { connected?: boolean }) {
+  if (connected === undefined) return null;
+  if (connected)
+    return (
+      <div className="px-3 py-3">
+        Google Calendar · connected
+        <div className="mt-1 text-xs text-subtle">
+          Say &ldquo;stop using my calendar&rdquo; to turn it off
+        </div>
+      </div>
+    );
+  return (
+    <form action={connectCalendar}>
+      <button
+        type="submit"
+        className="w-full rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
+      >
+        Connect Google Calendar
+        <span className="mt-1 block text-xs text-subtle">
+          Read only. Events near the dates you ask about are sent to Claude to
+          answer you.
+        </span>
+      </button>
+    </form>
   );
 }
 

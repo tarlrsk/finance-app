@@ -194,6 +194,21 @@ Answer them → "review items settled". Import the same PDF again → "already i
       something; pull down to refresh. Light and dark checked in a phone-sized screenshot
 - [ ] Tried on the phone by the user
 
+## Extra — calendar in the chat
+Optional: whoever doesn't connect keeps the app as it was. Read only; no calendar screen, no new tab.
+- [x] Phase 1, connect: menu button asks Google for the calendar (own events, read only); refusing or cancelling
+      leaves the app working; Drive unticked at sign-in → says to allow it; `/privacy` page (Thai and English)
+- [ ] Phase 1 tried by the user on the phone
+- [ ] Phase 2, recording: events near today in the context; "จ่าย 1500" on a dinner day → asks about the dinner;
+      `use_calendar` on/off by chat
+- [ ] Phase 3, forecast: `read_calendar` and `forecast_month` (sums by code), usual cost per kind of event
+- [ ] Phase 4, insights and budgets that look at the calendar
+
+**How to test phase 1:** do the Calendar steps in `docs/setup.md` first. Menu → Connect Google Calendar → allow → back in
+the app with the same sheet and chat, the menu says "connected". Then sign out and in again: does it still say
+connected? (If not, it offers Connect again.) Also try Connect → Cancel, and Connect with the calendar unticked:
+the app keeps working and the menu still offers Connect. Until phase 2 nothing reads the calendar yet.
+
 ## Step 5 — reminders, then multi-user limits
 - [ ] Daily evening push notification with budget left (later, user's call; plan: plain reminder, no amounts)
 - [x] Anthropic workspace spend cap documented (docs/setup.md)

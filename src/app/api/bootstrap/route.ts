@@ -24,7 +24,12 @@ export async function GET(req: Request) {
     }
     const credit = await creditStore().status(user.access, thisMonth());
     return Response.json(
-      { user: { email: user.email, name: user.name }, sheet, credit },
+      {
+        user: { email: user.email, name: user.name },
+        sheet,
+        credit,
+        calendar: user.calendar,
+      },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (err) {

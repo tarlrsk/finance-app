@@ -10,6 +10,8 @@ export type SignedInUser = {
   name: string;
   accessToken: string;
   spreadsheetId?: string;
+  /** They allowed reading their Google Calendar. */
+  calendar: boolean;
   /** Owner or invited, plan and credit (checked on every request, so a removal works at once). */
   access: Extract<Access, { allowed: true }>;
 };
@@ -18,6 +20,8 @@ export class AuthError extends Error {
   constructor(
     public status: 401 | 403 | 503,
     message: string,
+    /** Google Drive wasn't allowed at sign-in, so the page can say what to do. */
+    public driveMissing = false,
   ) {
     super(message);
   }
@@ -48,6 +52,8 @@ export async function requireUser(req: Request): Promise<SignedInUser> {
     secureCookie: new URL(req.url).protocol === "https:",
   });
   if (!token?.accessToken) throw new AuthError(401, "Not signed in");
+  if (token.driveMissing)
+    throw new AuthError(401, "Google Drive access was not allowed", true);
   // The cookie on this request may still hold the old token; refresh in memory if so.
   if (!token.expiresAt || Date.now() / 1000 >= token.expiresAt - 60) {
     token = await refreshGoogleToken(token);
@@ -60,13 +66,18 @@ export async function requireUser(req: Request): Promise<SignedInUser> {
     name: session.user.name ?? session.user.email,
     accessToken: token.accessToken,
     spreadsheetId: token.spreadsheetId,
+    calendar: token.calendar === true,
     access,
   };
 }
 
 export function authErrorResponse(err: AuthError): Response {
   return Response.json(
-    { error: err.message, signIn: err.status === 401 },
+    {
+      error: err.message,
+      signIn: err.status === 401,
+      ...(err.driveMissing && { driveMissing: true }),
+    },
     { status: err.status },
   );
 }

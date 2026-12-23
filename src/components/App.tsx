@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, use, useEffect, useState } from "react";
 import { browser } from "react-dom";
 import { signInWithGoogle } from "@/app/actions";
@@ -17,6 +18,7 @@ export type Boot = {
     tabs: TabCheck[];
   };
   credit?: CreditStatus; // missing in a start-up saved by an older version
+  calendar?: boolean; // Google Calendar connected (missing in an older start-up too)
 };
 
 type State =
@@ -85,7 +87,12 @@ function AppInner() {
         setState({ kind: "ready", boot });
       } else if (res.status === 401) {
         forgetCachedBoot();
-        setState({ kind: "signed-out" });
+        setState({
+          kind: "signed-out",
+          message: data.driveMissing
+            ? "Please allow Google Drive access and sign in again. Your finance sheet is kept there; the app sees only the files it made."
+            : undefined,
+        });
       } else if (res.status === 403) {
         forgetCachedBoot();
         setState({ kind: "denied" });
@@ -257,6 +264,12 @@ function SignIn({ message }: { message?: string }) {
           Sign in with Google
         </button>
       </form>
+      <Link
+        href="/privacy"
+        className="hover-dim mt-4 flex min-h-11 items-center px-4 text-sm text-subtle underline"
+      >
+        ความเป็นส่วนตัว · Privacy
+      </Link>
     </Centered>
   );
 }

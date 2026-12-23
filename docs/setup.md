@@ -16,13 +16,20 @@ In https://console.cloud.google.com :
 - [x] **Google Auth Platform → Branding**: app name "Finance Chat", your email as support + developer contact
 - [x] **Audience**: User type **External**, status stays *Testing* for now. Add each person's Gmail under
       **Test users** (only they can sign in; max 100). Testing ends sign-ins after 7 days → sign in again weekly.
-- [ ] Later, after deploying: add a homepage + `/privacy` page, fill Google's app details, then **Publish app**
+- [ ] Once `/privacy` is live: fill Google's app details, then **Audience → Publish app**
       (no more test-user list or weekly sign-in). `ALLOWED_EMAILS` still decides who can use the app.
 - [x] **Data Access → Add scopes**: `.../auth/drive.file` (plus the default openid/email/profile)
 - [x] **Clients → Create client → Web application**
   - Authorized JavaScript origins: `http://localhost:3000`
   - Authorized redirect URIs: `http://localhost:3000/api/auth/callback/google`
 - [x] Copy Client ID → `GOOGLE_CLIENT_ID`, Client secret → `GOOGLE_CLIENT_SECRET` in `.env.local`
+
+**Calendar (optional for each person, connected from the menu):**
+- [ ] Same project: **APIs & Services → Library** → enable **Google Calendar API**
+- [ ] **Google Auth Platform → Data Access** → add `.../auth/calendar.events.owned.readonly`
+- Keep the same OAuth client. A new one would lose everyone's link to their sheet.
+- While the app is in *Testing*, Google ends each connection after 7 days; publishing ends that. After publishing,
+  people may see an "unverified app" warning they can continue past (allowed for under 100 users).
 
 > On sign-in, Google may show "Google hasn't verified this app" → **Continue**. It's your own app.
 
