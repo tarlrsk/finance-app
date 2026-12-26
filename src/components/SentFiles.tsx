@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePinchZoom } from "@/components/usePinchZoom";
 import type { SentFile } from "@/lib/client/chat-store";
 import { loadFile } from "@/lib/client/file-store";
 import { PdfPasswordError, pdfPages } from "@/lib/client/files";
@@ -100,7 +101,7 @@ function FileViewer({
   const [password, setPassword] = useState<{ text: string }>(); // a new object per try, so the same one can be tried again
   const [ask, setAsk] = useState<"needed" | "wrong" | null>(null);
   const [error, setError] = useState("");
-  const [zoomed, setZoomed] = useState(false);
+  const { scroller, content, zoomed, toggle } = usePinchZoom();
   const id = file.id!;
 
   useEffect(() => {
@@ -159,7 +160,7 @@ function FileViewer({
           {pages.length > 0 && (
             <button
               type="button"
-              onClick={() => setZoomed((z) => !z)}
+              onClick={toggle}
               className="hover-dim min-h-11 px-3 text-sm font-medium text-accent"
             >
               {zoomed ? "Fit" : "Zoom in"}
@@ -174,9 +175,15 @@ function FileViewer({
             ✕
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-muted">
+        {/* One finger scrolls (touch-action); two fingers are handled in usePinchZoom. */}
+        <div
+          ref={scroller}
+          className="min-h-0 flex-1 touch-pan-x touch-pan-y overflow-auto overscroll-contain bg-muted"
+        >
+          {/* The space between pages is in %, so it grows with the zoom too. */}
           <div
-            className={`mx-auto flex flex-col gap-2 pb-[env(safe-area-inset-bottom)] ${zoomed ? "w-[250%] md:w-[150%]" : "max-w-3xl"}`}
+            ref={content}
+            className="mx-auto w-[calc(min(100%,48rem)*var(--zoom,1))] pb-[env(safe-area-inset-bottom)]"
           >
             {pages.map((url, i) => (
               // eslint-disable-next-line @next/next/no-img-element -- a copy on this phone (blob: URL)
@@ -184,7 +191,7 @@ function FileViewer({
                 key={url}
                 src={url}
                 alt={pageCount > 1 ? `Page ${i + 1}` : file.name}
-                className="block w-full"
+                className="block w-full not-first:mt-[2%]"
               />
             ))}
           </div>
