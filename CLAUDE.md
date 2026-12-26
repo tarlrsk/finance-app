@@ -61,12 +61,13 @@ src/lib/finance/            pure logic, no Google: model, categories, accounts, 
                             session (changes + write queue), tools (schemas + validation), prompt, agent (chat loop),
                             statements (duplicate checks for imports: code decides, not AI),
                             calendar (cleans up Google Calendar events, the text the AI sees),
-                            forecast (will the money last: all sums in code), card-cycles (each card's cycle and last bill)
+                            forecast (will the money last: all sums in code), card-cycles (each card's cycle and last bill),
+                            category-detail (what is behind a category on the dashboard)
 src/lib/client/             browser-only: chat history (localStorage), copies of sent files (file-store.ts, IndexedDB), photo shrinking, PDF reading (pdf.js;
                             the statement password stays on the phone)
 src/lib/server/             server-only: user/session helper, Google Sheets/Drive/Calendar REST, SheetStore
 src/lib/chat-protocol.ts    request schema + stream events shared by browser and server
-src/components/             App (sign-in, boot), Chat (messages, composer, attachments), SentFiles (previews, viewer), Dashboard, DaySettings (Months & credit cards), Cards
+src/components/             App (sign-in, boot), Chat (messages, composer, attachments), SentFiles (previews, viewer), Dashboard, CategorySheet (what is behind a category), DaySettings (Months & credit cards), Cards
 tests/                      vitest unit tests (pure logic, no network)
 tests-ai/                   `npm run ai-check`: real Claude calls on an in-memory sheet (costs cents; ask first)
 ```

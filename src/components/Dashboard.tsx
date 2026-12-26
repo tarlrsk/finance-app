@@ -4,6 +4,7 @@
 // Shows the last numbers at once (kept on the phone), then refreshes; pull down to refresh again.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BudgetRow, Bar, rangeLabel, shortMonth } from "@/components/Cards";
+import { CategorySheet } from "@/components/CategorySheet";
 import { dayMonth } from "@/components/DaySettings";
 import { baht } from "@/lib/finance/cards";
 import { addMonths } from "@/lib/finance/periods";
@@ -69,7 +70,11 @@ export function Dashboard({
       if (!isCurrent) return;
       setCurrent(d.months.at(-1)!.month);
       try {
-        localStorage.setItem(cacheKey(email), JSON.stringify(d));
+        // Only the totals are kept on the phone, not the entries behind them.
+        localStorage.setItem(
+          cacheKey(email),
+          JSON.stringify({ ...d, details: undefined }),
+        );
       } catch {
         // storage full or blocked: it just loads each time
       }
@@ -114,6 +119,7 @@ export function Dashboard({
     void load(month);
   }, [active, month, version, load]);
 
+  const [open, setOpen] = useState<string | null>(null); // the category whose details are open
   const pick = (m: string) => {
     setMonth(current && m === current ? null : m);
     setError("");
@@ -161,135 +167,159 @@ export function Dashboard({
   const shown = requested ? (byMonth[requested] ?? null) : null;
 
   return (
-    <div
-      ref={scrollRef}
-      className="h-full overflow-y-auto overscroll-y-none"
-      onTouchStart={(e) => {
-        startY.current =
-          !refreshing && (scrollRef.current?.scrollTop ?? 0) <= 0
-            ? e.touches[0].clientY
-            : null;
-        pullBy.current = 0;
-      }}
-      onTouchMove={(e) => {
-        if (startY.current === null) return;
-        const dy = e.touches[0].clientY - startY.current;
-        // Rubber band: it follows the finger less and less.
-        const y = dy > 0 ? Math.min(dy * 0.5, PULL_TO_REFRESH * 1.6) : 0;
-        pullBy.current = y;
-        moveTo(y, false);
-        showProgress(Math.min(y / PULL_TO_REFRESH, 1));
-      }}
-      onTouchEnd={() => {
-        if (startY.current === null) return;
-        startY.current = null;
-        if (pullBy.current >= PULL_TO_REFRESH && !loading) {
-          setRefreshing(true);
-          moveTo(PULL_HOLD, true);
-          refresh();
-        } else moveTo(0, true);
-      }}
-    >
-      {/* Room for the floating top controls (Chat sets --top-h). */}
-      <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
-      <div ref={pullRef} className="relative">
-        <div
-          className="absolute inset-x-0 -top-11 flex h-11 items-center justify-center text-subtle"
-          aria-hidden
-        >
-          <svg
-            ref={spinnerRef}
-            viewBox="0 0 24 24"
-            className={`size-5 ${refreshing ? "animate-spin" : ""}`}
-            style={refreshing ? { opacity: 1 } : { opacity: 0 }}
+    <>
+      <div
+        ref={scrollRef}
+        className="h-full overflow-y-auto overscroll-y-none"
+        onTouchStart={(e) => {
+          startY.current =
+            !refreshing && (scrollRef.current?.scrollTop ?? 0) <= 0
+              ? e.touches[0].clientY
+              : null;
+          pullBy.current = 0;
+        }}
+        onTouchMove={(e) => {
+          if (startY.current === null) return;
+          const dy = e.touches[0].clientY - startY.current;
+          // Rubber band: it follows the finger less and less.
+          const y = dy > 0 ? Math.min(dy * 0.5, PULL_TO_REFRESH * 1.6) : 0;
+          pullBy.current = y;
+          moveTo(y, false);
+          showProgress(Math.min(y / PULL_TO_REFRESH, 1));
+        }}
+        onTouchEnd={() => {
+          if (startY.current === null) return;
+          startY.current = null;
+          if (pullBy.current >= PULL_TO_REFRESH && !loading) {
+            setRefreshing(true);
+            moveTo(PULL_HOLD, true);
+            refresh();
+          } else moveTo(0, true);
+        }}
+      >
+        {/* Room for the floating top controls (Chat sets --top-h). */}
+        <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
+        <div ref={pullRef} className="relative">
+          <div
+            className="absolute inset-x-0 -top-11 flex h-11 items-center justify-center text-subtle"
+            aria-hidden
           >
-            <circle
-              cx="12"
-              cy="12"
-              r="9"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeDasharray="42 100"
-            />
-          </svg>
-        </div>
-        <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
-          {current && (
-            <MonthStepper
-              current={current}
-              selected={month ?? current}
-              onPick={pick}
-            />
-          )}
+            <svg
+              ref={spinnerRef}
+              viewBox="0 0 24 24"
+              className={`size-5 ${refreshing ? "animate-spin" : ""}`}
+              style={refreshing ? { opacity: 1 } : { opacity: 0 }}
+            >
+              <circle
+                cx="12"
+                cy="12"
+                r="9"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeDasharray="42 100"
+              />
+            </svg>
+          </div>
+          <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
+            {current && (
+              <MonthStepper
+                current={current}
+                selected={month ?? current}
+                onPick={pick}
+              />
+            )}
 
-          {error && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
-              <span className="text-subtle">{error}</span>
-              <button
-                className="hover-dim -my-3 shrink-0 py-3 pl-3 font-medium text-accent"
-                onClick={refresh}
-              >
-                Try again
-              </button>
-            </div>
-          )}
-
-          {!shown ? (
-            !error && <Skeleton />
-          ) : (
-            <div className="flex flex-col gap-4">
-              <Hero d={shown} onSettings={onSettings} />
-              <Waiting d={shown} onAsk={onAsk} onOpenChat={onOpenChat} />
-              {shown.budget && (
-                <Section title="Budgets">
-                  <div className="flex flex-col gap-4">
-                    {shown.budget.total && (
-                      <BudgetRow
-                        line={shown.budget.total}
-                        daysLeft={shown.budget.daysLeft}
-                        bold
-                      />
-                    )}
-                    {shown.budget.lines.map((l) => (
-                      <BudgetRow
-                        key={l.category}
-                        line={l}
-                        daysLeft={shown.budget!.daysLeft}
-                      />
-                    ))}
-                  </div>
-                </Section>
-              )}
-              {!!shown.cards?.length && (
-                <CreditCards cards={shown.cards} onSettings={onSettings} />
-              )}
-              <WhereItWent d={shown} />
-              <Trend d={shown} selected={shown.month} onPick={pick} />
-              {shown.commitments && (
-                <Commitments c={shown.commitments} today={shown.today} />
-              )}
-              <p className="pt-1 text-center text-xs text-subtle">
-                From your Google Sheet
-                {updatedAt
-                  ? ` · updated ${new Date(updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
-                  : ""}
-                {" · "}
+            {error && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm">
+                <span className="text-subtle">{error}</span>
                 <button
-                  className="hover-dim -my-3 py-3 underline"
+                  className="hover-dim -my-3 shrink-0 py-3 pl-3 font-medium text-accent"
                   onClick={refresh}
-                  disabled={loading}
                 >
-                  {loading ? "Updating…" : "Refresh"}
+                  Try again
                 </button>
-              </p>
-            </div>
-          )}
+              </div>
+            )}
+
+            {!shown ? (
+              !error && <Skeleton />
+            ) : (
+              <div className="flex flex-col gap-4">
+                <Hero d={shown} onSettings={onSettings} />
+                <Waiting d={shown} onAsk={onAsk} onOpenChat={onOpenChat} />
+                {shown.budget && (
+                  <Section title="Budgets">
+                    <div className="flex flex-col gap-4">
+                      {shown.budget.total && (
+                        <BudgetRow
+                          line={shown.budget.total}
+                          daysLeft={shown.budget.daysLeft}
+                          bold
+                        />
+                      )}
+                      {shown.budget.lines.map((l) => (
+                        <button
+                          key={l.category}
+                          aria-haspopup="dialog"
+                          className="hover-dim -my-1 py-1 text-left"
+                          onClick={() => setOpen(l.category)}
+                        >
+                          <BudgetRow
+                            line={l}
+                            daysLeft={shown.budget!.daysLeft}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </Section>
+                )}
+                {!!shown.cards?.length && (
+                  <CreditCards cards={shown.cards} onSettings={onSettings} />
+                )}
+                <WhereItWent key={shown.month} d={shown} onOpen={setOpen} />
+                <Trend d={shown} selected={shown.month} onPick={pick} />
+                {shown.commitments && (
+                  <Commitments c={shown.commitments} today={shown.today} />
+                )}
+                <p className="pt-1 text-center text-xs text-subtle">
+                  From your Google Sheet
+                  {updatedAt
+                    ? ` · updated ${new Date(updatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+                    : ""}
+                  {" · "}
+                  <button
+                    className="hover-dim -my-3 py-3 underline"
+                    onClick={refresh}
+                    disabled={loading}
+                  >
+                    {loading ? "Updating…" : "Refresh"}
+                  </button>
+                </p>
+              </div>
+            )}
+          </div>
         </div>
+        <div aria-hidden className="h-[env(safe-area-inset-bottom)]" />
       </div>
-      <div aria-hidden className="h-[env(safe-area-inset-bottom)]" />
-    </div>
+      {/* Outside the scrolling page, so dragging the sheet doesn't pull the page to refresh. */}
+      {open && requested && (
+        <CategorySheet
+          category={open}
+          month={requested}
+          d={shown}
+          error={loading ? "" : error}
+          onRetry={refresh}
+          onPick={pick}
+          onAsk={(text) => {
+            setOpen(null);
+            onAsk(text);
+          }}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </>
   );
 }
 
@@ -677,39 +707,72 @@ function Row({
   );
 }
 
-function WhereItWent({ d }: { d: Data }) {
-  const lines = d.categories.lines;
+/** Spending per category. Tap one for what is behind it; "Everything else" opens into its categories. */
+function WhereItWent({
+  d,
+  onOpen,
+}: {
+  d: Data;
+  onOpen: (category: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const top = d.categories.lines;
+  const spentOn = d.details?.filter((x) => x.count > 0);
+  // The last line can be several small categories added together.
+  const folded = !!spentOn && spentOn.length > top.length;
+  const lines = all && spentOn ? spentOn : top;
   const max = Math.max(...lines.map((l) => l.amount), 1);
   return (
     <Section
       title="Where it went"
-      aside={
-        lines.length ? `฿${baht(Math.round(d.categories.spent))}` : undefined
-      }
+      aside={lines.length ? "tap for details" : undefined}
     >
       {lines.length === 0 ? (
         <div className="py-1 text-subtle">
           No spending recorded{d.current ? " yet this month" : ""}.
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {lines.map((l) => (
-            <div key={l.category} className="flex flex-col gap-1">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="truncate">{l.category}</span>
-                <span className="shrink-0 tabular-nums">
-                  ฿{baht(Math.round(l.amount))}
-                  <span className="ml-1.5 inline-block w-9 text-right text-xs text-subtle">
-                    {d.categories.spent > 0
-                      ? Math.round((l.amount / d.categories.spent) * 100)
-                      : 0}
-                    %
+        <div className="-my-1 flex flex-col gap-1">
+          {lines.map((l, i) => {
+            const rest = folded && !all && i === lines.length - 1;
+            return (
+              <button
+                key={l.category}
+                aria-haspopup={rest ? undefined : "dialog"}
+                aria-expanded={rest ? false : undefined}
+                onClick={() => (rest ? setAll(true) : onOpen(l.category))}
+                className="hover-dim flex min-h-11 flex-col justify-center gap-1 text-left"
+              >
+                <span className="flex w-full items-baseline justify-between gap-3">
+                  <span className="truncate">{l.category}</span>
+                  <span className="flex shrink-0 items-baseline tabular-nums">
+                    ฿{baht(Math.round(l.amount))}
+                    <span className="ml-1.5 inline-block w-9 text-right text-xs text-subtle">
+                      {d.categories.spent > 0
+                        ? Math.round((l.amount / d.categories.spent) * 100)
+                        : 0}
+                      %
+                    </span>
+                    <svg
+                      viewBox="0 0 24 24"
+                      aria-hidden
+                      className={`ml-1 size-3.5 self-center text-subtle ${rest ? "rotate-90" : ""}`}
+                    >
+                      <path
+                        d="m9 6 6 6-6 6"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </span>
                 </span>
-              </div>
-              <Bar share={l.amount / max} color="bg-series-1" />
-            </div>
-          ))}
+                <Bar share={l.amount / max} color="bg-series-1" />
+              </button>
+            );
+          })}
         </div>
       )}
     </Section>

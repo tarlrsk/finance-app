@@ -2,10 +2,15 @@
 // the cards in the chat. Months follow the user's month start day.
 import { cardCycles, type CardCycle } from "@/lib/finance/card-cycles";
 import { CardMaker, type Card } from "@/lib/finance/cards";
+import { Categories } from "@/lib/finance/categories";
+import {
+  categoryDetails,
+  type CategoryDetail,
+} from "@/lib/finance/category-detail";
 import { summarize } from "@/lib/finance/commitments";
 import { addDays, daysBetween } from "@/lib/finance/dates";
 import type { Snapshot } from "@/lib/finance/model";
-import { addMonths } from "@/lib/finance/periods";
+import { addMonths, periodOf, startDayOf } from "@/lib/finance/periods";
 import { statusOf, type WorkListStatus } from "@/lib/finance/worklist";
 
 export const TREND_MONTHS = 6;
@@ -25,6 +30,8 @@ export type Dashboard = Range & {
   months: (Range & { spent: number })[]; // the last TREND_MONTHS months up to the current one, oldest first
   budget: Extract<Card, { kind: "budget" }> | null; // null: no budgets set
   categories: Extract<Card, { kind: "categories" }>;
+  /** What is behind each category (missing in the copy kept on the phone: it holds only totals). */
+  details?: CategoryDetail[];
   commitments: {
     monthly: number;
     due: { name: string; amount: number; day: number }[];
@@ -64,10 +71,14 @@ export function buildDashboard(
   const t = maker.totals(shown);
   const current = shown === currentMonth;
 
+  const startDay = startDayOf(data);
+  const before = periodOf(addMonths(shown, -1), startDay);
+  // What to compare with: the whole month before, or as many days of it as this month has had.
+  let compareTo = before.to;
   let sameTimeLastMonth: number | null = null;
   if (current) {
-    const before = maker.totals(addMonths(shown, -1));
     const cutoff = addDays(before.from, daysBetween(t.from, today));
+    if (cutoff < compareTo) compareTo = cutoff;
     sameTimeLastMonth = new CardMaker(
       {
         ...data,
@@ -78,6 +89,10 @@ export function buildDashboard(
   }
 
   const budget = maker.budgets().length ? maker.budget(shown) : null;
+  // The chart in a category ends at this month like the main one, unless the month shown is older than that.
+  const last =
+    shown < addMonths(currentMonth, 1 - TREND_MONTHS) ? shown : currentMonth;
+  const cats = new Categories(data.categories);
   const c = current ? summarize(data, today) : null;
 
   return {
@@ -100,6 +115,16 @@ export function buildDashboard(
     })),
     budget,
     categories: maker.categories(shown),
+    details: categoryDetails(
+      data.transactions,
+      (name) => cats.kindOf(name),
+      { month: t.month, from: t.from, to: t.to },
+      { from: before.from, to: compareTo },
+      Array.from({ length: TREND_MONTHS }, (_, i) =>
+        periodOf(addMonths(last, i - TREND_MONTHS + 1), startDay),
+      ),
+      budget?.lines.map((l) => l.category),
+    ),
     commitments:
       c && (c.monthly > 0 || c.dueThisMonth.length)
         ? { monthly: Math.round(c.monthly), due: c.dueThisMonth }

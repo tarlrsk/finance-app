@@ -213,6 +213,10 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Overview of one month, from the sheet by code (no AI, free): spent with last month at the same point, income
       and what's left, days left, what's waiting (review items, money owed each way, the list in progress),
       budgets, where it went, the last 6 months (tap a month), regular payments due
+- [x] Tap a category (or its budget) for what is behind it: the change from last month and which shops caused it,
+      its last 6 months (tap a month), by type, by shop or note, every entry (biggest or newest first), and
+      "Ask why in the chat". "Everything else" opens into its categories. By code, no AI until you ask
+- [ ] Category details tried on the phone by the user
 - [x] Shows the last numbers at once (kept on the phone), refreshes when opened and after the chat saved
       something; pull down to refresh. Light and dark checked in a phone-sized screenshot
 - [ ] Tried on the phone by the user

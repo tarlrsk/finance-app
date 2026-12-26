@@ -533,3 +533,11 @@ to review items too.
   Deletes still ask again. The chat now asks "ค่าข้าวใช่ไหม?" or an open question, never "X or something else?".
 - A payback waiting in To review is saved from the statement line and then settles the shared item. Skipping the line and
   recording the money apart loses its link to the statement.
+
+**2026-12-26 · Tap a category on the Overview to see why it is high** — by: user (asked for it), claude (how)
+The Overview showed only how much per category. Now a sheet shows what is behind it, all by code (free).
+- This month is compared with the same days of last month, an earlier month with the whole month before it.
+- "Mostly from" names the one or two shops that moved most in the same direction as the total.
+- Shops are grouped like elsewhere (case, spaces and branch numbers ignored); without a shop, by the note.
+- The entries come with the Overview's numbers, so a category opens at once, but they are not kept on the phone: the copy
+  there holds only totals, as `/privacy` says.
