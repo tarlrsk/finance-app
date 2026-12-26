@@ -36,7 +36,11 @@ describe("a note with the wrong date", () => {
     const data = { ...withDefault(), accounts: [account("Test Bank", "bank")], transactions: [coffee("Test Bank")] };
     const first = await chat("Import this statement", data, BANK);
     expect(first.tx.filter((t) => t.amount === 85)).toHaveLength(1);
-    expect(first.tx.find((t) => t.id === "t_0001")).toMatchObject({ date: "2026-11-11", statementRef: expect.stringMatching(/./) });
+    const note = first.tx.find((t) => t.id === "t_0001");
+    expect(note?.date).toBe("2026-11-11");
+    // Not linked: show whether the AI was unsure (a question in To review) or something else went wrong.
+    const why = JSON.stringify({ reviews: first.store.data.reviews, steps: first.events.filter((e) => e.type === "step"), reply: first.reply }, null, 1);
+    expect(note?.statementRef, why).not.toBe("");
     expect(asksSomething(first.reply), first.reply).toBe(true);
     expect(first.reply).toMatch(/\b0?8\b/); // names the statement's date
     const event = first.events.find((e) => e.type === "saved");
