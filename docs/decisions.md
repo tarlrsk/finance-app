@@ -445,3 +445,11 @@ without commitments) + events, against the Total budget or else the average inco
 search_transactions now returns the sum of every match (transfers left out, paybacks taken off), how much of it is regular
 bills, and the rest per day, so "฿4,200 on the days of your trip" is added up by code, not by the AI. Regular bills are the
 commitments plus payments from ฿300 that come once a month and aren't commitments yet (a weekly shop doesn't count as one).
+
+**2026-12-26 · Row ids are running numbers: t_0001, r_0001, s_0001** — by: user
+The random ids (`t_k3x9qa`) were hard to follow by eye. New rows in Transactions, To review and Shared count up, per tab in
+each user's own sheet: the last number found + 1 (after `t_9999` comes `t_10000`). Old rows keep their ids. Not a date or a
+timestamp (wrong after a date is corrected, or too long to read), and no second hidden key (too much for this app).
+- A number still named in the chat, the Memory tab or a review question isn't given to a new row, even if its row was deleted.
+- Two rows with one id (two devices saving at once, or a row copied by hand) all get new numbers at the next message, and the
+  shared id is refused: the AI must say which row it means. So a change can't land on the wrong one.

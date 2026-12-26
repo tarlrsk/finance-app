@@ -1369,6 +1369,14 @@ export async function readCalendar(
   });
 }
 
+/** A row that shared its id with another, as the AI sees it. */
+const twinLine = (session: Session, id: string) => {
+  const x = session.data.shared.find((s) => s.id === id);
+  return x
+    ? `${id}: ${x.date} ${x.person} ฿${x.amount} ${x.description}`
+    : itemLine(session.data, id).replace(/^- /, "");
+};
+
 /** Runs one tool call against this message's session. */
 export function runTool(
   session: Session,
@@ -1381,6 +1389,12 @@ export function runTool(
   if (!parsed.success)
     return fail(`Invalid input: ${z.prettifyError(parsed.error)}`);
   const input = parsed.data;
+  const given = JSON.stringify(input);
+  for (const [id, now] of session.twinIds)
+    if (given.includes(`"${id}"`))
+      return fail(
+        `Two rows had the id ${id}, so they got new ids: ${now.map((x) => twinLine(session, x)).join("; ")}. Nothing was changed. Use the new id of the one the user means; if it isn't clear, ask them.`,
+      );
   const latest = addDays(today, 1); // allow 'tomorrow' at most (time zone slack)
 
   switch (name as ToolName) {

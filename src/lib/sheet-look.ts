@@ -35,7 +35,7 @@ const WIDE = new Set([
 ]);
 
 /** Width of a first column only the app needs (it can't be hidden, see below). */
-export const NARROW = 70;
+export const NARROW = 80;
 
 export const HEADER_FORMULA = "=ROW()=1";
 

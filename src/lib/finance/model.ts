@@ -108,7 +108,6 @@ export type SharedItem = {
   createdAt: string;
   row?: number;
 };
-export const newSharedId = () => randomId("s_");
 
 /** A monthly budget (Budgets tab). Category "Total" is a budget for all spending. 0 = no budget. */
 export type BudgetRow = {
@@ -155,7 +154,7 @@ export type WriteOp =
   | { kind: "add-memory"; entry: MemoryEntry }
   | { kind: "update-memory"; entry: MemoryEntry }
   | { kind: "add-review"; item: ReviewItem }
-  | { kind: "update-review"; item: ReviewItem }
+  | { kind: "update-review"; item: ReviewItem; quiet?: boolean } // quiet: only its id changed
   | { kind: "add-import"; record: ImportRecord }
   | { kind: "update-import"; record: ImportRecord; was: string } // was: the account name before a rename
   | { kind: "add-account"; account: AccountRow }
@@ -168,7 +167,7 @@ export type WriteOp =
   | { kind: "add-budget"; budget: BudgetRow }
   | { kind: "update-budget"; budget: BudgetRow; was?: string } // was: the category before a rename
   | { kind: "add-shared"; item: SharedItem }
-  | { kind: "update-shared"; item: SharedItem }
+  | { kind: "update-shared"; item: SharedItem; quiet?: boolean }
   | { kind: "add-commitment"; item: Commitment }
   | { kind: "update-commitment"; item: Commitment; was: string } // was: the name as loaded
   | { kind: "add-person"; person: Person }
@@ -227,10 +226,21 @@ export function memoryValue(
   );
 }
 
-function randomId(prefix: string): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  return prefix + Array.from(bytes, (b) => (b % 36).toString(36)).join("");
-}
+/** What a row id starts with: transactions, To review, Shared. */
+export type IdPrefix = "t" | "r" | "s";
 
-export const newTransactionId = () => randomId("t_");
-export const newReviewId = () => randomId("r_");
+/**
+ * Row ids count up per tab in each user's own sheet: t_0001, t_0002… so people can follow them by eye.
+ * After t_9999 comes t_10000. Older rows keep their random ids (t_k3x9qa: 6 characters, so never
+ * mistaken for a number of 4 or 5 digits).
+ */
+export const ID_DIGITS = 4;
+export const rowId = (prefix: IdPrefix, n: number) =>
+  `${prefix}_${String(n).padStart(ID_DIGITS, "0")}`;
+
+/** The numbered ids found in a text. */
+export const numberedIds = (text: string) =>
+  [...text.matchAll(/\b([trs])_(\d{4,5})\b/g)].map((m) => ({
+    prefix: m[1] as IdPrefix,
+    n: Number(m[2]),
+  }));

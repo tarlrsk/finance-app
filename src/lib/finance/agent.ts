@@ -96,6 +96,13 @@ export async function runChat(input: ChatInput) {
   if (previous?.role === "assistant")
     for (const m of previous.content.matchAll(/\[saved (t_[a-z0-9]+)/g))
       session.justSaved.add(m[1]);
+  // Rows the chat still names, also deleted ones: their ids aren't used again.
+  for (const m of messages)
+    if (m.role === "assistant")
+      for (const line of m.content.matchAll(
+        /\[(?:saved|voided|deleted) t_\d+:/g,
+      ))
+        session.noteIds(line[0]);
   const hasFiles = Boolean(
     attachments?.images?.length || attachments?.statement,
   );
@@ -536,7 +543,7 @@ function describeImports(session: Session): string[] {
 function describeOtherWrites(ops: WriteOp[]): string[] {
   const settled = ops.filter(
     (o) =>
-      o.kind === "update-review" ||
+      (o.kind === "update-review" && !o.quiet) ||
       (o.kind === "add-review" && o.item.status === "resolved"),
   ).length;
   return [
@@ -570,7 +577,7 @@ function describeOtherWrites(ops: WriteOp[]): string[] {
             ? `${o.item.person} owes you ฿${o.item.amount.toLocaleString("en-US")}`
             : `You owe ${o.item.person} ฿${o.item.amount.toLocaleString("en-US")}`,
         ];
-      if (o.kind === "update-shared")
+      if (o.kind === "update-shared" && !o.quiet)
         return [
           o.item.status === "settled"
             ? `Settled with ${o.item.person}`

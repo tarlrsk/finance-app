@@ -5,13 +5,13 @@ import { daysBetween, nowBangkok } from "@/lib/finance/dates";
 import {
   DEFAULT_ACCOUNT_KEY,
   memoryValue,
-  newReviewId,
-  newTransactionId,
+  numberedIds,
   receiptOf,
+  rowId,
   type BudgetRow,
   type DeletableTab,
+  type IdPrefix,
   type SharedItem,
-  newSharedId,
   type ImportRecord,
   type MemoryEntry,
   type Receipt,
@@ -202,6 +202,21 @@ export class Session {
     keep("People", data.people, (x: Person) => [x.name]);
     data.commitments ??= [];
     keep("Commitments", data.commitments, (x: Commitment) => [x.name]);
+    this.countIds();
+    this.renumberTwins("t", data.transactions, (tx) => ({
+      kind: "update-transaction",
+      tx,
+    }));
+    this.renumberTwins("r", data.reviews, (item) => ({
+      kind: "update-review",
+      item,
+      quiet: true,
+    }));
+    this.renumberTwins("s", data.shared, (item) => ({
+      kind: "update-shared",
+      item,
+      quiet: true,
+    }));
     // An existing sheet gets its Accounts tab filled with the accounts it already uses.
     if (!data.accounts.length) {
       const used = [
@@ -219,6 +234,60 @@ export class Session {
             statementDay: 0,
             note: "",
           });
+    }
+  }
+
+  /** The last number used per kind of row id. */
+  private readonly lastId: Record<IdPrefix, number> = { t: 0, r: 0, s: 0 };
+
+  /** Ids two rows shared when the sheet was read, with the new ids of those rows. */
+  readonly twinIds = new Map<string, string[]>();
+
+  private newId(prefix: IdPrefix): string {
+    return rowId(prefix, ++this.lastId[prefix]);
+  }
+
+  /** Ids named in a text count as used, so the id of a row deleted since isn't given to a new one. */
+  noteIds(text: string) {
+    for (const { prefix, n } of numberedIds(text))
+      this.lastId[prefix] = Math.max(this.lastId[prefix], n);
+  }
+
+  private countIds() {
+    const d = this.data;
+    for (const x of [...d.transactions, ...d.reviews, ...d.shared])
+      this.noteIds(x.id);
+    // Places that may still name a deleted row.
+    for (const x of d.shared) this.noteIds(x.transactionId);
+    for (const x of d.reviews) this.noteIds(x.question);
+    for (const x of d.memory) this.noteIds(x.value);
+  }
+
+  /**
+   * Two devices saving at the same moment (or a row copied by hand) can give two rows one id. All of them
+   * get new ids, so a change can never land on the wrong one; runTool refuses the shared id.
+   */
+  private renumberTwins<T extends { id: string; row?: number }>(
+    prefix: IdPrefix,
+    rows: T[],
+    op: (row: T) => WriteOp,
+  ) {
+    const byId = new Map<string, T[]>();
+    for (const x of rows)
+      if (x.id) byId.set(x.id, [...(byId.get(x.id) ?? []), x]);
+    for (const [id, twins] of byId) {
+      if (twins.length < 2) continue;
+      for (const x of twins) {
+        x.id = this.newId(prefix);
+        this.ops.push(op(x));
+      }
+      this.twinIds.set(
+        id,
+        twins.map((x) => x.id),
+      );
+      this.notes.push(
+        `${twins.length} rows had the same ID ${id}: now ${twins.map((x) => x.id).join(", ")}`,
+      );
     }
   }
 
@@ -268,7 +337,7 @@ export class Session {
   ): SharedItem {
     const item: SharedItem = {
       ...input,
-      id: newSharedId(),
+      id: this.newId("s"),
       status: "open",
       settledAt: "",
       createdAt: this.now(),
@@ -1394,7 +1463,7 @@ export class Session {
   addTransaction(input: NewTransaction): Transaction {
     const at = this.now();
     const tx: Transaction = {
-      id: newTransactionId(),
+      id: this.newId("t"),
       date: input.date,
       amount: Math.round(input.amount * 100) / 100,
       type: input.type,
@@ -1793,7 +1862,7 @@ export class Session {
   ): ReviewItem {
     const item: ReviewItem = {
       ...input,
-      id: newReviewId(),
+      id: this.newId("r"),
       status: "open",
       createdAt: this.now(),
       resolvedAt: "",
