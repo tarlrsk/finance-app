@@ -539,6 +539,7 @@ describe("deciding possible matches", () => {
         noteId: "t_711",
         note: "7-11",
         noteAmount: 80,
+        date: { note: "2026-11-02", statement: "2026-11-03", fixed: false }, // not read from a printed line
       },
     ]);
   });

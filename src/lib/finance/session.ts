@@ -1,7 +1,7 @@
 // One chat message's view of the user's data: changes apply here at once (so later reads in the
 // same reply see them) and are queued as write operations, written to the sheet after the reply.
 import type { CalendarEvent } from "@/lib/finance/calendar";
-import { daysBetween, nowBangkok } from "@/lib/finance/dates";
+import { daysBetween, nowBangkok, shortDate } from "@/lib/finance/dates";
 import {
   DEFAULT_ACCOUNT_KEY,
   MAX_REVIEWS_IN_CONTEXT,
@@ -50,6 +50,7 @@ import {
 } from "@/lib/finance/worklist";
 import { duplicateModeOf, type DuplicateMode } from "@/lib/finance/settings";
 import {
+  confirmedDate,
   monthsOf,
   planImport,
   unmatchedNotes,
@@ -115,6 +116,8 @@ export type ImportSummary = {
     noteId: string;
     note: string;
     noteAmount: number;
+    /** When the note's date wasn't the statement's: both, and whether the note got the statement's. */
+    date?: { note: string; statement: string; fixed: boolean };
   }[];
   /** Possible matches for the AI to decide with decide_matches. */
   toDecide: {
@@ -1769,7 +1772,10 @@ export class Session {
     );
   }
 
-  /** The statement confirms a note: keep the user's category and note; take the statement's amount, account and ref. */
+  /**
+   * The statement confirms a note: keep the user's category and note; take the statement's amount, account and
+   * ref, and its date when that is surely the day of the payment (confirmedDate).
+   */
   private linkNote(
     note: Transaction,
     l: StatementLine,
@@ -1777,9 +1783,16 @@ export class Session {
     ref: string,
     summary: ImportSummary,
   ) {
-    const before = { amount: note.amount, label: labelOf(note) };
+    const before = {
+      amount: note.amount,
+      label: labelOf(note),
+      date: note.date,
+    };
+    const paid = confirmedDate(l, this.accounts.find(account)?.type);
+    const shown = paid ?? l.date;
     this.updateTransaction(note.id, {
       statementRef: ref,
+      ...(paid ? { date: paid } : {}),
       amount: l.amount,
       account,
       merchant: note.merchant || l.merchant || l.description.slice(0, 100),
@@ -1788,7 +1801,12 @@ export class Session {
     if (!this.data.transactions[i].description)
       this.data.transactions[i].description = l.description.slice(0, 300);
     const r = this.receipts.findIndex((x) => x.id === note.id);
-    if (r !== -1) this.receipts[r] = { ...this.receipts[r], action: "linked" };
+    if (r !== -1)
+      this.receipts[r] = {
+        ...this.receipts[r],
+        action: "linked",
+        ...(paid && paid !== before.date ? { dateWas: before.date } : {}),
+      };
     summary.linked++;
     summary.matched.push({
       line: l.description,
@@ -1796,7 +1814,46 @@ export class Session {
       noteId: note.id,
       note: before.label,
       noteAmount: before.amount,
+      ...(shown !== before.date
+        ? {
+            date: {
+              note: before.date,
+              statement: shown,
+              fixed: Boolean(paid),
+            },
+          }
+        : {}),
     });
+  }
+
+  /**
+   * The user says a To review line is the same payment as this note. The date follows the statement on a bank
+   * account, wallet or cash; a card's line may be dated by the day it was processed, so there the user's stays.
+   */
+  confirmNote(note: Transaction, item: ReviewItem) {
+    const was = note.date;
+    const type = this.accounts.find(item.account)?.type ?? "";
+    const differs =
+      item.source === "statement" &&
+      item.date !== was &&
+      note.source !== "statement" && // not a row another statement already dated
+      !note.statementRef;
+    const fix = differs && ["bank", "wallet", "cash"].includes(type);
+    this.updateTransaction(note.id, {
+      account: item.account,
+      amount: item.amount,
+      statementRef: item.ref,
+      ...(fix ? { date: item.date } : {}),
+    });
+    if (!differs) return;
+    const r = this.receipts.findIndex((x) => x.id === note.id);
+    if (fix && r !== -1)
+      this.receipts[r] = { ...this.receipts[r], dateWas: was };
+    this.notes.push(
+      fix
+        ? `${labelOf(note)}: date ${shortDate(was)} → ${shortDate(item.date)}, as on the statement`
+        : `${labelOf(note)}: kept your date ${shortDate(was)}; the statement says ${shortDate(item.date)}, but that may not be the day you paid`,
+    );
   }
 
   private applyCategorized(

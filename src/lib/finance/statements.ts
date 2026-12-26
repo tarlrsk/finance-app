@@ -21,6 +21,7 @@
 //   6. the AI was sure of the category → add
 //   7. otherwise → To review, with the AI's question
 // After the lines: notes for this account in the statement's dates that no line touched are reported.
+import type { AccountType } from "@/lib/finance/accounts";
 import { daysBetween } from "@/lib/finance/dates";
 import { TRANSFER, type Categories } from "@/lib/finance/categories";
 import type {
@@ -40,6 +41,12 @@ const MAX_CANDIDATES = 3;
 /** Subcategory of Transfer for money between the user's own accounts. */
 const OWN_ACCOUNTS = "Own accounts";
 
+/** The day a line was paid, as code read it on the statement itself (see printedDate). */
+export type PrintedDate = {
+  paid: string;
+  both: boolean; // purchase and posting date are both printed, so `paid` is surely the purchase
+};
+
 export type StatementLine = {
   date: string;
   amount: number;
@@ -50,7 +57,22 @@ export type StatementLine = {
   subcategory: string; // '' when none
   merchant: string; // clean merchant name, or ''
   question: string; // what to ask the user when category is null
+  printed?: PrintedDate; // missing when code couldn't see the date on the statement (e.g. sent as pictures)
 };
+
+/**
+ * The date to give a note this line confirms, or null to keep the user's: only a date code saw printed. On a
+ * card (or an account of unknown kind) a single date may be the day the bank processed it, days after the
+ * purchase, so there both dates must be printed.
+ */
+export function confirmedDate(
+  line: Pick<StatementLine, "printed">,
+  accountType: AccountType | undefined,
+): string | null {
+  if (!line.printed) return null;
+  const oneIsEnough = ["bank", "wallet", "cash"].includes(accountType ?? "");
+  return line.printed.both || oneIsEnough ? line.printed.paid : null;
+}
 
 export type Categorized =
   | {
@@ -157,8 +179,9 @@ export function planImport(
       samePrinted(textOf(s), line.description) !== false // not at another printed time
     )
       return true;
+    // A note this line confirmed before may have got the purchase date, when the line is dated by posting.
     return (
-      s.item.date === line.date &&
+      (s.item.date === line.date || s.item.date === line.printed?.paid) &&
       samePrinted(textOf(s), line.description) === true
     );
   };

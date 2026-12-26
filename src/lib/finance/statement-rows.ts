@@ -2,6 +2,9 @@
 // ("12|2026-10-01|85|expense|Food||7-Eleven||") and the code copies the bank's text from line 12 itself.
 // The AI writes ~5x less, so a statement imports faster and cheaper, and the printed text is never retyped.
 
+import { daysBetween, isIsoDate } from "@/lib/finance/dates";
+import type { PrintedDate } from "@/lib/finance/statements";
+
 export type ImportLine = {
   date: string;
   amount: number;
@@ -12,6 +15,7 @@ export type ImportLine = {
   subcategory: string;
   merchant: string;
   question: string;
+  printed?: PrintedDate;
 };
 
 export const ROW_FORMAT =
@@ -40,6 +44,87 @@ export function cleanDescription(text: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 300);
+}
+
+const MONTHS = [
+  ["jan", "ม.ค."],
+  ["feb", "ก.พ."],
+  ["mar", "มี.ค."],
+  ["apr", "เม.ย."],
+  ["may", "พ.ค."],
+  ["jun", "มิ.ย."],
+  ["jul", "ก.ค."],
+  ["aug", "ส.ค."],
+  ["sep", "ก.ย."],
+  ["oct", "ต.ค."],
+  ["nov", "พ.ย."],
+  ["dec", "ธ.ค."],
+];
+const MONTH_NAME = MONTHS.flat()
+  .map((m) => m.replace(/\./g, "\\."))
+  .join("|");
+// "2026-12-08", "08/12/26", "08/12", "8 Dec 26" or "8 ธ.ค. 2569" at the start of a text.
+const FIRST_DATE = new RegExp(
+  `^(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})[/.-](\\d{1,2})(?:[/.-](\\d{4}|\\d{2}))?|(\\d{1,2})[ -]?(${MONTH_NAME})(?:[ -]?(\\d{4}|\\d{2}))?)(?![\\d/.,:-])`,
+  "i",
+);
+
+/** The date a text starts with (day before month, as Thai banks print it), with the year closest to `near`. */
+function firstDate(
+  text: string,
+  near: string,
+): { date: string; rest: string } | undefined {
+  const m = text.match(FIRST_DATE);
+  if (!m) return undefined;
+  const day = Number(m[3] ?? m[4] ?? m[7]);
+  const month = m[8]
+    ? MONTHS.findIndex((names) => names.includes(m[8].toLowerCase())) + 1
+    : Number(m[2] ?? m[5]);
+  const y = Number(near.slice(0, 4));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const date = [y - 1, y, y + 1]
+    .map((year) => `${year}-${pad(month)}-${pad(day)}`)
+    .filter(isIsoDate)
+    .sort(
+      (a, b) =>
+        Math.abs(daysBetween(a, near)) - Math.abs(daysBetween(b, near)),
+    )[0];
+  if (!date) return undefined;
+  // A printed year must be that year: 2026, 26, or Buddhist 2569, 69.
+  const printed = m[1] ?? m[6] ?? m[9];
+  const year = Number(date.slice(0, 4));
+  if (
+    printed &&
+    ![year, year + 543].some((n) => String(n).endsWith(printed))
+  )
+    return undefined;
+  return { date, rest: text.slice(m[0].length) };
+}
+
+/**
+ * Checks the date the AI gave for a line against the date the bank printed at the start of it (or of the
+ * nearest dated line above, when a day's date is printed once). Undefined when it can't be seen there: the
+ * date is then not trusted enough to change a date the user typed. A card statement prints two dates, the
+ * purchase and the posting date: the purchase is the earlier one.
+ */
+export function printedDate(
+  source: string[],
+  lineNo: number,
+  given: string,
+): PrintedDate | undefined {
+  for (let i = lineNo - 1; i >= 0; i--) {
+    const first = firstDate(source[i].trim(), given);
+    if (!first) continue;
+    const afterTime = first.rest.replace(/^\s+\d{1,2}:\d{2}(:\d{2})?/, "");
+    const second = /^\s/.test(afterTime)
+      ? firstDate(afterTime.trim(), given)
+      : undefined;
+    const dates = [first.date, ...(second ? [second.date] : [])].sort();
+    if (!dates.includes(given)) return undefined;
+    if (second && daysBetween(dates[0], dates[1]) > 31) return undefined;
+    return { paid: dates[0], both: Boolean(second) };
+  }
+  return undefined;
 }
 
 /** Every number printed on the lines, as values ("1,200.00" → 1200). */
@@ -139,6 +224,7 @@ export function parseRows(
       subcategory,
       merchant: merchant.slice(0, 100),
       question: question.slice(0, 300),
+      printed: printedDate(source, nums[0], date),
     });
   }
   return { lines, errors };

@@ -1586,11 +1586,7 @@ export function runTool(
             `No transaction ${i.same_as_id}. Use search_transactions to find it.`,
           );
         // The statement is right about the account and amount: correct the note and record the ref.
-        session.updateTransaction(existing.id, {
-          account: item.account,
-          amount: item.amount,
-          statementRef: item.ref,
-        });
+        session.confirmNote(existing, item);
         session.resolveReview(item.id);
         return ok({
           resolved: true,

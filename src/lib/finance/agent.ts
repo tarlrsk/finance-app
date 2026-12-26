@@ -11,7 +11,7 @@ import {
   type CalendarContext,
   type CalendarReader,
 } from "@/lib/finance/calendar";
-import { addDays, todayBangkok } from "@/lib/finance/dates";
+import { addDays, shortDate, todayBangkok } from "@/lib/finance/dates";
 import { DEFAULT_ACCOUNT_KEY, type WriteOp } from "@/lib/finance/model";
 import {
   findExactRule,
@@ -537,6 +537,11 @@ function describeImports(session: Session): string[] {
           `Matched: ${m.line} ฿${m.amount.toLocaleString("en-US")} = your note ${m.note} ฿${m.noteAmount.toLocaleString("en-US")}` +
           (Math.abs(m.amount - m.noteAmount) >= 0.005
             ? " (amount updated)"
+            : "") +
+          (m.date
+            ? m.date.fixed
+              ? ` (date ${shortDate(m.date.note)} → ${shortDate(m.date.statement)})`
+              : ` (kept your date ${shortDate(m.date.note)}; the statement says ${shortDate(m.date.statement)}, but that may not be the day you paid)`
             : ""),
       ),
     ];

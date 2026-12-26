@@ -491,3 +491,15 @@ sheet; a sheet from 2026-12-19 was still in use. The repair is back, and stays, 
   back to 1. Rows only move; nothing is deleted or overwritten. A header the user changed is still only reported.
 - Right after a save that landed in row 1: the same repair. If the same message also deletes rows, their row numbers are
   shifted by the rows added above them (before, the wrong rows could have been deleted).
+
+**2026-12-26 · A statement corrects the date of a note it confirms** — by: user (asked for it), claude (how)
+Before, a match corrected the amount and account but kept the user's date (step 3 design), so a wrong day stayed wrong. Now the
+note gets the statement's date, but only one code has seen printed on that line (or on the dated line above it), never only
+the AI's reading:
+- Bank, wallet, cash: the printed date. Card, or an account of kind "other": only when the line prints two dates; the earlier is
+  the purchase. With one date it may be the day the bank processed it, so the user's date stays and the chat says so.
+- Statement sent as pictures: nothing to check against, so the user's date stays.
+- A To review line the user calls the same payment: corrected on bank, wallet and cash accounts. It uses the date the AI read
+  (the sheet doesn't keep whether it was checked); the change is shown.
+- Every change is shown (old → new), and the old date goes along in the chat history so the AI can put it back.
+- Still true: a note more than 7 days off isn't found as a match, so it can end up twice.
