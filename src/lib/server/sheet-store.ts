@@ -34,7 +34,7 @@ import type {
 import { PERSON_WHO, type Person, type PersonWho } from "@/lib/finance/people";
 import type { FinanceStore } from "@/lib/finance/store";
 import { columnLetter, TABS } from "@/lib/sheet-schema";
-import { SHEETS, google } from "@/lib/server/sheets";
+import { SHEETS, google, repairAfterSave } from "@/lib/server/sheets";
 
 type Cell = string | number | boolean | undefined;
 
@@ -306,6 +306,7 @@ export class SheetStore implements FinanceStore {
         }),
       });
     }
+    const added = new Map<string, { first: number; count: number }>(); // where each tab's new rows went
     await Promise.all(
       Object.entries(adds)
         .filter(([, rows]) => rows.length)
@@ -316,11 +317,12 @@ export class SheetStore implements FinanceStore {
             `${base}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
             { method: "POST", body: JSON.stringify({ values: rows }) },
           );
-          // New rows belong under the header. In row 1 they went above it: Google didn't see the tab's
-          // rows (this happened while column A was hidden). Logged so it is noticed at once.
           const first = Number(
             res.updates?.updatedRange?.match(/![A-Z]+(\d+)/)?.[1],
           );
+          if (first) added.set(tab, { first, count: rows.length });
+          // New rows belong under the header. In row 1 they went above it: Google didn't see the tab's
+          // rows (column A is hidden). Logged, and repaired below.
           if (first === 1)
             console.error(
               `rows added above the header in ${tab}: ${res.updates?.updatedRange}`,
@@ -328,8 +330,13 @@ export class SheetStore implements FinanceStore {
         }),
     );
 
-    // Deletes last, bottom row first, so the row numbers used above (and below) stay right.
+    // Deletes last, bottom row first, so the row numbers used above (and below) stay right. New rows that
+    // went in above a row to delete have pushed it down.
     if (deletes.length && sheetIds) {
+      const rowNow = (d: (typeof deletes)[number]) => {
+        const a = added.get(d.tab);
+        return a && a.first <= d.row! ? d.row! + a.count : d.row!;
+      };
       const requests = [...deletes]
         .sort((a, b) => b.row! - a.row!)
         .map((d) => ({
@@ -337,8 +344,8 @@ export class SheetStore implements FinanceStore {
             range: {
               sheetId: sheetIds.get(d.tab),
               dimension: "ROWS",
-              startIndex: d.row! - 1,
-              endIndex: d.row!,
+              startIndex: rowNow(d) - 1,
+              endIndex: rowNow(d),
             },
           },
         }));
@@ -347,6 +354,14 @@ export class SheetStore implements FinanceStore {
         body: JSON.stringify({ requests }),
       });
     }
+
+    const above = [...added].filter(([, a]) => a.first === 1);
+    if (above.length)
+      await repairAfterSave(
+        this.accessToken,
+        this.spreadsheetId,
+        above.map(([tab]) => tab as WritableTab),
+      );
   }
 
   /** Reads each row to delete again and returns the tabs' sheet ids; throws if any row changed. */

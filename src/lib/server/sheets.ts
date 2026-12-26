@@ -1,6 +1,6 @@
 import "server-only";
 import { DEFAULT_CATEGORIES } from "@/lib/finance/categories";
-import { lookRequests } from "@/lib/sheet-look";
+import { NARROW, lookRequests } from "@/lib/sheet-look";
 import {
   SHEET_LOCALE,
   SHEET_TIME_ZONE,
@@ -10,6 +10,7 @@ import {
   TAB_NAMES,
   checkTabs,
   columnLetter,
+  misplacedHeader,
   type TabCheck,
   type TabName,
 } from "@/lib/sheet-schema";
@@ -191,7 +192,8 @@ async function createSheet(accessToken: string): Promise<string> {
 }
 
 /**
- * Checks every tab and header row. Adds missing tabs and fills empty header rows.
+ * Checks every tab and header row. Adds missing tabs, fills empty header rows, and moves the app's own
+ * header back to row 1 (see fixRowPlaces).
  * Never deletes or overwrites anything: a header that differs is reported, not changed.
  */
 async function repairTabs(
@@ -215,6 +217,16 @@ async function repairTabs(
       found.set(t, values.valueRanges[i]?.values?.[0] ?? []),
     );
   }
+
+  const movedBack = await fixRowPlaces(
+    accessToken,
+    spreadsheetId,
+    meta,
+    checkTabs(found)
+      .filter((c) => c.state === "header-mismatch")
+      .map((c) => c.tab),
+  );
+  for (const tab of movedBack) found.set(tab, [...TABS[tab]]);
 
   const checks = checkTabs(found);
   const missing = checks.filter((c) => c.state === "missing").map((c) => c.tab);
@@ -277,10 +289,136 @@ async function repairTabs(
   );
 }
 
+/** More frozen rows than this in an app tab comes from rows added above the header, not the user. */
+const MAX_FROZEN = 3;
+
+/**
+ * While column A is hidden, Google's append sees an empty tab and adds new rows at the top: above the
+ * header (where the app doesn't read row 1) and into the frozen rows. This shows column A again and moves
+ * the header of `tabs` (those where it isn't in row 1) back up. Only rows move: nothing is deleted or
+ * overwritten. A failure is logged, not thrown. Returns the tabs whose header was moved.
+ */
+async function fixRowPlaces(
+  accessToken: string,
+  spreadsheetId: string,
+  meta: SheetMeta,
+  tabs: TabName[],
+): Promise<TabName[]> {
+  try {
+    const headerAt = new Map<string, number>();
+    if (tabs.length) {
+      const params = new URLSearchParams();
+      for (const t of tabs)
+        params.append("ranges", `'${t}'!A:${columnLetter(TABS[t].length)}`);
+      const values = await google<{ valueRanges: { values?: unknown[][] }[] }>(
+        accessToken,
+        `${SHEETS}/${spreadsheetId}/values:batchGet?${params}`,
+      );
+      tabs.forEach((t, i) => {
+        const at = misplacedHeader(t, values.valueRanges[i]?.values ?? []);
+        if (at > 0) headerAt.set(t, at);
+      });
+    }
+    const requests = meta.sheets
+      .filter((s) => (TAB_NAMES as string[]).includes(s.properties.title))
+      .flatMap((s) => {
+        const { sheetId, title, gridProperties } = s.properties;
+        const at = headerAt.get(title);
+        const hidden = s.data?.[0]?.columnMetadata?.[0]?.hiddenByUser;
+        const frozen = gridProperties?.frozenRowCount ?? 0;
+        return [
+          ...(hidden
+            ? [
+                {
+                  updateDimensionProperties: {
+                    range: {
+                      sheetId,
+                      dimension: "COLUMNS",
+                      startIndex: 0,
+                      endIndex: 1,
+                    },
+                    properties: { hiddenByUser: false, pixelSize: NARROW },
+                    fields: "hiddenByUser,pixelSize",
+                  },
+                },
+              ]
+            : []),
+          ...(at !== undefined
+            ? [
+                {
+                  moveDimension: {
+                    source: {
+                      sheetId,
+                      dimension: "ROWS",
+                      startIndex: at,
+                      endIndex: at + 1,
+                    },
+                    destinationIndex: 0,
+                  },
+                },
+              ]
+            : []),
+          // After the move: a row moved into the frozen rows makes them one more (tested).
+          ...(at !== undefined || frozen > MAX_FROZEN
+            ? [
+                {
+                  updateSheetProperties: {
+                    properties: {
+                      sheetId,
+                      gridProperties: { frozenRowCount: 1 },
+                    },
+                    fields: "gridProperties.frozenRowCount",
+                  },
+                },
+              ]
+            : []),
+        ];
+      });
+    if (!requests.length) return [];
+    await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({ requests }),
+    });
+    const moved = [...headerAt.keys()] as TabName[];
+    console.log(
+      `sheet layout repaired; header moved back to row 1: ${moved.join(", ") || "none"}`,
+    );
+    return moved;
+  } catch (err) {
+    console.error(
+      "sheet layout not repaired:",
+      err instanceof Error ? err.message : err,
+    );
+    return [];
+  }
+}
+
+/** Right after a save put rows above the header of `tabs`: repairs them. Never throws (the rows are saved). */
+export async function repairAfterSave(
+  accessToken: string,
+  spreadsheetId: string,
+  tabs: TabName[],
+): Promise<void> {
+  try {
+    const meta = await sheetMeta(accessToken, spreadsheetId);
+    await fixRowPlaces(accessToken, spreadsheetId, meta, tabs);
+  } catch (err) {
+    console.error(
+      "sheet layout not repaired:",
+      err instanceof Error ? err.message : err,
+    );
+  }
+}
+
 type SheetMeta = {
   sheets: {
-    properties: { title: string; sheetId: number };
+    properties: {
+      title: string;
+      sheetId: number;
+      gridProperties?: { frozenRowCount?: number };
+    };
     bandedRanges?: unknown[];
+    data?: { columnMetadata?: { hiddenByUser?: boolean }[] }[];
   }[];
 };
 
@@ -289,7 +427,7 @@ function sheetMeta(
   spreadsheetId: string,
 ): Promise<SheetMeta> {
   const fields =
-    "sheets.properties.title,sheets.properties.sheetId,sheets.bandedRanges.bandedRangeId";
+    "sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties.frozenRowCount,sheets.bandedRanges.bandedRangeId,sheets.data.columnMetadata.hiddenByUser";
   return google<SheetMeta>(
     accessToken,
     `${SHEETS}/${spreadsheetId}?fields=${encodeURIComponent(fields)}`,

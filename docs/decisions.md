@@ -482,3 +482,12 @@ counted twice. Added up by code from the sheet, so the bank's bill can differ (f
 The list only knew what was ticked off in it, so items settled by an import still counted as waiting. Now a resolved review
 item counts as done, and a list with nothing left is emptied at the next message. The AI sees only the 40 oldest open items;
 when it starts a list with all of those, code adds the rest. A smaller choice ("the first 10") stays as chosen.
+
+**2026-12-26 · The app repairs a sheet whose rows went above the header** — by: user (asked for the fix), claude (how)
+Statement imports "failed": they were saved, but above the header, where row 1 is never read. Cause: column A hidden, so
+Google's append sees an empty tab. The repair for this was removed on 2026-12-20 on the assumption that everyone starts a new
+sheet; a sheet from 2026-12-19 was still in use. The repair is back, and stays, since anyone can hide column A by hand:
+- When the app opens: column A is shown again, the app's own header (exact copy only) moves back to row 1, and frozen rows go
+  back to 1. Rows only move; nothing is deleted or overwritten. A header the user changed is still only reported.
+- Right after a save that landed in row 1: the same repair. If the same message also deletes rows, their row numbers are
+  shifted by the rows added above them (before, the wrong rows could have been deleted).

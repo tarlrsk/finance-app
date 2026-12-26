@@ -164,6 +164,8 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] AI checks (tests-ai/shops.ai.ts, 2 checks) pass
 - [x] One-time sheet repairs removed (users start a new sheet instead). A new sheet is right from the start: column A
       never hidden, header styled only by a row-1 rule, 1 frozen row; checked on a real sheet, every tab, two saves each
+- [x] Sheets from before that fix are repaired when the app opens (column A shown, the app's own header moved back to row 1),
+      and a save that still lands above the header is repaired at once (tests/sheet-layout.test.ts)
 
 ## Extra — going through things one by one
 - [x] A list the user goes through one by one is kept in the Memory tab (work_list: title, ids, done) and shown

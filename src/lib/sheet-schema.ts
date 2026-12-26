@@ -156,6 +156,17 @@ export function checkTabs(
   });
 }
 
+/**
+ * Where the app's own header row is when it isn't row 1 (0-based index into the tab's rows), else -1.
+ * Only an exact copy of the app's header counts, so a header the user changed is never moved.
+ */
+export function misplacedHeader(tab: TabName, rows: unknown[][]): number {
+  const same = (row: unknown[]) =>
+    TABS[tab].every((h, i) => String(row[i] ?? "").trim() === h);
+  if (rows.length && same(rows[0])) return -1;
+  return rows.findIndex(same);
+}
+
 /** Column letter for a 1-based column number (1 → A, 27 → AA). */
 export function columnLetter(n: number): string {
   let s = "";
