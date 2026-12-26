@@ -39,6 +39,17 @@ export const emptyUsage = (): Usage => ({
   usd: 0,
 });
 
+/**
+ * What a call that was cut short (Stop, a lost connection) used. Claude tells the input at the start but the
+ * output only at the end, so the output is estimated from what had arrived: about 3.5 letters a token, fewer
+ * for Thai. Hidden thinking isn't seen, so this is rather too low than too high.
+ */
+export function usageSoFar(start: CallUsage, arrived: string): CallUsage {
+  const other = arrived.match(/[^\x00-\x7f]/g)?.length ?? 0;
+  const estimate = Math.ceil((arrived.length - other) / 3.5 + other / 1.5);
+  return { ...start, output_tokens: Math.max(start.output_tokens, estimate) };
+}
+
 /** Adds one API call's usage to the running total for the reply. */
 export function addUsage(total: Usage, route: Route, u: CallUsage): Usage {
   const p = PRICES[route];

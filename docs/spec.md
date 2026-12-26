@@ -42,6 +42,7 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 
 ## Step 1 — chat screen + Google sign-in + sheet creation
 - [x] Chat screen: streaming replies, markdown, stop button, retry, history on the phone per account
+- [x] Stop ends the AI's work on the server too, and what it had used is counted (tests/stop.test.ts)
 - [x] Installable PWA: manifest, icons, phone safe areas, Thai font
 - [x] Google sign-in (Auth.js), allow list, Google tokens kept server-side
 - [x] Sheet found or created on app open, with all 6 tabs and header rows; missing tabs repaired; wrong headers reported

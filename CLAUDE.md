@@ -50,7 +50,7 @@ each user's money data in their own Google Sheet, Claude API for replies.
 ## Layout
 ```
 src/auth.ts                 Auth.js (Google, JWT cookie, token refresh, allow list)
-src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), dashboard (no AI), calendar (turn on/off), settings (month start, card days),
+src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), chat/stop (the Stop button), dashboard (no AI), calendar (turn on/off), settings (month start, card days),
                             people (owner's invites + AI credit), keepalive (daily cron for Upstash),
                             import-status (was a statement saved after the connection dropped?), phone-error (errors only the phone saw → log)
 src/app/privacy/            what is read, sent and kept (public page; keep it true when that changes)

@@ -39,7 +39,12 @@ import {
   runTool,
 } from "@/lib/finance/tools";
 import { describeStep, webStep } from "@/lib/finance/steps";
-import { addUsage, emptyUsage, type Usage } from "@/lib/finance/usage";
+import {
+  addUsage,
+  emptyUsage,
+  usageSoFar,
+  type Usage,
+} from "@/lib/finance/usage";
 import { numberLines } from "@/lib/finance/statement-rows";
 import {
   FOR_NOW_KEY,
@@ -65,7 +70,7 @@ export type ChatInput = {
   store: FinanceStore;
   client: Anthropic;
   send: (e: ChatEvent) => void;
-  signal?: AbortSignal;
+  signal?: AbortSignal; // the Stop button (not a dropped connection)
   today?: string;
   /** A prepaid person's AI credit (micro-dollars left, null = unlimited) and how to charge a reply to it. */
   credit?: {
@@ -312,6 +317,7 @@ async function runModel(
   const tools = [...buildTools({ calendar: Boolean(reader) }), WEB_SEARCH_TOOL];
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
+    if (signal?.aborted) return; // stopped while a tool ran: don't start another call
     const stream = client.beta.messages.stream(
       {
         model: MODELS[route],
@@ -353,7 +359,14 @@ async function runModel(
     let toolInput = "";
     let toolName = "";
     let lastProgress = 0;
+    let arrived = ""; // everything written so far, to price a call that is cut short
     stream.on("streamEvent", (event) => {
+      if (event.type === "content_block_delta") {
+        const d = event.delta;
+        if (d.type === "text_delta") arrived += d.text;
+        else if (d.type === "thinking_delta") arrived += d.thinking;
+        else if (d.type === "input_json_delta") arrived += d.partial_json;
+      }
       if (event.type === "content_block_start") {
         newBlock = true;
         if (event.content_block.type === "server_tool_use")
@@ -391,7 +404,19 @@ async function runModel(
       send({ type: "text", text });
     });
 
-    const message = await stream.finalMessage();
+    let message;
+    try {
+      message = await stream.finalMessage();
+    } catch (err) {
+      // Stopped or cut off halfway: Claude still bills what it read and wrote, so it counts here too.
+      const begun = stream.currentMessage;
+      if (begun)
+        Object.assign(
+          usage,
+          addUsage(usage, route, usageSoFar(begun.usage, arrived)),
+        );
+      throw err;
+    }
     Object.assign(usage, addUsage(usage, route, message.usage));
     conversation.push({ role: "assistant", content: message.content });
     for (const block of message.content) {

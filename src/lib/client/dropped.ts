@@ -63,6 +63,16 @@ export function savedAnywayText(
   );
 }
 
+/** Tells the server to stop writing this reply (closing the connection doesn't). Offline: nothing to do. */
+export function stopReply(replyId: string): void {
+  void fetch("/api/chat/stop", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ replyId }),
+    keepalive: true, // also when the app is closed right after
+  }).catch(() => {});
+}
+
 /** Tells the server log about an error only the phone saw. Never gets in the way: a failure is ignored. */
 export function reportError(error: PhoneError): void {
   void fetch("/api/phone-error", {

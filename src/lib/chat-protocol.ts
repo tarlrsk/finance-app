@@ -54,7 +54,12 @@ export const attachmentsSchema = z.object({
 
 export type Attachments = z.infer<typeof attachmentsSchema>;
 
+/** Names a running reply, so the Stop button can end that one. */
+const replyIdSchema = z.string().regex(/^[\w-]{8,64}$/);
+export const stopRequestSchema = z.object({ replyId: replyIdSchema });
+
 export const chatRequestSchema = z.object({
+  replyId: replyIdSchema.optional(), // made by the phone (missing: an app from before Stop reached the server)
   attachments: attachmentsSchema.optional(),
   summary: z.string().max(MAX_SUMMARY_CHARS).optional(), // of the messages before these
   stopList: z.boolean().optional(), // the ✕ on the "Going through" bar: ends the list without the AI

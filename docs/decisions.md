@@ -551,3 +551,14 @@ Only the last PDF picked was kept, and only the last 4 photos, without saying so
 - Each statement still asks its own questions as it goes; what isn't answered waits in To review.
 - The picture size is checked before sending, so a photo can still be removed. Extra files are refused with a message.
 - PDFs are opened one at a time: they share one PDF.js worker, and closing one shuts it for the others.
+
+**2026-12-26 · Stop really stops the AI** — by: user (approved), claude (how)
+Stop only closed the phone's connection. Vercel doesn't tell the server about that unless the app opts in, so the AI most likely
+went on writing, and costing. (Corrects the 2026-12-20 note that the server then stops too.)
+- The phone now also sends the reply's id to `/api/chat/stop`. It is left in Upstash for 15 minutes; the running reply looks every
+  1.5 s. Keyed per person, so nobody can stop someone else's reply.
+- Not Vercel's own setting (`supportsCancellation`): it can't tell Stop from a dropped connection, and a statement must still be
+  saved when the connection drops.
+- What was finished before Stop is still saved, as the message says.
+- A reply cut short is charged for what it used: input as Claude reports it, output estimated from the text that had arrived (hidden
+  thinking isn't seen, so rather too low). Before, the cut-off call wasn't counted at all.

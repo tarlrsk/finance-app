@@ -5,6 +5,7 @@ import { nowBangkok } from "@/lib/finance/dates";
 import { calendarOf } from "@/lib/server/calendar";
 import { creditStore, thisMonth } from "@/lib/server/credit";
 import { SheetStore } from "@/lib/server/sheet-store";
+import { watchStop } from "@/lib/server/stop";
 import {
   GoogleApiError,
   SheetMissingError,
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
       : "chat";
   let open = true; // the phone is still listening
   let finished = false;
-  // Logged, so a failure on the phone can be explained later. (The Stop button looks the same from here.)
+  // Logged, so a failure on the phone can be explained later. (The Stop button closes the connection too.)
   const phoneLeft = () => {
     if (!open || finished) return;
     open = false;
@@ -81,6 +82,18 @@ export async function POST(req: Request) {
     );
   };
   req.signal.addEventListener("abort", phoneLeft);
+
+  // Only the Stop button ends the AI's work. A connection that just drops doesn't: what was asked still gets
+  // saved (so req.signal isn't passed on).
+  const stop = watchStop(
+    { kv: creditStore().kv ?? null, person: user.access.id ?? null },
+    parsed.data.replyId,
+  );
+  stop.signal.addEventListener("abort", () =>
+    console.log(
+      `stopped by the user: ${kind}, after ${Math.round((Date.now() - began) / 1000)} s`,
+    ),
+  );
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -108,7 +121,7 @@ export async function POST(req: Request) {
           store: snapshotStore,
           client,
           send,
-          signal: req.signal,
+          signal: stop.signal,
           calendar: user.calendar ? calendarOf(user.accessToken) : undefined,
           credit: {
             left: user.access.credit,
@@ -122,6 +135,7 @@ export async function POST(req: Request) {
         send({ type: "done" });
       } finally {
         clearInterval(ping);
+        stop.end();
         finished = true;
         try {
           controller.close();

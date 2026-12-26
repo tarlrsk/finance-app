@@ -27,7 +27,12 @@ import {
   type Attachments,
   type ChatEvent,
 } from "@/lib/chat-protocol";
-import { linesSaved, reportError, savedAnywayText } from "@/lib/client/dropped";
+import {
+  linesSaved,
+  reportError,
+  savedAnywayText,
+  stopReply,
+} from "@/lib/client/dropped";
 import { clearFiles, keepFile, tidyFiles } from "@/lib/client/file-store";
 import {
   imageToBlob,
@@ -133,7 +138,7 @@ export function Chat({
   }, [view]);
   // Goes up each time a reply saves something, so the dashboard knows to load again.
   const [dataVersion, setDataVersion] = useState(0);
-  const abortRef = useRef<AbortController | null>(null);
+  const stopRef = useRef<(() => void) | null>(null); // stops the reply being written
   // The chat as it is now (a statement's parts are sent one after another, each needing the one before).
   const messagesRef = useRef<ChatMessage[]>([]);
   // Statements (or parts of a long one) still to send, by the user message that sends the next one (for Retry).
@@ -432,7 +437,10 @@ export function Chat({
     stickToBottom.current = true;
 
     const controller = new AbortController();
-    abortRef.current = controller;
+    stopRef.current = () => {
+      controller.abort();
+      stopReply(reply.id);
+    };
     setStreaming(true);
     const setReply = (fn: (r: ChatMessage) => ChatMessage, persist = false) =>
       update((m) => m.map((x) => (x.id === reply.id ? fn(x) : x)), persist);
@@ -447,6 +455,7 @@ export function Chat({
 
     try {
       const body = JSON.stringify({
+        replyId: reply.id,
         messages: history,
         summary: loadSummary(email).text || undefined,
         attachments: extra?.attachments,
@@ -618,7 +627,7 @@ export function Chat({
       document.removeEventListener("visibilitychange", onHide);
       setReply((r) => ({ ...r, status: undefined }), true);
       setStreaming(false);
-      abortRef.current = null;
+      stopRef.current = null;
     }
     if (!failed) void updateSummary();
     return !failed;
@@ -945,7 +954,7 @@ export function Chat({
             disabled={false}
             streaming={streaming}
             onSend={sendMessage}
-            onStop={() => abortRef.current?.abort()}
+            onStop={() => stopRef.current?.()}
           />
         </div>
       </div>
