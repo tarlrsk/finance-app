@@ -163,6 +163,26 @@ export function DaySettings({
             </Hint>
 
             <Heading>Credit cards</Heading>
+            <dl className="-mt-1 flex flex-col gap-1.5 px-1.5 text-sm leading-relaxed text-subtle">
+              <div>
+                <dt className="inline font-medium text-foreground">
+                  Closing day (วันตัดรอบ / วันสรุปยอด)
+                </dt>{" "}
+                <dd className="inline">
+                  decides which bill a purchase goes on. With day 21, something
+                  bought on the 21st is on this bill; on the 22nd, on the next.
+                </dd>
+              </div>
+              <div>
+                <dt className="inline font-medium text-foreground">
+                  Payment due (วันครบกำหนดชำระ)
+                </dt>{" "}
+                <dd className="inline">
+                  is the last day to pay that bill. It doesn&apos;t change the
+                  cycle, and you can leave it as &quot;Not set&quot;.
+                </dd>
+              </div>
+            </dl>
             {data.cards.length === 0 ? (
               <div className="rounded-[20px] border border-border bg-surface px-4 py-3.5 text-sm text-subtle">
                 No credit cards yet. Tell the chat about one, e.g. &quot;add my
@@ -239,9 +259,11 @@ export function DaySettings({
               })
             )}
             <Hint>
-              Both days are printed on the card&apos;s statement. A purchase
-              still counts as spending on the day you made it; paying the bill
-              doesn&apos;t count again.
+              Both days are printed on the card&apos;s statement. They
+              don&apos;t change your monthly spending: a purchase counts on the
+              day you made it, and paying the bill doesn&apos;t count again. A
+              payment made after the closing day lowers what&apos;s left to pay
+              on the last bill.
             </Hint>
             <Hint>
               You can also just say it in the chat: &quot;เงินเดือนออกวันที่
