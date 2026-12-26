@@ -39,7 +39,16 @@ export const TABS = {
     "Status",
   ], // status: on | off
   Categories: ["Category", "Subcategory", "Kind", "Note", "Status"], // kind: expense | income | transfer; status: active | hidden
-  Accounts: ["Name", "Type", "Last 4", "Statement day", "Note", "Status"], // type: bank | card | wallet | cash | other; status: open | closed
+  // Type: bank | card | wallet | cash | other. Status: open | closed. Statement day (closing) and Due day: cards.
+  Accounts: [
+    "Name",
+    "Type",
+    "Last 4",
+    "Statement day",
+    "Note",
+    "Status",
+    "Due day",
+  ],
   "To review": [
     "ID",
     "Date",

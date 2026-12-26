@@ -39,8 +39,8 @@ export function addMonths(month: string, n: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-/** The date a period starts in a given calendar month. */
-function startIn(month: string, day: StartDay): string {
+/** A day of the month as a date; past the end of a short month it is the last day. */
+export function dayIn(month: string, day: StartDay): string {
   const last = daysIn(month);
   const d = day === "last" ? last : Math.min(day, last);
   return `${month}-${String(d).padStart(2, "0")}`;
@@ -59,8 +59,8 @@ export function periodOf(month: string, day: StartDay): Period {
   const first = startsMonthBefore(day) ? addMonths(month, -1) : month;
   return {
     month,
-    from: startIn(first, day),
-    to: addDays(startIn(addMonths(first, 1), day), -1),
+    from: dayIn(first, day),
+    to: addDays(dayIn(addMonths(first, 1), day), -1),
   };
 }
 

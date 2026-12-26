@@ -466,3 +466,14 @@ on other devices, and not for messages sent before this. How (by claude):
 Chrome on Android paints the gesture bar under an installed app with the manifest's `theme_color`. There is only
 one, with no dark version, so dark mode had a white strip at the bottom. Without it, that bar uses Chrome's own
 light/dark color, which may be a slightly different shade from our page. The top bar is still ours (`layout.tsx`).
+
+**2026-12-26 · Credit card cycles next to the month, not instead of it** — by: user (asked for it), claude (how)
+Each card has a closing day and a due day (Accounts tab, new last column "Due day"), set in the menu or by chat. 31 = the
+last day of every month. Spending still counts on the day of purchase; the cycle is a second view, so a bill is never
+counted twice. Added up by code from the sheet, so the bank's bill can differ (fees, installments, posting dates).
+- Paid = Transfers after the closing day: money in on the card, or money out of another account to the card's name. The
+  same payment on both statements (same amount, within 5 days) counts once.
+- Only the last bill is followed up; an older unpaid one isn't carried over.
+- save_account now keeps what is saved when a field is left empty (before, telling it a closing day could wipe the last 4
+  digits or the note).
+- Settings that were only known to people who asked the chat now have a page: menu → Months & credit cards.

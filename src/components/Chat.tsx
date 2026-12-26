@@ -62,6 +62,7 @@ import type { Receipt } from "@/lib/finance/model";
 import type { Step } from "@/lib/finance/steps";
 import { formatUsd } from "@/lib/finance/usage";
 import { Dashboard } from "@/components/Dashboard";
+import { DaySettings } from "@/components/DaySettings";
 import { baht } from "@/lib/finance/cards";
 
 const SUGGESTIONS = [
@@ -89,6 +90,7 @@ export function Chat({
   const [streaming, setStreaming] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false); // the owner's People & AI credit page
+  const [daysOpen, setDaysOpen] = useState(false); // Months & credit cards
   // AI credit from the start-up data, with the latest "left" from a reply (until the next start-up).
   const [creditLeft, setCreditLeft] = useState<{
     base: CreditStatus | undefined;
@@ -652,6 +654,23 @@ export function Chat({
                   </button>
                 )}
                 <button
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setDaysOpen(true);
+                  }}
+                >
+                  <span>
+                    Months &amp; credit cards
+                    <span className="mt-0.5 block text-xs text-subtle">
+                      Start day, closing and due days
+                    </span>
+                  </span>
+                  <span aria-hidden className="text-lg text-subtle/70">
+                    ›
+                  </span>
+                </button>
+                <button
                   className="w-full rounded-lg px-3 py-3 text-left hover:bg-muted active:bg-muted"
                   onClick={() => {
                     if (
@@ -702,6 +721,7 @@ export function Chat({
             version={dataVersion}
             onAuthLost={onAuthLost}
             onOpenChat={() => show("chat")}
+            onSettings={() => setDaysOpen(true)}
             onAsk={(text) => {
               show("chat");
               void sendMessage(text);
@@ -710,6 +730,13 @@ export function Chat({
         </div>
       )}
       {peopleOpen && <People onClose={() => setPeopleOpen(false)} />}
+      {daysOpen && (
+        <DaySettings
+          onClose={() => setDaysOpen(false)}
+          onSaved={() => setDataVersion((v) => v + 1)}
+          onAuthLost={onAuthLost}
+        />
+      )}
       {/* The chat stays mounted on the dashboard: a reply keeps streaming, typed text and photos stay. */}
       <div
         ref={scrollRef}

@@ -593,17 +593,23 @@ export function buildTools(opts: { calendar?: boolean } = {}): Tool[] {
         type: { type: "string", enum: [...ACCOUNT_TYPES] },
         last4: {
           ...str,
-          description: "Last 4 digits of the account or card number, or ''.",
+          description:
+            "Last 4 digits of the account or card number, or '' (keeps what is saved).",
         },
         statement_day: {
           type: "integer",
           description:
-            "Day of the month the statement closes (cards), or 0 if unknown.",
+            "Day of the month the statement closes (cards; 31 = last day of the month), or 0 if unknown (keeps what is saved).",
+        },
+        due_day: {
+          type: "integer",
+          description:
+            "Cards: day of the month the bill must be paid (31 = last day of the month), or 0 if unknown (keeps what is saved).",
         },
         note: {
           ...str,
           description:
-            "Anything useful, e.g. 'salary account', 'shared with partner', or ''.",
+            "Anything useful, e.g. 'salary account', 'shared with partner', or '' (keeps what is saved).",
         },
       },
     ),
@@ -1016,6 +1022,7 @@ const schemas = {
       .trim()
       .regex(/^(\d{4})?$/, "last4 must be 4 digits or ''"),
     statement_day: z.number().int().min(0).max(31),
+    due_day: z.number().int().min(0).max(31).default(0),
     note: z.string().max(200),
   }),
   save_commitment: z.object({
@@ -2176,9 +2183,10 @@ export function runTool(
           `'${same.name}' already has last 4 ${i.last4}. Use that name (update it with save_account name '${same.name}' if needed).`,
         );
       // A second name for the same bank account ("Kasikorn" next to "KBank"), unless the last 4 digits differ.
-      const isNew = !session.data.accounts.some(
+      const old = session.data.accounts.find(
         (a) => a.name.toLowerCase() === i.name.trim().toLowerCase(),
       );
+      const isNew = !old;
       const twin = isNew
         ? session.accounts
             .sameInstitution(i.name)
@@ -2192,9 +2200,10 @@ export function runTool(
       const { account, created } = session.saveAccount({
         name: i.name,
         type: i.type,
-        last4: i.last4,
-        statementDay: i.statement_day,
-        note: i.note,
+        last4: i.last4 || old?.last4 || "",
+        statementDay: i.statement_day || old?.statementDay || 0,
+        dueDay: i.due_day || old?.dueDay || 0,
+        note: i.note || old?.note || "",
       });
       return ok({ saved: true, created, name: account.name });
     }

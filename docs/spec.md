@@ -94,6 +94,12 @@ Answer them → "review items settled". Import the same PDF again → "already i
 
 ## Extra — month start day
 - [x] Each user's month can start on their payday (`month_start_day` in Memory, set by chat, default 1)
+- [x] Menu → "Months & credit cards" (also "Change dates" next to the dates on Overview): month start day, and each
+      card's closing and due day, with the dates they give; the same settings as by chat
+- [x] Credit card cycles worked out by code: this cycle so far, the last bill and what is still to pay of it, on
+      Overview and in the chat; spending still counts on the day of purchase
+- [ ] AI checks for card cycles (tests-ai/cards.ai.ts, 2 checks) pass
+- [ ] Tried on the phone by the user
 
 ## Merge — ideas from my old sheet
 - [x] Categories tab per user (category, subcategory, kind), starts with the default list, editable;

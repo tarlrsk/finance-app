@@ -1,5 +1,6 @@
 // The dashboard: one month at a glance, computed from the sheet by code (no AI), with the same numbers as
 // the cards in the chat. Months follow the user's month start day.
+import { cardCycles, type CardCycle } from "@/lib/finance/card-cycles";
 import { CardMaker, type Card } from "@/lib/finance/cards";
 import { summarize } from "@/lib/finance/commitments";
 import { addDays, daysBetween } from "@/lib/finance/dates";
@@ -28,6 +29,8 @@ export type Dashboard = Range & {
     monthly: number;
     due: { name: string; amount: number; day: number }[];
   } | null;
+  /** Credit cards with their cycle around today (only for the month today is in; missing in an old copy). */
+  cards?: CardCycle[];
   waiting: {
     reviews: number;
     theyOwe: Owed[];
@@ -101,6 +104,7 @@ export function buildDashboard(
       c && (c.monthly > 0 || c.dueThisMonth.length)
         ? { monthly: Math.round(c.monthly), due: c.dueThisMonth }
         : null,
+    cards: current ? cardCycles(data, today) : [],
     waiting: {
       reviews: data.reviews.filter((r) => r.status === "open").length,
       theyOwe: owedBy(data, "they_owe"),

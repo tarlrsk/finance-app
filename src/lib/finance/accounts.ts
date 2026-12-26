@@ -15,7 +15,8 @@ export type AccountRow = {
   name: string;
   type: AccountType;
   last4: string; // '' when unknown
-  statementDay: number; // day the card/bank statement closes, 0 when unknown
+  statementDay: number; // day the card/bank statement closes, 0 when unknown (31 = last day of the month)
+  dueDay?: number; // day a card's bill is to be paid, 0 or missing when unknown (31 = last day)
   note: string;
   closed?: boolean; // closed by the user: kept for old entries and statements, not used for new ones
   row?: number;
@@ -79,6 +80,7 @@ export class Accounts {
           r.type,
           r.last4 ? `last 4: ${r.last4}` : "",
           r.statementDay ? `statement closes on day ${r.statementDay}` : "",
+          r.dueDay ? `bill due on day ${r.dueDay}` : "",
           months.length
             ? `statements imported up to ${months[months.length - 1]}`
             : "",

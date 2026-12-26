@@ -483,16 +483,20 @@ function toCategory(c: Cell[], row: number): CategoryRow {
 
 function toAccount(c: Cell[], row: number): AccountRow {
   const type = text(c[1]).toLowerCase();
-  const day = Number(c[3]);
+  const day = (cell: Cell) => {
+    const n = Number(cell);
+    return Number.isInteger(n) && n >= 1 && n <= 31 ? n : 0;
+  };
   return {
     name: text(c[0]),
     type: (ACCOUNT_TYPES as readonly string[]).includes(type)
       ? (type as AccountType)
       : "other",
     last4: text(c[2]).replace(/\D/g, "").slice(-4),
-    statementDay: Number.isInteger(day) && day >= 1 && day <= 31 ? day : 0,
+    statementDay: day(c[3]),
     note: text(c[4]),
     closed: text(c[5]).toLowerCase() === "closed",
+    dueDay: day(c[6]),
     row,
   };
 }
@@ -522,6 +526,7 @@ function accountCells(a: AccountRow): Cell[] {
     a.statementDay || "",
     asText(a.note),
     a.closed ? "closed" : "open",
+    a.dueDay || "",
   ];
 }
 

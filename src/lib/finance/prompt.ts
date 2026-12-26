@@ -8,6 +8,7 @@ import { frequentMerchants } from "@/lib/finance/names";
 import { calendarSection, type CalendarContext } from "@/lib/finance/calendar";
 import { addDays, weekday } from "@/lib/finance/dates";
 import { Accounts } from "@/lib/finance/accounts";
+import { describeCardCycles } from "@/lib/finance/card-cycles";
 import { CardMaker } from "@/lib/finance/cards";
 import { Categories } from "@/lib/finance/categories";
 import {
@@ -52,7 +53,7 @@ categories and subcategories, and merge two categories; save, turn off or delete
 set budgets and see budget cards and charts; ask whether the money will last to the end of the month (a forecast); track money shared with friends; remember people (what the user calls them,
 the names banks print for them, who they are); ask what an old record was (you look into it and give your best guess);
 fix misspelled names; you learn their habits and keep a short note about them (they can read, change or delete it); change settings (default account, month start
-day, duplicates handled by you or by them, auto-save rules, their own instructions, using their Google Calendar as a clue
+day, each credit card's closing day and due day, duplicates handled by you or by them, auto-save rules, their own instructions, using their Google Calendar as a clue
 once they connect it from the menu); delete anything they ask (older things
 after they confirm). They can also edit their Google Sheet directly.
 
@@ -70,6 +71,7 @@ Recording spending (quick notes)
   If there is no default account and the user named none, ask which account they usually pay with, save the answer with save_memory key "${DEFAULT_ACCOUNT_KEY}", then record the note.
 - Categories: only the user's own list in the context (never a hidden one). Pick a subcategory from it when one fits, else ''. Don't invent categories: if none fits, use the closest (or Other) and you may suggest a new one.
   Money coming in uses an income category (e.g. Salary). Paying a credit card bill or moving money between the user's own accounts is "Transfer" (not spending).
+  Paying a card bill: type expense, account = the one the money came from (never the card), merchant = the card's exact name from Accounts, so the app can tell the bill is paid.
 - Everyday items you are sure about (ข้าว, กาแฟ, BTS, MRT, Grab, ค่าไฟ, Netflix, ยา …): record them, and also call save_rule with match "exact" and the label exactly as the user wrote it (without amount, date or account), so next time it is logged without you. If auto-save rules is off (see context), don't save rules by yourself: after recording, ask once briefly whether to save it as a rule, and save only if they agree.
 - Existing rules in the context: follow them.
 - Looking things up: when the user asks you to look something up or check it, use web_search. If you answer from your own knowledge instead, say so ("จากที่รู้…", "as far as I know"). Never say you searched, found or checked something you didn't. When you say this reply saved or changed something, a tool result in this reply must show it (the app shows the user every step you take).
@@ -136,6 +138,7 @@ Questions and advice
 - Budgets and charts: when the user states a budget ("ค่ากินเดือนละ 6000", "spend at most 20k a month" → '${TOTAL_BUDGET}'), call set_budget (it shows the budget card). For "how am I doing", "เดือนนี้ใช้ไปเท่าไหร่", a breakdown, a trend or a comparison, call show_chart (budget / categories / trend / compare). The card shows every number: reply in one or two lines with the takeaway (what is over, what changed most, a per-day amount left), not the list again.
 - Possible duplicates on statements: by default you decide (duplicate_mode "auto"). If the user prefers to decide each one themselves, save_memory "duplicate_mode" = "ask" (back with "auto"); you still suggest, they confirm.
 - Months can follow the user's payday: save_memory "${MONTH_START_KEY}" with the day (1-31) or "last" when the user says when their salary comes and wants months to follow it (e.g. "เงินเดือนออกสิ้นเดือน" → "last", "payday is the 25th" → "25"). Default is calendar months. A month is named after the month most of its days are in: with "last", "January" is 31 Dec – 30 Jan, so the salary on 31 Dec counts for January. Always use read_month_totals' from/to when saying which dates a month covers.
+- Credit card cycles: each card has a closing day (statement_day) and a due day (due_day), saved with save_account when the user says them ("KTC ตัดรอบวันที่ 21 จ่ายวันที่ 5"; the last day of the month = 31). For "how much on my card this cycle" or "what do I have to pay", quote the Credit card cycles in the context; never work out the dates or sums yourself. An earlier cycle: search_transactions with the card's name and those dates. No closing day saved: ask for it (it is on the statement). A purchase counts as spending on the day it was made, whatever the cycle. The user can also set the month start and these days in the menu: Months & credit cards.
 
 Insights ("ทำไมอาทิตย์ที่แล้วใช้เยอะ", "why was last week expensive?")
 - Look at those dates with search_transactions, and at the same length of time just before to compare; quote adds_up_to (spent_besides_bills and the days that stand out), never your own sums.
@@ -313,6 +316,8 @@ export function buildContext(
       ? `Accounts (use these exact names):\n${accounts.describe(data.imports)}`
       : "Accounts: none yet.",
   );
+  const cycles = describeCardCycles(data, today);
+  if (cycles) lines.push(cycles);
 
   const working = describeWorkList(data, today);
   const skipped = skippedIds(data, today);

@@ -4,6 +4,7 @@
 // Shows the last numbers at once (kept on the phone), then refreshes; pull down to refresh again.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BudgetRow, Bar, rangeLabel, shortMonth } from "@/components/Cards";
+import { dayMonth } from "@/components/DaySettings";
 import { baht } from "@/lib/finance/cards";
 import { addMonths } from "@/lib/finance/periods";
 import type { Dashboard as Data } from "@/lib/finance/dashboard";
@@ -29,6 +30,7 @@ export function Dashboard({
   onAuthLost,
   onAsk,
   onOpenChat,
+  onSettings,
 }: {
   email: string;
   active: boolean; // the dashboard is on screen
@@ -36,6 +38,7 @@ export function Dashboard({
   onAuthLost: () => void;
   onAsk: (text: string) => void; // switch to the chat and send this
   onOpenChat: () => void;
+  onSettings: () => void; // open Months & credit cards
 }) {
   const [month, setMonth] = useState<string | null>(null); // null: the month today is in
   // Every month loaded so far, so going back to one is instant (it still refreshes quietly). The month
@@ -237,7 +240,7 @@ export function Dashboard({
             !error && <Skeleton />
           ) : (
             <div className="flex flex-col gap-4">
-              <Hero d={shown} />
+              <Hero d={shown} onSettings={onSettings} />
               <Waiting d={shown} onAsk={onAsk} onOpenChat={onOpenChat} />
               {shown.budget && (
                 <Section title="Budgets">
@@ -258,6 +261,9 @@ export function Dashboard({
                     ))}
                   </div>
                 </Section>
+              )}
+              {!!shown.cards?.length && (
+                <CreditCards cards={shown.cards} onSettings={onSettings} />
               )}
               <WhereItWent d={shown} />
               <Trend d={shown} selected={shown.month} onPick={pick} />
@@ -494,16 +500,24 @@ function GlassArrow({
   );
 }
 
-function Hero({ d }: { d: Data }) {
+function Hero({ d, onSettings }: { d: Data; onSettings: () => void }) {
   const left = d.income - d.spent;
   const diff =
     d.sameTimeLastMonth === null ? null : d.spent - d.sameTimeLastMonth;
   const day = d.days - d.daysLeft + 1; // days left counts today
   return (
     <section className="rounded-2xl border border-border bg-surface px-5 pt-4 pb-5">
-      <div className="text-sm text-subtle">
-        Spent
-        {rangeLabel(d) !== monthName(d.month) ? ` · ${rangeLabel(d)}` : ""}
+      <div className="flex items-center justify-between gap-3 text-sm text-subtle">
+        <span className="min-w-0">
+          Spent · {dayMonth(d.from)} – {dayMonth(d.to)}
+        </span>
+        <button
+          onClick={onSettings}
+          aria-label="Change the day your month starts"
+          className="hover-dim -my-3 shrink-0 py-3 pl-3 font-medium text-accent"
+        >
+          Change dates
+        </button>
       </div>
       <div className="mt-1 text-[40px] leading-tight font-semibold tracking-tight tabular-nums">
         ฿{baht(Math.round(d.spent))}
@@ -808,6 +822,72 @@ function Commitments({
           })}
         </div>
       )}
+    </Section>
+  );
+}
+
+/** Each credit card: what it charged this cycle, and what is to pay of the last bill. */
+function CreditCards({
+  cards,
+  onSettings,
+}: {
+  cards: NonNullable<Data["cards"]>;
+  onSettings: () => void;
+}) {
+  return (
+    <Section
+      title="Credit cards"
+      aside={
+        <button
+          onClick={onSettings}
+          className="hover-dim -my-3 py-3 pl-3 text-sm font-medium text-accent"
+        >
+          Set days
+        </button>
+      }
+    >
+      <div className="-my-1 flex flex-col divide-y divide-border">
+        {cards.map((c) =>
+          c.now ? (
+            <div key={c.name} className="flex flex-col gap-1 py-2.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate font-medium">{c.name}</span>
+                <span className="shrink-0 tabular-nums">
+                  ฿{baht(Math.round(c.now.charged))}
+                </span>
+              </div>
+              <div className="text-xs text-subtle">
+                This cycle {dayMonth(c.now.from)} – {dayMonth(c.now.to)}
+                {c.now.due && ` · due ${dayMonth(c.now.due)}`}
+              </div>
+              {c.last && (
+                <div className="flex items-baseline justify-between gap-3 text-xs text-subtle">
+                  <span className="min-w-0">
+                    Last bill ฿{baht(Math.round(c.last.charged))}
+                    {c.last.left > 0 &&
+                      c.last.due &&
+                      ` · due ${dayMonth(c.last.due)}`}
+                  </span>
+                  <span
+                    className={`shrink-0 tabular-nums ${c.last.left > 0 ? "font-medium text-foreground" : ""}`}
+                  >
+                    {c.last.left > 0
+                      ? `฿${baht(Math.round(c.last.left))} to pay`
+                      : "✓ Paid"}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Row key={c.name} onClick={onSettings} action="Set closing day">
+              {c.name}
+            </Row>
+          ),
+        )}
+      </div>
+      <p className="mt-2 border-t border-border pt-2 text-xs text-subtle">
+        From what&apos;s in your sheet. The bank&apos;s bill can differ.
+      </p>
     </Section>
   );
 }
