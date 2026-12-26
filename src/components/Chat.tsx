@@ -14,6 +14,7 @@ import { connectCalendar, signOutOfApp } from "@/app/actions";
 import { forgetCachedBoot, type Boot } from "@/components/App";
 import { ChatCard } from "@/components/Cards";
 import { People } from "@/components/People";
+import { PdfPasswordForm, SentFiles } from "@/components/SentFiles";
 import { APP_NAME } from "@/lib/app-name";
 import { formatDollars, type CreditStatus } from "@/lib/credit";
 import {
@@ -26,7 +27,10 @@ import {
   type ChatEvent,
 } from "@/lib/chat-protocol";
 import { splitStatement } from "@/lib/statement-parts";
+import { clearFiles, keepFile, tidyFiles } from "@/lib/client/file-store";
 import {
+  imageToBlob,
+  makeThumb,
   PdfPasswordError,
   readStatement,
   shrinkImage,
@@ -51,6 +55,7 @@ import {
   saveDraft,
   messagesKey,
   listKey,
+  usedFileIds,
   withOtherTabs,
 } from "@/lib/client/chat-store";
 import type { Receipt } from "@/lib/finance/model";
@@ -297,6 +302,10 @@ export function Chat({
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+  // Copies of sent files whose message is gone, or over the limit, are dropped when the app opens.
+  useEffect(() => {
+    void tidyFiles(email, usedFileIds(loadMessages(email)));
+  }, [email]);
 
   /** Sends a message; a long statement goes in parts, one after another. */
   async function sendMessage(
@@ -565,7 +574,7 @@ export function Chat({
     const lastUser = messages.slice(0, i).findLast((m) => m.role === "user");
     if (!lastUser) return;
     const job = partJobs.get(lastUser.id);
-    if (lastUser.files?.length && !job) return; // files aren't kept: the user attaches them again
+    if (lastUser.files?.length && !job) return; // what was sent isn't kept: the user attaches them again
     update((m) => m.filter((x) => x.id !== id && x.id !== lastUser.id), true);
     if (job)
       void sendParts(job); // this part again, then the rest
@@ -647,10 +656,15 @@ export function Chat({
                   onClick={() => {
                     if (
                       confirm(
-                        "Clear the chat on this phone? Your sheet is not touched.",
+                        "Clear the chat on this phone, with its copies of photos and PDFs? Your sheet is not touched.",
                       )
                     ) {
                       clearMessages(email);
+                      clearFiles(email).catch(() =>
+                        alert(
+                          "The copies of photos and PDFs couldn't be deleted. Close the app, open it and clear the chat again.",
+                        ),
+                      );
                       messagesRef.current = [];
                       setMessages([]);
                       setSummary(NO_SUMMARY);
@@ -1137,14 +1151,7 @@ function Message({
   if (message.role === "user") {
     return (
       <div className="flex flex-col items-end gap-1.5">
-        {message.files?.map((f, i) => (
-          <div
-            key={i}
-            className="max-w-[85%] truncate rounded-xl border border-border bg-surface px-3 py-1.5 text-sm text-subtle"
-          >
-            {f.kind === "photo" ? "📷" : "📄"} {f.name}
-          </div>
-        ))}
+        {message.files && <SentFiles files={message.files} />}
         {!(
           message.files?.length &&
           message.content === defaultFileText(message.files)
@@ -1445,6 +1452,7 @@ type Pending =
       name: string;
       file: File;
       statement?: Statement;
+      cover?: Blob; // the first page, small
       password?: "needed" | "wrong";
       busy?: boolean;
       error?: string;
@@ -1503,8 +1511,8 @@ function Composer({
   async function openStatement(id: string, file: File, password?: string) {
     patch(id, { busy: true, error: undefined });
     try {
-      const statement = await readStatement(file, password);
-      patch(id, { statement, password: undefined, busy: false });
+      const { statement, cover } = await readStatement(file, password);
+      patch(id, { statement, cover, password: undefined, busy: false });
     } catch (err) {
       if (err instanceof PdfPasswordError)
         patch(id, { password: err.wrong ? "wrong" : "needed", busy: false });
@@ -1625,7 +1633,20 @@ function Composer({
       const files: SentFile[] = pending.map((p) => ({
         kind: p.kind,
         name: p.name,
+        id: p.id,
       }));
+      // Before the message shows, so its pictures know to wait for these copies.
+      for (const p of pending) {
+        if (p.kind === "statement")
+          void keepFile(email, p.id, () => ({ thumb: p.cover, full: p.file }));
+        else if (p.image) {
+          const full = imageToBlob(p.image);
+          void keepFile(email, p.id, async () => ({
+            thumb: await makeThumb(full).catch(() => undefined),
+            full,
+          }));
+        }
+      }
       onSend(text, {
         attachments: { images: images.length ? images : undefined, statement },
         files,
@@ -1774,7 +1795,6 @@ function StatementChip({
   onPassword: (password: string) => void;
   onRemove: () => void;
 }) {
-  const [password, setPassword] = useState("");
   return (
     <div className="relative flex w-full flex-col gap-2 rounded-xl border border-border px-3 py-2 text-sm">
       <div className="truncate pr-6">
@@ -1789,41 +1809,10 @@ function StatementChip({
       </div>
       {p.error && <div className="text-danger">{p.error}</div>}
       {p.password && !p.busy && (
-        <form
-          className="flex flex-col gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (password) onPassword(password);
-          }}
-        >
-          <div
-            className={p.password === "wrong" ? "text-danger" : "text-subtle"}
-          >
-            {p.password === "wrong"
-              ? "Wrong password, try again."
-              : "This PDF has a password (often your birth date or ID digits)."}
-          </div>
-          <div className="flex gap-2">
-            <input
-              type="password"
-              autoFocus
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="off"
-              placeholder="PDF password"
-              className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-1.5"
-            />
-            <button
-              type="submit"
-              className="hover-fill rounded-lg bg-accent px-3 text-accent-foreground"
-            >
-              Open
-            </button>
-          </div>
-          <div className="text-xs text-subtle">
-            The password is used on this phone only and never sent or saved.
-          </div>
-        </form>
+        <PdfPasswordForm
+          wrong={p.password === "wrong"}
+          onPassword={onPassword}
+        />
       )}
       <RemoveButton onClick={onRemove} />
     </div>

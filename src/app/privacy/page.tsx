@@ -44,6 +44,11 @@ export default function PrivacyPage() {
             <li>ข้อมูลการเงิน: ใน Google Sheet ของคุณเท่านั้น</li>
             <li>ประวัติแชทและตัวเลขล่าสุดในหน้า Overview: ในเครื่องของคุณ</li>
             <li>
+              สำเนารูปและ PDF ที่คุณส่ง (ไว้เปิดดูในแชท): ในเครื่องของคุณเท่านั้น
+              PDF ที่มีรหัสผ่านยังล็อกอยู่และแอปไม่เก็บรหัสผ่าน
+              แต่รูปเล็กของหน้าแรกจะเห็นได้ในแชท
+            </li>
+            <li>
               กิจกรรมในปฏิทิน: แอปไม่เก็บไว้
               ชื่อกิจกรรมจะอยู่ในชีตของคุณได้เฉพาะเป็นโน้ตของรายการที่เกี่ยวข้อง
               และอาจอยู่ในคำตอบในแชท
@@ -68,7 +73,10 @@ export default function PrivacyPage() {
               จนกว่าคุณจะเข้าสู่ระบบอีกครั้ง
             </li>
             <li>ชีตเป็นของคุณ ลบได้เองใน Google Drive</li>
-            <li>ลบแชทในเครื่องได้ที่เมนู “Clear chat on this phone”</li>
+            <li>
+              ลบแชทพร้อมสำเนารูปและ PDF ในเครื่องได้ที่เมนู “Clear chat on this
+              phone”
+            </li>
             <li>อยากให้ลบชื่อและอีเมลออกจากแอป บอกคนที่เชิญคุณ</li>
           </Part>
         </article>
@@ -101,6 +109,12 @@ export default function PrivacyPage() {
               Chat history and the last Overview numbers: on your own device.
             </li>
             <li>
+              Copies of the photos and PDFs you send, to look at in the chat:
+              only on your own device. A PDF with a password stays locked and
+              the password isn&apos;t kept, but a small picture of its first
+              page shows in the chat.
+            </li>
+            <li>
               Calendar events: not kept by the app. An event&apos;s name can end
               up in your sheet only as the note on a payment it belongs to, and
               in replies in your chat.
@@ -126,8 +140,8 @@ export default function PrivacyPage() {
             </li>
             <li>The sheet is yours: delete it in Google Drive if you like.</li>
             <li>
-              Clear the chat on your device from the menu: “Clear chat on this
-              phone”.
+              Clear the chat on your device, with its copies of photos and PDFs,
+              from the menu: “Clear chat on this phone”.
             </li>
             <li>
               To have your name and email removed from the app, ask the person

@@ -52,6 +52,16 @@ async function canvasToBase64(
   return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 }
 
+/** The picture as a file, e.g. to keep a copy on the phone. */
+export function imageToBlob(image: Image): Blob {
+  const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type: image.mediaType });
+}
+
+/** Small enough to show many in the chat, sharp enough to recognise a slip. */
+export const makeThumb = async (picture: Blob) =>
+  imageToBlob(await shrinkImage(picture, 480, 0.75));
+
 function bytesToBase64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000)
@@ -89,35 +99,88 @@ function loadPdfJs(): Promise<PdfJs> {
   return pdfjsPromise;
 }
 
-/** Reads a statement PDF in the browser. Throws PdfPasswordError when a (correct) password is needed. */
+/**
+ * Reads a statement PDF in the browser, with a small picture of its first page for the chat (never sent).
+ * Throws PdfPasswordError when a (correct) password is needed.
+ */
 export async function readStatement(
   file: File,
   password?: string,
-): Promise<Statement> {
+): Promise<{ statement: Statement; cover?: Blob }> {
   const pdfjs = await loadPdfJs();
   const bytes = await file.arrayBuffer();
   const fileHash = await sha256Hex(bytes);
+  let cover: Blob | undefined;
   const result = await extractPdf(
     pdfjs,
     new Uint8Array(bytes),
     password,
     renderPage,
+    async (page) => {
+      cover = imageToBlob(await renderPage(page, 480));
+    },
   );
-  return { fileName: file.name.slice(0, 120), fileHash, ...result };
+  return {
+    statement: { fileName: file.name.slice(0, 120), fileHash, ...result },
+    cover,
+  };
 }
 
-type RenderPage = (page: import("pdfjs-dist").PDFPageProxy) => Promise<Image>;
+/** Pictures of a PDF's pages, one by one, to look at a sent statement again. Stops when `signal` aborts. */
+export async function* pdfPages(
+  file: Blob,
+  password: string | undefined,
+  signal: AbortSignal,
+): AsyncGenerator<{ picture: Blob; pageCount: number }> {
+  const pdfjs = await loadPdfJs();
+  const data = new Uint8Array(await file.arrayBuffer());
+  const { task, doc } = await openPdf(pdfjs, data, password);
+  try {
+    for (let n = 1; n <= doc.numPages && !signal.aborted; n++) {
+      const picture = await renderPage(await doc.getPage(n), 1600);
+      yield { picture: imageToBlob(picture), pageCount: doc.numPages };
+    }
+  } finally {
+    await task.destroy();
+  }
+}
+
+type PdfPage = import("pdfjs-dist").PDFPageProxy;
+type RenderPage = (page: PdfPage) => Promise<Image>;
 
 async function renderPage(
-  page: import("pdfjs-dist").PDFPageProxy,
+  page: PdfPage,
+  maxWidth = 1400,
 ): Promise<Image> {
   const base = page.getViewport({ scale: 1 });
-  const viewport = page.getViewport({ scale: Math.min(2, 1400 / base.width) });
+  const viewport = page.getViewport({
+    scale: Math.min(maxWidth > 1400 ? 3 : 2, maxWidth / base.width),
+  });
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(viewport.width);
   canvas.height = Math.round(viewport.height);
   await page.render({ canvas, viewport }).promise;
   return { mediaType: "image/jpeg", data: await canvasToBase64(canvas, 0.72) };
+}
+
+async function openPdf(
+  pdfjs: Pick<PdfJs, "getDocument" | "PasswordResponses">,
+  data: Uint8Array,
+  password: string | undefined,
+) {
+  const task = pdfjs.getDocument({ data, password });
+  try {
+    return { task, doc: await task.promise };
+  } catch (err) {
+    void task.destroy();
+    const e = err as { name?: string; code?: number };
+    if (e?.name === "PasswordException") {
+      throw new PdfPasswordError(
+        e.code === pdfjs.PasswordResponses.INCORRECT_PASSWORD,
+      );
+    }
+    throw new Error("This file couldn't be opened as a PDF.");
+  }
 }
 
 /**
@@ -129,22 +192,13 @@ export async function extractPdf(
   data: Uint8Array,
   password: string | undefined,
   render?: RenderPage,
+  onFirstPage?: (page: PdfPage) => Promise<void>,
 ): Promise<Omit<Statement, "fileName" | "fileHash">> {
-  const task = pdfjs.getDocument({ data, password });
-  let doc;
-  try {
-    doc = await task.promise;
-  } catch (err) {
-    const e = err as { name?: string; code?: number };
-    if (e?.name === "PasswordException") {
-      throw new PdfPasswordError(
-        e.code === pdfjs.PasswordResponses.INCORRECT_PASSWORD,
-      );
-    }
-    throw new Error("This file couldn't be opened as a PDF.");
-  }
+  const { task, doc } = await openPdf(pdfjs, data, password);
   try {
     const pageCount = doc.numPages;
+    // Only for show: the statement is read even when this picture can't be made.
+    await onFirstPage?.(await doc.getPage(1)).catch(() => {});
     const pages: string[] = [];
     for (let n = 1; n <= Math.min(pageCount, MAX_STATEMENT_PAGES); n++) {
       const page = await doc.getPage(n);

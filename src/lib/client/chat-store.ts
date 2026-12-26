@@ -1,6 +1,10 @@
 // Chat history is kept only on this phone (localStorage), one list per signed-in account.
 
-export type SentFile = { kind: "photo" | "statement"; name: string };
+export type SentFile = {
+  kind: "photo" | "statement";
+  name: string;
+  id?: string; // its copy on this phone (file-store.ts); missing in messages from before copies were kept
+};
 
 import type { Card } from "@/lib/finance/cards";
 import type { Receipt } from "@/lib/finance/model";
@@ -18,7 +22,7 @@ export type ChatMessage = {
   cards?: Card[]; // budget cards and charts shown with this reply
   saveError?: string;
   route?: "rule" | "haiku" | "sonnet";
-  files?: SentFile[]; // photos or a statement sent with this message (names only; the files aren't kept)
+  files?: SentFile[]; // photos or a statement sent with this message (their copies are in file-store.ts)
   part?: { index: number; count: number }; // a statement sent in parts: which part this message carried
   status?: string; // a tool running right now (not kept after the reply)
   steps?: Step[]; // what the AI thought and did, in order (shown folded under the reply; not sent back to the AI)
@@ -153,6 +157,13 @@ export function saveSummary(email: string, s: ChatSummary) {
 export function clearMessages(email: string) {
   localStorage.removeItem(messagesKey(email));
   localStorage.removeItem(summaryKey(email));
+}
+
+/** The copies (file-store.ts) the saved chat still shows. */
+export function usedFileIds(messages: ChatMessage[]): Set<string> {
+  return new Set(
+    messages.flatMap((m) => (m.files ?? []).flatMap((f) => f.id ?? [])),
+  );
 }
 
 /** What is typed but not sent yet, so closing the app by accident doesn't lose it. Text only: photos and

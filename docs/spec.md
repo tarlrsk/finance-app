@@ -11,7 +11,8 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 ## Users & data
 - Each user signs in with Google. The app creates their own Google Sheet with tabs:
   Transactions, Rules, Categories, Accounts, To review, Budgets, Shared, Memory, People, Imported.
-- All money data lives only in their sheet. Chat history is stored on the phone (localStorage).
+- All money data lives only in their sheet. Chat history is stored on the phone (localStorage;
+  copies of sent photos and PDFs in IndexedDB).
 - Delete rows only when the user asks (older ones after their yes).
 
 ## AI
@@ -82,6 +83,8 @@ Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "�
 - [x] `npm run ai-check` covers a slip, a duplicate slip, a statement and a review answer
 - [x] `npm run ai-check` passes (25 checks)
 - [x] Long statements are sent in parts (one request each, within the server time limit)
+- [x] Sent photos and statements show as small pictures in the chat; a tap opens them full screen with zoom (a locked
+      PDF asks for its password again). Copies only on the phone, deleted with "Clear chat"
 - [ ] Tested by the user on the phone with a real statement
 
 **How to test:** 📎 → a transfer slip → receipt card with the amount and payee. Send the same slip again →

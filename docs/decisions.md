@@ -453,3 +453,11 @@ timestamp (wrong after a date is corrected, or too long to read), and no second 
 - A number still named in the chat, the Memory tab or a review question isn't given to a new row, even if its row was deleted.
 - Two rows with one id (two devices saving at once, or a row copied by hand) all get new numbers at the next message, and the
   shared id is refused: the AI must say which row it means. So a change can't land on the wrong one.
+
+**2026-12-26 · Sent photos and PDFs can be seen and opened in the chat** — by: user
+File names alone were hard to follow. Copies are kept on the phone only (IndexedDB), never in the sheet or on our server; not
+on other devices, and not for messages sent before this. How (by claude):
+- The photo is kept as it was sent (shrunk); the PDF as it came, so one with a password stays locked and asks for it each time.
+  The password is never kept. The small picture of the first page can be read without it.
+- The latest 200 files or 150 MB; the oldest go first, when the app opens. "Clear chat" deletes them all.
+- Retry still asks to attach the file again.

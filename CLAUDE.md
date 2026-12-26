@@ -34,7 +34,7 @@ each user's money data in their own Google Sheet, Claude API for replies.
   emails, keys and sheet IDs out of code, docs and commit messages. Use `.env.example` for names.
 - **AI:** called only from route handlers. Models: Haiku 5.5 for quick notes, Sonnet 5.5 for questions,
   advice and statements. Notes matching a saved rule are logged without an AI call.
-- Chat history stays on the phone (localStorage); the server gets only the last ~30 messages plus a
+- Chat history stays on the phone (localStorage; copies of sent files in IndexedDB); the server gets only the last ~30 messages plus a
   running summary of the older ones (written by Haiku after a reply, kept on the phone; summary.ts); a list
   gone through one by one is kept in the Memory tab (worklist.ts).
 - **Within one reply, never change the system prompt, context or earlier messages** between tool-loop turns:
@@ -61,11 +61,11 @@ src/lib/finance/            pure logic, no Google: model, categories, accounts, 
                             statements (duplicate checks for imports: code decides, not AI),
                             calendar (cleans up Google Calendar events, the text the AI sees),
                             forecast (will the money last: all sums in code)
-src/lib/client/             browser-only: chat history (localStorage), photo shrinking, PDF reading (pdf.js;
+src/lib/client/             browser-only: chat history (localStorage), copies of sent files (file-store.ts, IndexedDB), photo shrinking, PDF reading (pdf.js;
                             the statement password stays on the phone)
 src/lib/server/             server-only: user/session helper, Google Sheets/Drive/Calendar REST, SheetStore
 src/lib/chat-protocol.ts    request schema + stream events shared by browser and server
-src/components/             App (sign-in, boot), Chat (messages, composer, attachments), Dashboard, Cards
+src/components/             App (sign-in, boot), Chat (messages, composer, attachments), SentFiles (previews, viewer), Dashboard, Cards
 tests/                      vitest unit tests (pure logic, no network)
 tests-ai/                   `npm run ai-check`: real Claude calls on an in-memory sheet (costs cents; ask first)
 ```
