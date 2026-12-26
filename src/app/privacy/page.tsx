@@ -61,6 +61,11 @@ export default function PrivacyPage() {
               และยอดที่ใช้ เจ้าของแอปเห็นข้อมูลส่วนนี้
               และจดการเปลี่ยนแปลงเครดิตไว้ในชีตของตัวเอง แต่ไม่เห็นแชทหรือข้อมูลการเงินของคุณ
             </li>
+            <li>
+              บันทึกข้อผิดพลาดของเซิร์ฟเวอร์ (เก็บไว้ช่วงสั้น ๆ):
+              เกิดอะไรผิดพลาดและเมื่อไหร่ เช่น การเชื่อมต่อหลุด
+              ไม่มีข้อความแชทของคุณ
+            </li>
           </Part>
           <Part title="ยกเลิกการเข้าถึง">
             <li>
@@ -125,6 +130,11 @@ export default function PrivacyPage() {
               credit and how much was used. The app&apos;s owner sees these and
               keeps a record of credit changes in their own sheet, but
               can&apos;t see your chat or money data.
+            </li>
+            <li>
+              The server&apos;s error log, kept for a short time: what went
+              wrong and when, such as a dropped connection. Not your chat
+              messages.
             </li>
           </Part>
           <Part title="Removing access">

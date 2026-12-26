@@ -25,6 +25,7 @@ import type { AccountType } from "@/lib/finance/accounts";
 import { daysBetween } from "@/lib/finance/dates";
 import { TRANSFER, type Categories } from "@/lib/finance/categories";
 import type {
+  ImportRecord,
   ReviewItem,
   Rule,
   Snapshot,
@@ -397,6 +398,20 @@ export function unmatchedNotes(
       t.date <= to &&
       !touched.has(t.id),
   );
+}
+
+/** Lines of this file saved at or after `since` (sheet time), or null when none of it was. */
+export function linesSavedSince(
+  imports: ImportRecord[],
+  fileHash: string,
+  since: string,
+): number | null {
+  const rows = imports.filter(
+    (r) => r.fileHash === fileHash && r.importedAt >= since,
+  );
+  return rows.length
+    ? rows.reduce((n, r) => n + r.rowsAdded + r.rowsSkipped, 0)
+    : null;
 }
 
 /** The months (YYYY-MM) a statement's lines fall in, oldest first. */

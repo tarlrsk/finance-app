@@ -90,6 +90,29 @@ export const summaryRequestSchema = z.object({
 
 export type SummaryRequest = z.infer<typeof summaryRequestSchema>;
 
+// Asked by the phone when the connection drops while a statement is being read: was that part saved?
+export const importStatusSchema = z.object({
+  fileHash: z.string().regex(/^[0-9a-f]{64}$/),
+  since: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/), // the "started" time of that reply
+});
+
+/** Statement lines saved since then, or null when nothing was. */
+export type ImportStatus = { lines: number | null };
+
+// An error the server can't see (a dropped connection, a PDF that won't open), sent for the server log only.
+// Only the error itself: never message text, file names or money data.
+export const phoneErrorSchema = z.object({
+  kind: z.enum(["chat", "photo", "statement", "attach"]),
+  message: z.string().max(200),
+  seconds: z.number().min(0).max(100_000).optional(), // since the message was sent
+  left: z.boolean().optional(), // the app was in the background, or the phone locked, meanwhile
+  online: z.boolean().optional(),
+  part: z.string().max(10).optional(), // "1/2"
+  saved: z.boolean().optional(), // the sheet had it after all
+});
+
+export type PhoneError = z.infer<typeof phoneErrorSchema>;
+
 /** The next messages to fold into the summary (those after `upTo`), or null while there are too few. */
 export function messagesToSummarize(
   messages: { role: "user" | "assistant"; content: string; at: number }[],
@@ -115,6 +138,7 @@ export function messagesToSummarize(
 
 /** One line of the streamed reply (newline-delimited JSON). Later steps add cards and charts. */
 export type ChatEvent =
+  | { type: "started"; at: string } // server time (Bangkok) the reply began, to ask later what it saved
   | { type: "text"; text: string }
   | { type: "route"; route: "rule" | "haiku" | "sonnet" } // who answered: a saved rule (no AI) or a model
   | { type: "status"; text: string } // a tool is running (tool name, or "web")

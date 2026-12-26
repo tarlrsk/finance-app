@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { chatRequestSchema, type ChatEvent } from "@/lib/chat-protocol";
 import { runChat } from "@/lib/finance/agent";
+import { nowBangkok } from "@/lib/finance/dates";
 import { calendarOf } from "@/lib/server/calendar";
 import { creditStore, thisMonth } from "@/lib/server/credit";
 import { SheetStore } from "@/lib/server/sheet-store";
@@ -63,20 +64,41 @@ export async function POST(req: Request) {
   const client = new Anthropic();
   const encoder = new TextEncoder();
 
+  const began = Date.now();
+  const kind = parsed.data.attachments?.statement
+    ? "statement"
+    : parsed.data.attachments?.images?.length
+      ? "photo"
+      : "chat";
+  let open = true; // the phone is still listening
+  let finished = false;
+  // Logged, so a failure on the phone can be explained later. (The Stop button looks the same from here.)
+  const phoneLeft = () => {
+    if (!open || finished) return;
+    open = false;
+    console.error(
+      `phone disconnected or stopped: ${kind}, after ${Math.round((Date.now() - began) / 1000)} s`,
+    );
+  };
+  req.signal.addEventListener("abort", phoneLeft);
+
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let open = true;
       const send = (e: ChatEvent) => {
+        // Every error the user is shown is in the log too (fixed texts, nothing of theirs).
+        if (e.type === "error" || e.type === "save_failed")
+          console.error(`shown on the phone: ${kind}: ${e.message}`);
         if (!open) return;
         try {
           controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
         } catch {
-          open = false; // the phone went away; keep going so the sheet still gets written
+          phoneLeft(); // keep going so the sheet still gets written
         }
       };
       // iPhone gives up on a connection that sends nothing for about a minute (e.g. while the AI writes a
       // long tool call): say something every 15 seconds.
       const ping = setInterval(() => send({ type: "ping" }), 15_000);
+      send({ type: "started", at: nowBangkok() });
       try {
         await runChat({
           messages: parsed.data.messages,
@@ -100,9 +122,15 @@ export async function POST(req: Request) {
         send({ type: "done" });
       } finally {
         clearInterval(ping);
-        if (open) controller.close();
+        finished = true;
+        try {
+          controller.close();
+        } catch {
+          // already closed: the phone went away
+        }
       }
     },
+    cancel: phoneLeft,
   });
 
   return new Response(body, {

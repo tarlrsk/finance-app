@@ -69,6 +69,19 @@ export async function readMemory(
     .filter((m) => m.key);
 }
 
+/** Only the Imported tab: whether a statement whose reply never arrived was saved. */
+export async function readImports(
+  accessToken: string,
+  spreadsheetId: string,
+): Promise<ImportRecord[]> {
+  const range = encodeURIComponent(`'Imported'!A2:${LAST.Imported}`);
+  const res = await google<{ values?: Cell[][] }>(
+    accessToken,
+    `${SHEETS}/${spreadsheetId}/values/${range}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`,
+  );
+  return rowsOf(res.values ?? []).map(([cells, row]) => toImport(cells, row));
+}
+
 /** The user's Google Sheet as a FinanceStore: reads in one call; writes adds, updates, then deletes the user asked for. */
 export class SheetStore implements FinanceStore {
   constructor(
@@ -307,28 +320,31 @@ export class SheetStore implements FinanceStore {
       });
     }
     const added = new Map<string, { first: number; count: number }>(); // where each tab's new rows went
+    const append = async (tab: string, rows: Cell[][]) => {
+      if (!rows.length) return;
+      const range = encodeURIComponent(`'${tab}'!A1`);
+      const res = await google<{ updates?: { updatedRange?: string } }>(
+        this.accessToken,
+        `${base}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+        { method: "POST", body: JSON.stringify({ values: rows }) },
+      );
+      const first = Number(
+        res.updates?.updatedRange?.match(/![A-Z]+(\d+)/)?.[1],
+      );
+      if (first) added.set(tab, { first, count: rows.length });
+      // New rows belong under the header. In row 1 they went above it: Google didn't see the tab's
+      // rows (column A is hidden). Logged, and repaired below.
+      if (first === 1)
+        console.error(
+          `rows added above the header in ${tab}: ${res.updates?.updatedRange}`,
+        );
+    };
+    // "Imported" goes in after everything else is: a row there means that statement really was saved.
+    const { Imported: imported, ...others } = adds;
     await Promise.all(
-      Object.entries(adds)
-        .filter(([, rows]) => rows.length)
-        .map(async ([tab, rows]) => {
-          const range = encodeURIComponent(`'${tab}'!A1`);
-          const res = await google<{ updates?: { updatedRange?: string } }>(
-            this.accessToken,
-            `${base}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-            { method: "POST", body: JSON.stringify({ values: rows }) },
-          );
-          const first = Number(
-            res.updates?.updatedRange?.match(/![A-Z]+(\d+)/)?.[1],
-          );
-          if (first) added.set(tab, { first, count: rows.length });
-          // New rows belong under the header. In row 1 they went above it: Google didn't see the tab's
-          // rows (column A is hidden). Logged, and repaired below.
-          if (first === 1)
-            console.error(
-              `rows added above the header in ${tab}: ${res.updates?.updatedRange}`,
-            );
-        }),
+      Object.entries(others).map(([tab, rows]) => append(tab, rows)),
     );
+    await append("Imported", imported);
 
     // Deletes last, bottom row first, so the row numbers used above (and below) stay right. New rows that
     // went in above a row to delete have pushed it down.

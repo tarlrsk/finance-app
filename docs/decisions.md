@@ -513,3 +513,15 @@ next message (code refuses a change in the same reply as the statement). How (by
   sheet doesn't keep whether it was checked).
 - Still true: a note more than 7 days off isn't found as a match, so it can end up twice. And a note that keeps another date
   than the statement isn't recognised for sure when another file with the same days is imported.
+
+**2026-12-26 · A dropped connection isn't a failed import** — by: user (approved), claude (how)
+A statement part was read and saved in 60 s, but the phone showed an error, so it was sent and paid for again (nothing was
+added twice). Probably the connection dropped; the log couldn't tell. Now:
+- Each reply starts with the server's time. If the connection drops while a statement is read, the phone asks
+  `/api/import-status` for up to ~40 s whether the Imported tab has that file from that time on. If so, it says so and sends
+  the next part; else the error and Retry, as before. Only for statements: other messages leave no such mark in the sheet.
+- The Imported row is written after all other new rows (it was at the same time), so it means the lines really are saved.
+- A reply that ends without "done" counts as dropped; one that drops after "saved" counts as finished.
+- Logged: the phone leaving (Stop looks the same to the server), every error text sent to the phone, and errors only the phone
+  sees (`/api/phone-error`: the browser's error, seconds, whether the app was in the background). No message text, file
+  names, amounts or emails.

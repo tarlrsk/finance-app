@@ -83,6 +83,8 @@ Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "�
 - [x] `npm run ai-check` covers a slip, a duplicate slip, a statement and a review answer
 - [x] `npm run ai-check` passes (25 checks)
 - [x] Long statements are sent in parts (one request each, within the server time limit)
+- [x] Connection dropped while a statement is read: the app looks in the sheet, says it was saved and goes on with the
+      next part; an error with Retry only when it wasn't. Drops and errors shown on the phone are in the server log
 - [x] Sent photos and statements show as small pictures in the chat; a tap opens them full screen, with pinch and double-tap zoom (a locked
       PDF asks for its password again). Copies only on the phone, deleted with "Clear chat"
 - [ ] Tested by the user on the phone with a real statement

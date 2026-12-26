@@ -27,6 +27,7 @@ import {
   type ChatEvent,
 } from "@/lib/chat-protocol";
 import { splitStatement } from "@/lib/statement-parts";
+import { linesSaved, reportError, savedAnywayText } from "@/lib/client/dropped";
 import { clearFiles, keepFile, tidyFiles } from "@/lib/client/file-store";
 import {
   imageToBlob,
@@ -446,6 +447,14 @@ export function Chat({
     setStreaming(true);
     const setReply = (fn: (r: ChatMessage) => ChatMessage, persist = false) =>
       update((m) => m.map((x) => (x.id === reply.id ? fn(x) : x)), persist);
+    const began = Date.now();
+    let startedAt = ""; // server time; empty until the reply begins to arrive
+    let complete = false; // everything that matters arrived, whatever happens to the connection after
+    let left = false; // the app went to the background, or the phone was locked, meanwhile
+    const onHide = () => {
+      if (document.visibilityState === "hidden") left = true;
+    };
+    document.addEventListener("visibilitychange", onHide);
 
     try {
       const body = JSON.stringify({
@@ -483,7 +492,9 @@ export function Chat({
         for (const line of lines) {
           if (!line.trim()) continue;
           const event = JSON.parse(line) as ChatEvent;
-          if (event.type === "text")
+          if (event.type === "started") startedAt = event.at;
+          else if (event.type === "done") complete = true;
+          else if (event.type === "text")
             setReply((r) => ({
               ...r,
               content: r.content + event.text,
@@ -521,6 +532,7 @@ export function Chat({
           else if (event.type === "usage")
             setReply((r) => ({ ...r, cost: (r.cost ?? 0) + event.usd }));
           else if (event.type === "saved") {
+            complete = true;
             if (event.receipts.length || event.notes.length)
               setDataVersion((v) => v + 1);
             setReply(
@@ -549,20 +561,72 @@ export function Chat({
           }
         }
       }
+      // Every reply ends with "done": without it the connection was cut, even if it closed quietly.
+      if (!complete) throw new Error("The connection was cut off.");
     } catch (err) {
-      failed = true;
-      if (controller.signal.aborted) {
+      const stopped = () =>
         setReply((r) => ({
           ...r,
           error: "Stopped. Anything already recorded is in your sheet.",
         }));
-      } else {
-        const message = navigator.onLine
-          ? (err as Error).message
-          : "No connection. Try again when you're online.";
-        setReply((r) => ({ ...r, error: message }));
+      if (controller.signal.aborted) {
+        failed = true;
+        stopped();
+      } else if (!complete) {
+        const seconds = Math.round((Date.now() - began) / 1000);
+        const online = navigator.onLine;
+        const statement = extra?.attachments.statement;
+        // A statement: it may be saved all the same, so look in the sheet before calling it failed.
+        let lines: number | null = null;
+        if (statement && startedAt) {
+          setReply((r) => ({
+            ...r,
+            error: undefined,
+            status: "progress:Connection dropped. Checking your sheet…",
+          }));
+          lines = await linesSaved(
+            statement.fileHash,
+            startedAt,
+            controller.signal,
+          );
+        }
+        if (lines !== null) {
+          const text = savedAnywayText(lines, extra?.part);
+          failed = false;
+          setDataVersion((v) => v + 1);
+          setReply((r) => ({
+            ...r,
+            content: [r.content.trim(), text].filter(Boolean).join("\n\n"),
+          }));
+        } else {
+          failed = true;
+          if (controller.signal.aborted) stopped();
+          else
+            setReply((r) => ({
+              ...r,
+              error: navigator.onLine
+                ? (err as Error).message
+                : "No connection. Try again when you're online.",
+            }));
+        }
+        reportError({
+          kind: statement
+            ? "statement"
+            : extra?.attachments.images?.length
+              ? "photo"
+              : "chat",
+          message: (err as Error).message,
+          seconds,
+          left,
+          online,
+          ...(extra?.part
+            ? { part: `${extra.part.index}/${extra.part.count}` }
+            : {}),
+          ...(statement ? { saved: lines !== null } : {}),
+        });
       }
     } finally {
+      document.removeEventListener("visibilitychange", onHide);
       setReply((r) => ({ ...r, status: undefined }), true);
       setStreaming(false);
       abortRef.current = null;
@@ -1543,7 +1607,11 @@ function Composer({
     } catch (err) {
       if (err instanceof PdfPasswordError)
         patch(id, { password: err.wrong ? "wrong" : "needed", busy: false });
-      else patch(id, { error: (err as Error).message, busy: false });
+      else {
+        const message = (err as Error).message;
+        patch(id, { error: message, busy: false });
+        reportError({ kind: "attach", message });
+      }
     }
   }
 
@@ -1575,7 +1643,10 @@ function Composer({
         ]);
         shrinkImage(file).then(
           (image) => patch(id, { image }),
-          (err: Error) => patch(id, { error: err.message }),
+          (err: Error) => {
+            patch(id, { error: err.message });
+            reportError({ kind: "attach", message: err.message });
+          },
         );
       }
     }
