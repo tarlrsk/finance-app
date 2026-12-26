@@ -541,3 +541,13 @@ The Overview showed only how much per category. Now a sheet shows what is behind
 - Shops are grouped like elsewhere (case, spaces and branch numbers ignored); without a shop, by the note.
 - The entries come with the Overview's numbers, so a category opens at once, but they are not kept on the phone: the copy
   there holds only totals, as `/privacy` says.
+
+**2026-12-26 · Several statements at once, up to 8 photos** — by: user (asked for it), claude (how)
+Only the last PDF picked was kept, and only the last 4 photos, without saying so.
+- PDFs go one after another, like the parts of a long statement: one account per request, and each sees what the one before saved.
+- The typed note and the photos go with the first statement only, so "lunch 60 too" is not recorded once per file.
+- Stop, or an error, holds the statements after it and names them ("Not sent yet: …"). Retry goes on from there while the app
+  stays open; after a reload they are attached again.
+- Each statement still asks its own questions as it goes; what isn't answered waits in To review.
+- The picture size is checked before sending, so a photo can still be removed. Extra files are refused with a message.
+- PDFs are opened one at a time: they share one PDF.js worker, and closing one shuts it for the others.

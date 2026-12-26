@@ -21,7 +21,8 @@ const SUMMARY_MESSAGE_CHARS = 2000;
 // Attachments ride on the newest message only and are never stored on the server.
 // Vercel accepts request bodies up to 4.5 MB, so the phone shrinks photos and keeps the total under 4 MB.
 export const MAX_BODY_BYTES = 4_000_000;
-export const MAX_IMAGES = 4;
+export const MAX_IMAGES = 8;
+export const MAX_STATEMENTS = 10; // added at once; the phone sends them one request at a time
 export const MAX_STATEMENT_PAGES = 30;
 export const MAX_STATEMENT_TEXT = 150_000;
 

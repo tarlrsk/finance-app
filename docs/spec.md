@@ -85,6 +85,9 @@ Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "�
 - [x] Long statements are sent in parts (one request each, within the server time limit)
 - [x] Connection dropped while a statement is read: the app looks in the sheet, says it was saved and goes on with the
       next part; an error with Retry only when it wasn't. Drops and errors shown on the phone are in the server log
+- [x] Several files at once: up to 8 photos in one message, up to 10 PDF statements sent one after another (each its own
+      request and duplicate check). Stop or an error holds the rest and names them; Retry goes on from there
+      (tests/send-steps.test.ts)
 - [x] Sent photos and statements show as small pictures in the chat; a tap opens them full screen, with pinch and double-tap zoom (a locked
       PDF asks for its password again). Copies only on the phone, deleted with "Clear chat"
 - [ ] Tested by the user on the phone with a real statement

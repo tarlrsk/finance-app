@@ -8,6 +8,7 @@ import {
   textLooksReadable,
   type TextPiece,
 } from "@/lib/client/pdf-text";
+import { oneAtATime } from "@/lib/client/one-at-a-time";
 
 type Image = NonNullable<Attachments["images"]>[number];
 export type Statement = NonNullable<Attachments["statement"]>;
@@ -99,11 +100,17 @@ function loadPdfJs(): Promise<PdfJs> {
   return pdfjsPromise;
 }
 
+// All PDFs share one PDF.js worker, and closing one shuts it for any other still open: one at a time.
+const pdfTurn = oneAtATime();
+
 /**
  * Reads a statement PDF in the browser, with a small picture of its first page for the chat (never sent).
- * Throws PdfPasswordError when a (correct) password is needed.
+ * Throws PdfPasswordError when a (correct) password is needed. Several files wait for each other.
  */
-export async function readStatement(
+export const readStatement = (file: File, password?: string) =>
+  pdfTurn(() => readOne(file, password));
+
+async function readOne(
   file: File,
   password?: string,
 ): Promise<{ statement: Statement; cover?: Blob }> {
@@ -172,7 +179,7 @@ async function openPdf(
   try {
     return { task, doc: await task.promise };
   } catch (err) {
-    void task.destroy();
+    await task.destroy().catch(() => {}); // finished before the next PDF is opened
     const e = err as { name?: string; code?: number };
     if (e?.name === "PasswordException") {
       throw new PdfPasswordError(

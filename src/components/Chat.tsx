@@ -20,13 +20,13 @@ import { formatDollars, type CreditStatus } from "@/lib/credit";
 import {
   MAX_BODY_BYTES,
   MAX_IMAGES,
+  MAX_STATEMENTS,
   historyStart,
   historyToSend,
   messagesToSummarize,
   type Attachments,
   type ChatEvent,
 } from "@/lib/chat-protocol";
-import { splitStatement } from "@/lib/statement-parts";
 import { linesSaved, reportError, savedAnywayText } from "@/lib/client/dropped";
 import { clearFiles, keepFile, tidyFiles } from "@/lib/client/file-store";
 import {
@@ -37,6 +37,13 @@ import {
   shrinkImage,
   type Statement,
 } from "@/lib/client/files";
+import {
+  notSentText,
+  picturesFit,
+  stepsFor,
+  type SendStep,
+  type ToSend,
+} from "@/lib/client/send-steps";
 import {
   addThinking,
   clearMessages,
@@ -129,13 +136,9 @@ export function Chat({
   const abortRef = useRef<AbortController | null>(null);
   // The chat as it is now (a statement's parts are sent one after another, each needing the one before).
   const messagesRef = useRef<ChatMessage[]>([]);
-  // Parts of a long statement still to send, by the user message that sends the next one (for Retry).
-  const [partJobs, setPartJobs] = useState(
-    () =>
-      new Map<
-        string,
-        { text: string; files: SentFile[]; parts: Statement[]; next: number }
-      >(),
+  // Statements (or parts of a long one) still to send, by the user message that sends the next one (for Retry).
+  const [sendJobs, setSendJobs] = useState(
+    () => new Map<string, { steps: SendStep[]; next: number }>(),
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -310,49 +313,35 @@ export function Chat({
     void tidyFiles(email, usedFileIds(loadMessages(email)));
   }, [email]);
 
-  /** Sends a message; a long statement goes in parts, one after another. */
-  async function sendMessage(
-    text: string,
-    extra?: { attachments: Attachments; files: SentFile[] },
-  ) {
-    const statement = extra?.attachments.statement;
-    const parts = statement ? splitStatement(statement) : [];
-    if (!extra || parts.length < 2) return void (await send(text, extra));
-    await sendParts(
-      { text, files: extra.files, parts, next: 0 },
-      extra.attachments,
-    );
+  /** Sends a message; several statements, or the parts of a long one, go one after another. */
+  async function sendMessage(text: string, extra?: ToSend) {
+    if (!extra) return void (await send(text));
+    await sendSteps(stepsFor(text, extra));
   }
 
-  async function sendParts(
-    job: { text: string; files: SentFile[]; parts: Statement[]; next: number },
-    attachments: Attachments = {},
-  ) {
-    const count = job.parts.length;
-    for (let i = job.next; i < count; i++) {
-      const files = job.files.map((f) =>
-        f.kind === "statement"
-          ? { ...f, name: `${f.name} (part ${i + 1} of ${count})` }
-          : f,
-      );
-      const text =
-        i === 0
-          ? job.text || `Import this statement (${count} parts)`
-          : `Statement part ${i + 1} of ${count}`;
-      const sent = await send(
-        text,
-        {
-          attachments: {
-            ...(i === 0 ? attachments : {}),
-            statement: job.parts[i],
-          },
-          files,
-          part: { index: i + 1, count },
-        },
-        (userId) =>
-          setPartJobs((m) => new Map(m).set(userId, { ...job, next: i })),
-      );
-      if (!sent) return; // stopped or failed: Retry on that reply sends this part again, then the rest
+  async function sendSteps(steps: SendStep[], from = 0) {
+    for (let i = from; i < steps.length; i++) {
+      const { text, ...extra } = steps[i];
+      let sentId = "";
+      const sent = await send(text, extra, (userId) => {
+        sentId = userId;
+        if (steps.length > 1)
+          setSendJobs((m) => new Map(m).set(userId, { steps, next: i }));
+      });
+      if (sent) continue;
+      // Stopped or failed: say what is still waiting. Retry on that reply sends this step again, then the rest.
+      const waiting = notSentText(steps, i);
+      if (waiting)
+        update(
+          (m) =>
+            m.map((x, n) =>
+              m[n - 1]?.id === sentId
+                ? { ...x, error: [x.error, waiting].filter(Boolean).join(" ") }
+                : x,
+            ),
+          true,
+        );
+      return;
     }
   }
 
@@ -639,11 +628,11 @@ export function Chat({
     const i = messages.findIndex((m) => m.id === id);
     const lastUser = messages.slice(0, i).findLast((m) => m.role === "user");
     if (!lastUser) return;
-    const job = partJobs.get(lastUser.id);
+    const job = sendJobs.get(lastUser.id);
     if (lastUser.files?.length && !job) return; // what was sent isn't kept: the user attaches them again
     update((m) => m.filter((x) => x.id !== id && x.id !== lastUser.id), true);
     if (job)
-      void sendParts(job); // this part again, then the rest
+      void sendSteps(job.steps, job.next); // this one again, then the rest
     else void send(lastUser.content);
   }
 
@@ -859,7 +848,7 @@ export function Chat({
                       .slice(0, i)
                       .findLast((x) => x.role === "user");
                     return (
-                      !lastUser?.files?.length || partJobs.has(lastUser.id)
+                      !lastUser?.files?.length || sendJobs.has(lastUser.id)
                     );
                   })()}
                 />
@@ -1549,6 +1538,12 @@ type Pending =
       error?: string;
     };
 
+const sentFile = ({ kind, name, id }: Pending): SentFile => ({
+  kind,
+  name,
+  id,
+});
+
 function defaultFileText(files: SentFile[]): string {
   if (files.some((f) => f.kind === "statement")) return "Import this statement";
   return files.length > 1 ? "Record these photos" : "Record this photo";
@@ -1564,10 +1559,7 @@ function Composer({
   email: string;
   disabled: boolean;
   streaming: boolean;
-  onSend: (
-    text: string,
-    extra?: { attachments: Attachments; files: SentFile[] },
-  ) => void;
+  onSend: (text: string, extra?: ToSend) => void;
   onStop: () => void;
 }) {
   // Starts from what was typed last time but not sent (kept on the phone as you type).
@@ -1603,6 +1595,17 @@ function Composer({
     patch(id, { busy: true, error: undefined });
     try {
       const { statement, cover } = await readStatement(file, password);
+      // The same file picked twice (perhaps under another name): one is enough.
+      setPending((list) =>
+        list.some(
+          (p) =>
+            p.kind === "statement" &&
+            p.id !== id &&
+            p.statement?.fileHash === statement.fileHash,
+        )
+          ? list.filter((p) => p.id !== id)
+          : list,
+      );
       patch(id, { statement, cover, password: undefined, busy: false });
     } catch (err) {
       if (err instanceof PdfPasswordError)
@@ -1621,15 +1624,27 @@ function Composer({
     const usable = files.filter((f) => isPdf(f) || f.type.startsWith("image/"));
     if (usable.length < files.length)
       setHint("Only photos and PDF statements can be added.");
+    const added = (kind: Pending["kind"]) =>
+      pending.filter((p) => p.kind === kind).length;
+    let photosLeft = MAX_IMAGES - added("photo");
+    let statementsLeft = MAX_STATEMENTS - added("statement");
     for (const file of usable) {
       const id = newId();
       if (isPdf(file)) {
+        if (statementsLeft-- <= 0) {
+          setHint(`Up to ${MAX_STATEMENTS} statements at a time.`);
+          continue;
+        }
         setPending((p) => [
-          ...p.filter((x) => x.kind !== "statement"),
-          { id, kind: "statement", name: file.name, file },
+          ...p,
+          { id, kind: "statement", name: file.name, file, busy: true },
         ]);
         void openStatement(id, file);
-      } else if (file.type.startsWith("image/")) {
+      } else {
+        if (photosLeft-- <= 0) {
+          setHint(`Up to ${MAX_IMAGES} photos at a time.`);
+          continue;
+        }
         const preview = URL.createObjectURL(file);
         const photo: Pending = {
           id,
@@ -1637,10 +1652,7 @@ function Composer({
           name: file.name || "photo",
           preview,
         };
-        setPending((p) => [
-          ...p.filter((x) => x.kind === "statement"),
-          ...[...p.filter((x) => x.kind === "photo"), photo].slice(-MAX_IMAGES),
-        ]);
+        setPending((p) => [...p, photo]);
         shrinkImage(file).then(
           (image) => patch(id, { image }),
           (err: Error) => {
@@ -1718,21 +1730,24 @@ function Composer({
   const ready = pending.every((p) =>
     p.kind === "photo" ? p.image && !p.error : p.statement,
   );
+  const images = pending.flatMap((p) =>
+    p.kind === "photo" && p.image ? [p.image] : [],
+  );
+  const statements = pending.flatMap((p) =>
+    p.kind === "statement" && p.statement
+      ? [{ statement: p.statement, file: sentFile(p) }]
+      : [],
+  );
+  const fits = picturesFit(
+    images,
+    statements.map((s) => s.statement),
+  );
   const canSend =
-    !streaming && ready && (text.trim().length > 0 || pending.length > 0);
+    !streaming && ready && fits && (text.trim().length > 0 || pending.length > 0);
 
   function submit() {
     if (!canSend) return;
     if (pending.length) {
-      const images = pending.flatMap((p) =>
-        p.kind === "photo" && p.image ? [p.image] : [],
-      );
-      const statement = pending.find((p) => p.kind === "statement")?.statement;
-      const files: SentFile[] = pending.map((p) => ({
-        kind: p.kind,
-        name: p.name,
-        id: p.id,
-      }));
       // Before the message shows, so its pictures know to wait for these copies.
       for (const p of pending) {
         if (p.kind === "statement")
@@ -1746,8 +1761,9 @@ function Composer({
         }
       }
       onSend(text, {
-        attachments: { images: images.length ? images : undefined, statement },
-        files,
+        images,
+        photos: pending.filter((p) => p.kind === "photo").map(sentFile),
+        statements,
       });
       pending.forEach(
         (p) => p.kind === "photo" && URL.revokeObjectURL(p.preview),
@@ -1769,11 +1785,19 @@ function Composer({
           {hint}
         </p>
       )}
+      {!fits && (
+        <p
+          className="glass mx-auto mb-1.5 w-fit max-w-2xl rounded-full px-3 py-1 text-xs text-danger"
+          role="status"
+        >
+          Too big to send together. Remove a photo.
+        </p>
+      )}
       <div
         className={`composer-box glass mx-auto max-w-2xl rounded-[28px] p-1.5 ${dragging ? "ring-2 ring-accent/40" : ""}`}
       >
         {pending.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-1 pb-2">
+          <div className="flex max-h-[40dvh] flex-wrap gap-2 overflow-y-auto px-1 pb-2">
             {pending.map((p) =>
               p.kind === "photo" ? (
                 <div
@@ -1819,8 +1843,8 @@ function Composer({
           <button
             onClick={() => fileRef.current?.click()}
             disabled={disabled || streaming}
-            aria-label="Attach a slip photo or a PDF statement"
-            title="Slip / receipt photo, or PDF statement"
+            aria-label="Attach slip photos or PDF statements"
+            title="Slip / receipt photos, or PDF statements"
             className="flex size-11 shrink-0 items-center justify-center rounded-full text-subtle hover:bg-muted disabled:opacity-30"
           >
             <PaperclipIcon />
