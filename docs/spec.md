@@ -98,7 +98,7 @@ Answer them → "review items settled". Import the same PDF again → "already i
       card's closing and due day, with the dates they give; the same settings as by chat
 - [x] Credit card cycles worked out by code: this cycle so far, the last bill and what is still to pay of it, on
       Overview and in the chat; spending still counts on the day of purchase
-- [ ] AI checks for card cycles (tests-ai/cards.ai.ts, 2 checks) pass
+- [x] AI checks for card cycles (tests-ai/cards.ai.ts, 2 checks) pass
 - [ ] Tried on the phone by the user
 
 ## Merge — ideas from my old sheet
