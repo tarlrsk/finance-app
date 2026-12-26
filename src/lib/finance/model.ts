@@ -194,7 +194,7 @@ export type Receipt = {
   subcategory: string;
   label: string; // merchant or note
   account: string;
-  dateWas?: string; // the date before a statement corrected it, so the change can be undone by chat
+  statementDate?: string; // the statement has another date: suggested to the user, not changed
 };
 
 export function receiptOf(tx: Transaction, action: Receipt["action"]): Receipt {

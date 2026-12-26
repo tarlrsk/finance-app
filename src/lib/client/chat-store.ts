@@ -52,7 +52,7 @@ export function addThinking(steps: Step[] = [], text: string): Step[] {
 export function contentForHistory(m: ChatMessage): string {
   const lines = (m.receipts ?? []).map(
     (r) =>
-      `[${r.action === "voided" || r.action === "deleted" ? r.action : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})${r.dateWas ? `, date was ${r.dateWas} before the statement` : ""}]`,
+      `[${r.action === "voided" || r.action === "deleted" ? r.action : "saved"} ${r.id}: ${r.date} ${r.label} ฿${r.amount} ${r.category} (${r.account})${r.statementDate ? `, the statement says ${r.statementDate}: date not changed, the user was asked` : ""}]`,
   );
   const files = (m.files ?? []).map((f) =>
     f.kind === "photo"

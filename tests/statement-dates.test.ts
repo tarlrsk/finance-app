@@ -3,9 +3,11 @@ import { contentForHistory, type ChatMessage } from "@/lib/client/chat-store";
 import type { AccountType } from "@/lib/finance/accounts";
 import { emptySnapshot, type Transaction } from "@/lib/finance/model";
 import { Session } from "@/lib/finance/session";
+import { runTool } from "@/lib/finance/tools";
 import { parseRows, printedDate } from "@/lib/finance/statement-rows";
 
-// A statement corrects the date of a note it confirms, but only with a date code can see printed.
+// A statement with another date than the note it confirms: the date is suggested, never changed by itself,
+// and only a date code can see printed is suggested.
 
 const check = (text: string, given: string) => {
   const lines = text.split("\n");
@@ -113,61 +115,99 @@ function match(type: AccountType, text: string, date?: string, n = note()) {
   return { s, summary, tx: s.data.transactions[0] };
 }
 
+/** The statement's date suggested for the note, if any. */
+const suggested = (m: { s: Session }) => m.s.dateSuggestions[0]?.statement_date;
+
+const setDate = (s: Session, date: string) =>
+  runTool(
+    s,
+    "update_transaction",
+    {
+      id: "t_0001",
+      date,
+      amount: null,
+      type: null,
+      category: null,
+      subcategory: null,
+      merchant: null,
+      note: null,
+      account: null,
+      status: null,
+    },
+    "2026-12-26",
+  );
+
 describe("a note confirmed by a statement", () => {
-  it("bank account: gets the statement's date, and shows and remembers the old one", () => {
-    const { s, summary, tx } = match("bank", BANK);
-    expect(s.data.transactions).toHaveLength(1);
-    expect(tx).toMatchObject({ date: "2026-12-08", statementRef: "dec.pdf" });
-    expect(summary.matched[0].date).toEqual({
+  it("bank account: the statement's date is suggested, the user's stays", () => {
+    const m = match("bank", BANK);
+    expect(m.s.data.transactions).toHaveLength(1);
+    expect(m.tx).toMatchObject({ date: "2026-12-10", statementRef: "dec.pdf" });
+    expect(m.summary.matched[0].date).toEqual({
       note: "2026-12-10",
       statement: "2026-12-08",
-      fixed: true,
+      suggest: true,
     });
-    expect(s.receipts[0]).toMatchObject({
-      action: "linked",
-      date: "2026-12-08",
-      dateWas: "2026-12-10",
-    });
-    // The AI sees the old date in later messages, so "that wasn't the same one" can be undone.
-    const m = { role: "assistant", content: "", receipts: s.receipts };
-    expect(contentForHistory(m as unknown as ChatMessage)).toContain(
-      "date was 2026-12-10",
+    expect(m.s.dateSuggestions).toEqual([
+      {
+        id: "t_0001",
+        label: "กาแฟ",
+        your_date: "2026-12-10",
+        statement_date: "2026-12-08",
+      },
+    ]);
+    // The AI sees the suggestion in later messages, so "yes, change it" works.
+    const reply = { role: "assistant", content: "", receipts: m.s.receipts };
+    expect(contentForHistory(reply as unknown as ChatMessage)).toContain(
+      "the statement says 2026-12-08: date not changed",
     );
   });
 
-  it("card with one printed date: keeps the user's date and says so", () => {
-    const { s, summary, tx } = match("card", BANK);
-    expect(tx).toMatchObject({ date: "2026-12-10", statementRef: "dec.pdf" });
-    expect(summary.matched[0].date?.fixed).toBe(false);
-    expect(s.receipts[0].dateWas).toBeUndefined();
+  it("the AI can't change it in the same reply, only after the user answered", () => {
+    const { s } = match("bank", BANK);
+    expect(setDate(s, "2026-12-08").isError).toBe(true);
+    expect(s.data.transactions[0].date).toBe("2026-12-10");
+
+    const next = new Session(s.data); // the user's next message
+    expect(setDate(next, "2026-12-08").isError).toBeFalsy();
+    expect(next.data.transactions[0].date).toBe("2026-12-08");
   });
 
-  it("card with both dates printed: gets the purchase date, even when the AI gave the posting date", () => {
+  it("card with one printed date: not suggested, but said", () => {
+    const m = match("card", BANK);
+    expect(m.tx).toMatchObject({ date: "2026-12-10", statementRef: "dec.pdf" });
+    expect(m.summary.matched[0].date?.suggest).toBe(false);
+    expect(suggested(m)).toBeUndefined();
+  });
+
+  it("card with both dates printed: suggests the purchase date, even when the AI gave the posting date", () => {
     const wrong = note({ date: "2026-12-11" });
-    expect(match("card", CARD, "2026-12-08", wrong).tx.date).toBe("2026-12-08");
-    expect(match("card", CARD, "2026-12-10", wrong).tx.date).toBe("2026-12-08");
+    expect(suggested(match("card", CARD, "2026-12-08", wrong))).toBe("2026-12-08");
+    expect(suggested(match("card", CARD, "2026-12-10", wrong))).toBe("2026-12-08");
   });
 
-  it("keeps the user's date when the AI's date isn't the printed one, or the kind of account is unknown", () => {
-    expect(match("bank", BANK, "2026-12-09").tx.date).toBe("2026-12-10");
-    expect(match("other", BANK).tx.date).toBe("2026-12-10");
+  it("suggests nothing when the AI's date isn't the printed one, or the kind of account is unknown", () => {
+    expect(suggested(match("bank", BANK, "2026-12-09"))).toBeUndefined();
+    expect(suggested(match("other", BANK))).toBeUndefined();
   });
 
   it("says nothing about the date when it was right", () => {
-    const { summary, s } = match("bank", BANK, undefined, note({ date: "2026-12-08" }));
-    expect(summary.linked).toBe(1);
-    expect(summary.matched[0].date).toBeUndefined();
-    expect(s.receipts[0].dateWas).toBeUndefined();
+    const m = match("bank", BANK, undefined, note({ date: "2026-12-08" }));
+    expect(m.summary.linked).toBe(1);
+    expect(m.summary.matched[0].date).toBeUndefined();
+    expect(suggested(m)).toBeUndefined();
   });
 
-  it("the same lines sent again add nothing, also when the line is dated by posting", () => {
+  it("after the user agreed, the same lines sent again add nothing, also when dated by posting", () => {
     for (const [type, text, date] of [
       ["bank", BANK, "2026-12-08"],
       ["card", CARD, "2026-12-10"],
     ] as const) {
       const first = match(type, text, date, note({ date: "2026-12-11" }));
-      const again = session(type, first.s.data.transactions);
-      expect(importLine(again, text, date)).toMatchObject({
+      const rows = first.s.data.transactions.map((t) => ({
+        ...t,
+        date: suggested(first)!,
+      }));
+      expect(importLine(session(type, rows), text, date)).toMatchObject({
         added: 0,
         skipped: 1,
         toDecide: [],
@@ -190,21 +230,22 @@ describe("a To review line the user says is the same payment", () => {
       source: "statement",
     });
     s.confirmNote(s.data.transactions[0], item);
-    return { s, tx: s.data.transactions[0] };
+    expect(s.data.transactions[0].date).toBe("2026-12-10"); // never changed by itself
+    return { s };
   };
 
-  it("bank account: the date is corrected and shown", () => {
-    const { s, tx } = settle("bank");
-    expect(tx.date).toBe("2026-12-08");
-    expect(s.notes.join()).toContain("date 10 Dec → 8 Dec");
-    expect(s.receipts[0].dateWas).toBe("2026-12-10");
+  it("bank account: the date is suggested", () => {
+    const m = settle("bank");
+    expect(suggested(m)).toBe("2026-12-08");
+    expect(m.s.notes.join()).toContain("your date 10 Dec, the statement says 8 Dec");
   });
 
-  it("card, or a row another statement confirmed: the date stays", () => {
-    expect(settle("card").tx.date).toBe("2026-12-10");
-    expect(settle("card").s.notes.join()).toContain("kept your date 10 Dec");
-    const { s, tx } = settle("bank", note({ statementRef: "nov.pdf" }));
-    expect(tx.date).toBe("2026-12-10");
-    expect(s.notes).toEqual([]);
+  it("card: said, not suggested; a row another statement confirmed: nothing", () => {
+    const card = settle("card");
+    expect(suggested(card)).toBeUndefined();
+    expect(card.s.notes.join()).toContain("may not be the day you paid");
+    const done = settle("bank", note({ statementRef: "nov.pdf" }));
+    expect(suggested(done)).toBeUndefined();
+    expect(done.s.notes).toEqual([]);
   });
 });

@@ -1386,6 +1386,17 @@ const twinLine = (session: Session, id: string) => {
 };
 
 /** Runs one tool call against this message's session. */
+/** Dates on the statement that differ from the user's notes, for the AI to ask about. */
+function datesToAsk(session: Session) {
+  return session.dateSuggestions.length
+    ? {
+        dates_differ: session.dateSuggestions,
+        dates_note:
+          "These dates were NOT changed. Ask the user in one short question, listing each (name, their date → the statement's), whether to change them. Only after they say yes: update_transaction with the statement's date for the ones they agree to. If more statement parts follow, leave the question for the last part.",
+      }
+    : {};
+}
+
 export function runTool(
   session: Session,
   name: string,
@@ -1524,6 +1535,7 @@ export function runTool(
         imported: true,
         ...summary,
         review,
+        ...datesToAsk(session),
         note:
           (summary.toDecide.length
             ? "First call decide_matches for every item in toDecide. "
@@ -1541,6 +1553,7 @@ export function runTool(
       return ok({
         ...r,
         mode: session.duplicateMode,
+        ...datesToAsk(session),
         note:
           session.duplicateMode === "ask"
             ? "The user decides matches themselves: every possible match is now in To review with your suggestion. Ask them in the list."
@@ -1591,6 +1604,7 @@ export function runTool(
         return ok({
           resolved: true,
           linked: existing.id,
+          ...datesToAsk(session),
           ...reviewsLeft(session),
         });
       }
@@ -1605,6 +1619,15 @@ export function runTool(
       if (!current)
         return fail(
           `No transaction with id ${i.id}. Use search_transactions to find it.`,
+        );
+      // The date from the statement in this very message is only a suggestion: the user hasn't seen it yet.
+      if (
+        i.date &&
+        session.statement &&
+        session.dateSuggestions.some((d) => d.id === i.id)
+      )
+        return fail(
+          "Not changed: the user decides about this date. Ask them first; change it after they say yes in their next message.",
         );
       let cat: { category?: string; subcategory?: string } = {};
       if (i.category !== null || i.subcategory != null || i.type !== null) {

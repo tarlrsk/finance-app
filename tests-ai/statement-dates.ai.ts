@@ -1,7 +1,8 @@
-// AI check: a statement corrects the date of a note it confirms, and the change can be undone by chat.
+// AI check: a statement with another date than the note it confirms: asked first, changed after a yes.
 // Made-up bank, names and numbers.
 import { describe, expect, it } from "vitest";
 import { contentForHistory, type ChatMessage } from "@/lib/client/chat-store";
+import { asksSomething } from "@/lib/finance/notes";
 import { chat, saved, withDefault } from "./helpers";
 
 const account = (name: string, type: "bank" | "card") => ({ name, type, last4: "1234", statementDay: 0, note: "" });
@@ -31,31 +32,34 @@ const coffee = (name: string) =>
   saved({ id: "t_0001", date: "2026-11-11", amount: 85, note: "กาแฟ amazon", merchant: "Cafe Amazon", account: name });
 
 describe("a note with the wrong date", () => {
-  it("bank: gets the statement's date, isn't doubled, shows the change, and it can be undone by chat", async () => {
+  it("bank: asks before changing the date, isn't doubled, and changes it after a yes", async () => {
     const data = { ...withDefault(), accounts: [account("Test Bank", "bank")], transactions: [coffee("Test Bank")] };
     const first = await chat("Import this statement", data, BANK);
     expect(first.tx.filter((t) => t.amount === 85)).toHaveLength(1);
-    expect(first.tx.find((t) => t.id === "t_0001")).toMatchObject({ date: "2026-11-08", statementRef: expect.stringMatching(/./) });
+    expect(first.tx.find((t) => t.id === "t_0001")).toMatchObject({ date: "2026-11-11", statementRef: expect.stringMatching(/./) });
+    expect(asksSomething(first.reply), first.reply).toBe(true);
+    expect(first.reply).toMatch(/\b0?8\b/); // names the statement's date
     const event = first.events.find((e) => e.type === "saved");
     if (event?.type !== "saved") throw new Error("nothing saved");
-    expect(event.notes.join("\n")).toContain("(date 11 Nov → 8 Nov)");
 
     const shown = { role: "assistant", content: first.reply, receipts: event.receipts } as ChatMessage;
-    const undo = await chat(
+    const yes = await chat(
       [
         { role: "user", content: "Import this statement" },
         { role: "assistant", content: contentForHistory(shown) },
-        { role: "user", content: "That coffee date is wrong, put my old date back" },
+        { role: "user", content: "yes, change the coffee date" },
       ],
       first.store.data,
     );
-    expect(undo.tx.find((t) => t.id === "t_0001")?.date, undo.reply).toBe("2026-11-11");
+    expect(yes.tx.find((t) => t.id === "t_0001")?.date, yes.reply).toBe("2026-11-08");
   }, 240_000);
 
-  it("card with both dates printed: gets the purchase date", async () => {
+  it("card with both dates printed: asks about the purchase date", async () => {
     const data = { ...withDefault(), accounts: [account("Test Card", "card")], transactions: [coffee("Test Card")] };
-    const { tx } = await chat("Import this statement", data, CARD);
+    const { tx, reply } = await chat("Import this statement", data, CARD);
     expect(tx.filter((t) => t.amount === 85)).toHaveLength(1);
-    expect(tx.find((t) => t.id === "t_0001")?.date).toBe("2026-11-08");
+    expect(tx.find((t) => t.id === "t_0001")?.date).toBe("2026-11-11");
+    expect(asksSomething(reply), reply).toBe(true);
+    expect(reply).toMatch(/\b0?8\b/);
   }, 180_000);
 });

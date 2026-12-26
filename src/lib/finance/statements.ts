@@ -61,7 +61,7 @@ export type StatementLine = {
 };
 
 /**
- * The date to give a note this line confirms, or null to keep the user's: only a date code saw printed. On a
+ * The date to suggest for a note this line confirms, or null when it isn't sure: only a date code saw printed. On a
  * card (or an account of unknown kind) a single date may be the day the bank processed it, days after the
  * purchase, so there both dates must be printed.
  */
@@ -179,7 +179,7 @@ export function planImport(
       samePrinted(textOf(s), line.description) !== false // not at another printed time
     )
       return true;
-    // A note this line confirmed before may have got the purchase date, when the line is dated by posting.
+    // A note this line confirmed before may have been given the purchase date, when the line is dated by posting.
     return (
       (s.item.date === line.date || s.item.date === line.printed?.paid) &&
       samePrinted(textOf(s), line.description) === true

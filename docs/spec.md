@@ -107,9 +107,10 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] `npm run ai-check` passes with categories (26 checks)
 - [x] Possible duplicates: code finds candidates (±7 days, close amount, any account), the AI judges them,
       each match is shown; per-user `duplicate_mode` "ask" makes the user decide with the AI's suggestion
-- [x] A matched note also gets the statement's date when code can see it printed (cards: only with both purchase and
-      posting date); the change is shown ("date 10 Dec → 8 Dec") and can be undone by chat (tests/statement-dates.test.ts)
-- [x] AI checks for statements pass, with the date correction and its undo (tests-ai/statement-dates.ai.ts, 2 checks)
+- [x] A matched note with another date than the statement: the statement's date is suggested ("your date 10 Dec, the
+      statement says 8 Dec") and changed only after the user says yes. Suggested only when code can see it printed
+      (cards: only with both purchase and posting date) (tests/statement-dates.test.ts)
+- [ ] AI checks for asking about the date (tests-ai/statement-dates.ai.ts, 2 checks) pass
 - [x] `npm run ai-check` passes with AI-decided matches (29 checks)
 - [x] Accounts tab (name, type, last 4, statement day); every note, slip and statement uses an exact name from it;
       existing sheets get it filled from accounts already used; the AI sees how far statements are imported

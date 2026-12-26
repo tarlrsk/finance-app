@@ -116,8 +116,8 @@ export type ImportSummary = {
     noteId: string;
     note: string;
     noteAmount: number;
-    /** When the note's date wasn't the statement's: both, and whether the note got the statement's. */
-    date?: { note: string; statement: string; fixed: boolean };
+    /** When the note's date isn't the statement's: both, and whether the change is suggested (never made). */
+    date?: { note: string; statement: string; suggest: boolean };
   }[];
   /** Possible matches for the AI to decide with decide_matches. */
   toDecide: {
@@ -1773,8 +1773,8 @@ export class Session {
   }
 
   /**
-   * The statement confirms a note: keep the user's category and note; take the statement's amount, account and
-   * ref, and its date when that is surely the day of the payment (confirmedDate).
+   * The statement confirms a note: keep the user's category, note and date; take the statement's amount,
+   * account and ref. Its date is suggested when that is surely the day of the payment (confirmedDate).
    */
   private linkNote(
     note: Transaction,
@@ -1792,7 +1792,6 @@ export class Session {
     const shown = paid ?? l.date;
     this.updateTransaction(note.id, {
       statementRef: ref,
-      ...(paid ? { date: paid } : {}),
       amount: l.amount,
       account,
       merchant: note.merchant || l.merchant || l.description.slice(0, 100),
@@ -1801,12 +1800,8 @@ export class Session {
     if (!this.data.transactions[i].description)
       this.data.transactions[i].description = l.description.slice(0, 300);
     const r = this.receipts.findIndex((x) => x.id === note.id);
-    if (r !== -1)
-      this.receipts[r] = {
-        ...this.receipts[r],
-        action: "linked",
-        ...(paid && paid !== before.date ? { dateWas: before.date } : {}),
-      };
+    if (r !== -1) this.receipts[r] = { ...this.receipts[r], action: "linked" };
+    if (paid && paid !== before.date) this.suggestDate(note, paid);
     summary.linked++;
     summary.matched.push({
       line: l.description,
@@ -1819,7 +1814,7 @@ export class Session {
             date: {
               note: before.date,
               statement: shown,
-              fixed: Boolean(paid),
+              suggest: Boolean(paid),
             },
           }
         : {}),
@@ -1827,33 +1822,48 @@ export class Session {
   }
 
   /**
-   * The user says a To review line is the same payment as this note. The date follows the statement on a bank
-   * account, wallet or cash; a card's line may be dated by the day it was processed, so there the user's stays.
+   * The user says a To review line is the same payment as this note. Another date on the statement is
+   * suggested on a bank account, wallet or cash; a card's line may be dated by the day it was processed.
    */
   confirmNote(note: Transaction, item: ReviewItem) {
-    const was = note.date;
     const type = this.accounts.find(item.account)?.type ?? "";
     const differs =
       item.source === "statement" &&
-      item.date !== was &&
+      item.date !== note.date &&
       note.source !== "statement" && // not a row another statement already dated
       !note.statementRef;
-    const fix = differs && ["bank", "wallet", "cash"].includes(type);
     this.updateTransaction(note.id, {
       account: item.account,
       amount: item.amount,
       statementRef: item.ref,
-      ...(fix ? { date: item.date } : {}),
     });
     if (!differs) return;
+    const both = `${labelOf(note)}: your date ${shortDate(note.date)}, the statement says ${shortDate(item.date)}`;
+    if (["bank", "wallet", "cash"].includes(type)) {
+      this.suggestDate(note, item.date);
+      this.notes.push(`${both} (not changed)`);
+    } else
+      this.notes.push(`${both}, but that may not be the day you paid (not changed)`);
+  }
+
+  /** Dates on a statement that differ from the user's notes: only suggested, the user decides. */
+  readonly dateSuggestions: {
+    id: string;
+    label: string;
+    your_date: string;
+    statement_date: string;
+  }[] = [];
+
+  private suggestDate(note: Transaction, date: string) {
+    this.dateSuggestions.push({
+      id: note.id,
+      label: labelOf(note),
+      your_date: note.date,
+      statement_date: date,
+    });
     const r = this.receipts.findIndex((x) => x.id === note.id);
-    if (fix && r !== -1)
-      this.receipts[r] = { ...this.receipts[r], dateWas: was };
-    this.notes.push(
-      fix
-        ? `${labelOf(note)}: date ${shortDate(was)} → ${shortDate(item.date)}, as on the statement`
-        : `${labelOf(note)}: kept your date ${shortDate(was)}; the statement says ${shortDate(item.date)}, but that may not be the day you paid`,
-    );
+    if (r !== -1)
+      this.receipts[r] = { ...this.receipts[r], statementDate: date };
   }
 
   private applyCategorized(
