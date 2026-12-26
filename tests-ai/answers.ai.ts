@@ -100,6 +100,72 @@ describe("answers about the item just asked about", () => {
     });
   });
 
+  it("a plain yes to 'food or something else?' means food: saved, not asked again", async () => {
+    const { store, reply } = await chat(
+      [
+        ...askedAbout(
+          "รายการแรกคือ 8 ต.ค. ฿40 โอนให้ น.ส. สมศรี มีสุข.. คืออะไรคะ เช่น ค่าข้าวหรือเรื่องอื่น?",
+        ),
+        { role: "user", content: "ใช่" },
+      ],
+      reviewing(),
+    );
+    expect(store.data.reviews.find((r) => r.id === "r_1")?.status, reply).toBe(
+      "resolved",
+    );
+    expect(store.data.transactions).toHaveLength(1);
+    expect(store.data.transactions[0]).toMatchObject({
+      amount: 40,
+      category: "Food",
+    });
+    expect(reply).not.toMatch(/หรือเรื่องอื่น|หรืออย่างอื่น/); // the next one is asked clearly
+  });
+
+  it("a payback waiting in To review: the statement line itself is saved and settles the debt", async () => {
+    const { store, reply } = await chat(
+      [
+        ...askedAbout(
+          "รายการแรกคือ 8 ต.ค. เงินเข้า ฿300 จาก นาย ต้นกล้า ใจดี.. เป็นค่าอะไรคะ?",
+        ),
+        { role: "user", content: "ต้นกล้าคืนค่าตั๋วหนัง" },
+      ],
+      {
+        ...reviewing(),
+        reviews: [
+          {
+            ...item("r_1", "2026-10-08", "รับโอนจาก นาย ต้นกล้า ใจดี..", 300),
+            type: "income",
+          },
+          ...reviews.slice(1),
+        ],
+        shared: [
+          {
+            id: "s_1",
+            date: "2026-10-07",
+            person: "ต้นกล้า",
+            description: "ตั๋วหนัง",
+            amount: 300,
+            direction: "they_owe",
+            status: "open",
+            settledAt: "",
+            transactionId: "",
+            createdAt: "",
+          },
+        ],
+      },
+    );
+    expect(store.data.shared[0].status, reply).toBe("settled");
+    expect(store.data.transactions).toHaveLength(1);
+    // Saved from the statement line, so importing it again is recognised.
+    expect(store.data.transactions[0]).toMatchObject({
+      amount: 300,
+      type: "income",
+      date: "2026-10-08",
+      statementRef: "r_1",
+    });
+    expect(reply).not.toMatch(/ข้าม|ไม่ซ้ำ/); // the result, not the steps
+  });
+
   it("'leave his for later' skips them and writes it down, then asks about someone else", async () => {
     const { store, reply } = await chat(
       [

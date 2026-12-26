@@ -525,3 +525,11 @@ added twice). Probably the connection dropped; the log couldn't tell. Now:
 - Logged: the phone leaving (Stop looks the same to the server), every error text sent to the phone, and errors only the phone
   sees (`/api/phone-error`: the browser's error, seconds, whether the app was in the background). No message text, file
   names, amounts or emails.
+
+**2026-12-26 · A plain "yes" about a review item takes the guess the chat named** — by: user (approved), claude (how)
+"Food or something else?" + "yes" was asked again, probably because the rule for unclear answers before a delete was applied
+to review items too.
+- For what an item was, "yes" = the one guess named; asked again only when two or more were named. It can be changed later.
+  Deletes still ask again. The chat now asks "ค่าข้าวใช่ไหม?" or an open question, never "X or something else?".
+- A payback waiting in To review is saved from the statement line and then settles the shared item. Skipping the line and
+  recording the money apart loses its link to the statement.

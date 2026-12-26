@@ -354,7 +354,7 @@ export function buildTools(opts: { calendar?: boolean } = {}): Tool[] {
     ),
     tool(
       "resolve_review",
-      "Settle an item from 'To review' (ids r_…) after the user answers. 'add' records it with the category; 'same_as' means it is the same payment as an existing transaction (same_as_id), which gets linked and corrected to the statement's amount and account instead of adding a double; 'skip' records nothing (not a real expense, or already counted). Pass null for unused fields.",
+      "Settle an item from 'To review' (ids r_…) after the user answers. 'add' records it with the category; 'same_as' means it is the same payment as an existing transaction (same_as_id), which gets linked and corrected to the statement's amount and account instead of adding a double; 'skip' records nothing (not a real expense, or already counted). Someone paying back shared money is 'add' (then settle_shared with the added id), not 'skip'. Pass null for unused fields.",
       {
         id: str,
         action: { type: "string", enum: ["add", "same_as", "skip"] },
@@ -578,7 +578,7 @@ export function buildTools(opts: { calendar?: boolean } = {}): Tool[] {
         payback_transaction_id: {
           ...str,
           description:
-            "If the money is already in the sheet (e.g. a statement line just added), its id; '' to record it now.",
+            "If the money is already in the sheet (e.g. a statement line just added), its id; '' to record it now. If it is an open To review item, first resolve_review 'add', then give the id that returned.",
         },
       },
     ),
