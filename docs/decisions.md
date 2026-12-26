@@ -365,7 +365,7 @@ they float (like iOS 26) over a soft fade at the top edge, so content scrolling 
 **2026-12-21 · Colors: warm look kept for now, iPhone-neutral ready if wanted** — by: user
 Light mode is a warm off-white page (`#f8f7f3`) with white cards, close to the Claude app. An iPhone-neutral
 version was tried and shown in pictures; the user chose to decide later. To switch, change these tokens in
-`globals.css` (and the matching page color in `layout.tsx` themeColor and `manifest.ts`):
+`globals.css` (and the matching page color in `layout.tsx` themeColor and `manifest.ts` background_color):
 light `--background #f2f2f7`, `--muted #e9e9ee`, `--border #e0e0e5`, `--foreground #1c1c1e`, `--subtle #6e6e73`,
 glass shadow `rgb(0 0 0 / 0.1)` and `/ 0.07`; dark `--background #000000`, `--surface #1c1c1e`, `--muted #2c2c2e`,
 `--border #38383a`, `--foreground #f5f5f7`, `--subtle #98989d`, `--seg-on #5a5a5e`. Green, chart colors and
@@ -461,3 +461,8 @@ on other devices, and not for messages sent before this. How (by claude):
   The password is never kept. The small picture of the first page can be read without it.
 - The latest 200 files or 150 MB; the oldest go first, when the app opens. "Clear chat" deletes them all.
 - Retry still asks to attach the file again.
+
+**2026-12-26 · No `theme_color` in the app manifest** — by: Claude (please review)
+Chrome on Android paints the gesture bar under an installed app with the manifest's `theme_color`. There is only
+one, with no dark version, so dark mode had a white strip at the bottom. Without it, that bar uses Chrome's own
+light/dark color, which may be a slightly different shade from our page. The top bar is still ours (`layout.tsx`).
