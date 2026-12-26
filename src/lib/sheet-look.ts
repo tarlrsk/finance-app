@@ -1,8 +1,8 @@
 // How the app's sheet looks when the user opens it in Google Sheets (like their own tracker): a coloured
 // header, banded rows, no gridlines, readable dates and amounts, colours by type, technical columns hidden.
 // Only formatting: the app reads raw values by column position, so none of this changes what it reads.
-// Applied once per tab (a tab with banding is left as the user may have changed it). No dashboard here:
-// totals and charts are in the app.
+// Applied once per tab (a tab with banding is left as the user may have changed it); text colours and formats
+// are put back by lookRepairRequests. No dashboard here: totals and charts are in the app.
 import { TABS, type TabName } from "@/lib/sheet-schema";
 
 type Request = Record<string, unknown>;
@@ -214,4 +214,71 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
     requests.push(rule(`=$${letter(status)}1="${off}"`, 0, n, text(GREY)));
   }
   return requests;
+}
+
+export type Rule = {
+  booleanRule?: { condition?: { values?: { userEnteredValue?: string }[] } };
+};
+
+const formulaOf = (r: Rule) =>
+  r.booleanRule?.condition?.values?.[0]?.userEnteredValue ?? "";
+// Google renumbers a rule's rows when rows are added above it: =$D1="income" becomes =$D15="income".
+const anyRow = (formula: string) =>
+  formula.replace(/^=\$([A-Z])\d+=/, "=$$$1=");
+
+/**
+ * A tab styled by the first version of the look (19-20 Dec 2026): its header is white by cell format, which
+ * rows added next to it copy (white on white), and it has no "row 1 only" rule. One repair adds that rule,
+ * so this is true once per tab.
+ */
+export function hasOldLook(rules: Rule[] = []): boolean {
+  return !rules.some((r) => formulaOf(r) === HEADER_FORMULA);
+}
+
+/**
+ * Puts a tab's text colours and formats back: the app's own rules are replaced so they cover every row again,
+ * bold and text colour are taken off the cells (the header gets its from the row-1 rule), and the date and
+ * amount formats are set on every row. Rules the user added, widths, hidden columns and all values stay.
+ */
+export function lookRepairRequests(
+  tab: TabName,
+  sheetId: number,
+  rules: Rule[] = [],
+): Request[] {
+  const fresh = lookRequests(tab, sheetId).filter(
+    (r) => r.repeatCell || r.addConditionalFormatRule,
+  );
+  const ours = new Set([
+    "=TRUE", // the first version's header rule
+    ...fresh.flatMap((r) =>
+      r.addConditionalFormatRule
+        ? [
+            anyRow(
+              formulaOf((r.addConditionalFormatRule as { rule: Rule }).rule),
+            ),
+          ]
+        : [],
+    ),
+  ]);
+  return [
+    ...rules
+      .flatMap((r, index) => (ours.has(anyRow(formulaOf(r))) ? [index] : []))
+      .reverse() // highest index first, so the others keep theirs
+      .map((index) => ({ deleteConditionalFormatRule: { sheetId, index } })),
+    {
+      repeatCell: {
+        range: {
+          sheetId,
+          startRowIndex: 0,
+          startColumnIndex: 0,
+          endColumnIndex: TABS[tab].length,
+        },
+        cell: {}, // a field that is listed but not given is cleared
+        fields: ["bold", "foregroundColor", "foregroundColorStyle"]
+          .map((f) => `userEnteredFormat.textFormat.${f}`)
+          .join(","),
+      },
+    },
+    ...fresh,
+  ];
 }

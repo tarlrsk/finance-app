@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Transaction, WriteOp } from "@/lib/finance/model";
+import { HEADER_FORMULA } from "@/lib/sheet-look";
 import { TABS, TAB_NAMES, misplacedHeader } from "@/lib/sheet-schema";
 
 vi.mock("server-only", () => ({}));
@@ -9,7 +10,12 @@ const { SheetStore } = await import("@/lib/server/sheet-store");
 // While column A is hidden, Google's append sees an empty tab and puts new rows above the header
 // (2026-12-26, on a real sheet: the row in row 1 was then never read).
 
-type Tab = { rows: unknown[][]; hiddenA: boolean; frozen: number };
+type Tab = {
+  rows: unknown[][];
+  hiddenA: boolean;
+  frozen: number;
+  rules: string[];
+};
 type R = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** A small Google Sheets that behaves like the real one here: rows really move, and are really deleted. */
@@ -20,7 +26,13 @@ function fakeSheets(
   const tabs = new Map<string, Tab>(
     TAB_NAMES.map((t) => [
       t,
-      { rows: [[...TABS[t]]], hiddenA: false, frozen: 1, ...over[t] },
+      {
+        rows: [[...TABS[t]]],
+        hiddenA: false,
+        frozen: 1,
+        rules: [HEADER_FORMULA],
+        ...over[t],
+      },
     ]),
   );
   const names = [...tabs.keys()];
@@ -74,6 +86,16 @@ function fakeSheets(
             const [row] = t.rows.splice(startIndex, 1);
             t.rows.splice(r.moveDimension.destinationIndex, 0, row);
             if (startIndex >= t.frozen) t.frozen++; // as Google does (tested)
+          } else if (r.deleteConditionalFormatRule) {
+            const { sheetId, index } = r.deleteConditionalFormatRule;
+            of(sheetId).rules.splice(index, 1);
+          } else if (r.addConditionalFormatRule) {
+            const { rule, index } = r.addConditionalFormatRule;
+            of(rule.ranges[0].sheetId).rules.splice(
+              index,
+              0,
+              rule.booleanRule.condition.values[0].userEnteredValue,
+            );
           } else if (
             r.updateDimensionProperties?.properties.hiddenByUser === false
           )
@@ -93,6 +115,9 @@ function fakeSheets(
             gridProperties: { frozenRowCount: tabs.get(title)!.frozen },
           },
           bandedRanges: [{ bandedRangeId: 1 }],
+          conditionalFormats: tabs.get(title)!.rules.map((f) => ({
+            booleanRule: { condition: { values: [{ userEnteredValue: f }] } },
+          })),
           data: [
             { columnMetadata: [{ hiddenByUser: tabs.get(title)!.hiddenA }] },
           ],
@@ -209,5 +234,59 @@ describe("saving while column A is hidden", () => {
     await new SheetStore("token", "sheet").commit([...add, del("t_2", 3)]);
     expect(g.ids("Transactions")).toEqual(["ID", "t_1", "t_3", "t_4", "t_5"]);
     expect(g.batches).toHaveLength(1);
+  });
+});
+
+describe("the text colours of rows that copied the header (white on white)", () => {
+  // As on the real sheet: no "row 1 only" rule, and the colour rules pushed down to row 15.
+  const pushed = ['=$M15="void"', '=$D15="expense"', "=C1>5000"];
+  const restyled = (batches: R[][]) =>
+    batches.flat().flatMap((r) => {
+      const c = r.repeatCell;
+      return c?.fields.includes("textFormat.foregroundColorStyle")
+        ? [TAB_NAMES[c.range.sheetId]]
+        : [];
+    });
+
+  it("repairs a tab with the first version's look once, keeping the user's own rule", async () => {
+    const g = fakeSheets({ Transactions: { rules: [...pushed] } });
+    await ensureSheet("token", "sheet");
+    expect(restyled(g.batches)).toEqual(["Transactions"]);
+    const rules = g.tabs.get("Transactions")!.rules;
+    expect(rules).toContain(HEADER_FORMULA);
+    expect(rules).toContain('=$D1="expense"');
+    expect(rules.filter((f) => f.includes("15"))).toEqual([]);
+    expect(rules.at(-1)).toBe("=C1>5000");
+    await ensureSheet("token", "sheet");
+    expect(g.batches).toHaveLength(1);
+  });
+
+  it("restyles only the tab whose header was moved back, on opening and after a save", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const opened = fakeSheets({
+      Transactions: { rows: [row("t_1"), HEADER] },
+    });
+    await ensureSheet("token", "sheet");
+    expect(restyled(opened.batches)).toEqual(["Transactions"]);
+
+    const saved = fakeSheets({
+      Transactions: { rows: [HEADER, row("t_1")], hiddenA: true },
+    });
+    await new SheetStore("token", "sheet").commit([
+      { kind: "add-transaction", tx: tx("t_2") },
+    ]);
+    expect(restyled(saved.batches)).toEqual(["Transactions"]);
+  });
+
+  it("leaves a tab alone when the user changed its header", async () => {
+    const g = fakeSheets({
+      Transactions: {
+        rows: [["My ID", ...HEADER.slice(1)]],
+        rules: [...pushed],
+      },
+    });
+    await ensureSheet("token", "sheet");
+    expect(g.batches).toEqual([]);
   });
 });

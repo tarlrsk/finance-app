@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { HEADER_FORMULA, NARROW, lookRequests } from "@/lib/sheet-look";
+import {
+  HEADER_FORMULA,
+  NARROW,
+  hasOldLook,
+  lookRepairRequests,
+  lookRequests,
+} from "@/lib/sheet-look";
 import { TAB_NAMES } from "@/lib/sheet-schema";
 
 type R = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -66,5 +72,45 @@ describe("Transactions", () => {
       ),
     ).toBe(true);
     expect(formulas(reqs)).toContain('=$D1="income"');
+  });
+});
+
+describe.each(TAB_NAMES)("repairing the look of %s", (tab) => {
+  const rule = (f: string) => ({
+    booleanRule: { condition: { values: [{ userEnteredValue: f }] } },
+  });
+  const own = formulas(lookRequests(tab, 7) as R[]);
+  const old = own
+    .filter((f) => f !== HEADER_FORMULA)
+    .map((f) => f.replace("1=", "15="));
+  // A colour scale has no formula.
+  const rules = [...old.map(rule), rule("=TRUE"), rule("=A1>5"), {}];
+  const reqs = lookRepairRequests(tab, 7, rules) as R[];
+
+  it("replaces the app's own rules, highest first, and no others", () => {
+    expect(hasOldLook(rules)).toBe(true);
+    expect(hasOldLook(own.map(rule))).toBe(false);
+    expect(
+      reqs.flatMap((r) => r.deleteConditionalFormatRule?.index ?? []),
+    ).toEqual([...old, "=TRUE"].map((_, i) => i).reverse());
+    expect(formulas(reqs)).toEqual(own);
+  });
+
+  it("clears only bold and text colour, and leaves widths, hidden columns and values alone", () => {
+    const clear = reqs.find((r) => r.repeatCell?.fields.includes("textFormat"))!
+      .repeatCell;
+    expect(clear.cell).toEqual({});
+    expect(clear.fields.split(",")).toEqual([
+      "userEnteredFormat.textFormat.bold",
+      "userEnteredFormat.textFormat.foregroundColor",
+      "userEnteredFormat.textFormat.foregroundColorStyle",
+    ]);
+    const kinds = new Set(reqs.flatMap((r) => Object.keys(r)));
+    kinds.delete("deleteConditionalFormatRule");
+    kinds.delete("addConditionalFormatRule");
+    expect([...kinds]).toEqual(["repeatCell"]);
+    for (const r of reqs)
+      if (r.repeatCell)
+        expect(r.repeatCell.fields).toMatch(/textFormat|numberFormat/);
   });
 });

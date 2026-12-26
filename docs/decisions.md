@@ -492,6 +492,15 @@ sheet; a sheet from 2026-12-19 was still in use. The repair is back, and stays, 
 - Right after a save that landed in row 1: the same repair. If the same message also deletes rows, their row numbers are
   shifted by the rows added above them (before, the wrong rows could have been deleted).
 
+**2026-12-26 · The app also repairs the text colours of those rows** — by: user (asked for it), claude (how)
+Rows that had been above the header were white on white: the first look (2026-12-20) made the header white by cell format, and
+rows added next to it copied that. The colour rules had been pushed down too. Column A was hidden in that first look only for
+tidiness (IDs are for the app, not people); it is narrow instead since the same day, because hiding it is what misplaces rows.
+- Repaired once per tab that lacks the "row 1 only" header rule, and in a tab whose header was just moved back to row 1.
+- Bold and text colour are cleared and the app's rules and date/amount formats set on every row. This also clears bold or
+  colours the user put on text there; their own rules, fills, widths and all values stay. A tab whose header they changed is
+  left alone.
+
 **2026-12-26 · A statement suggests the date of a note it confirms; the user decides** — by: user
 A match corrects the amount and account but keeps the user's date (step 3 design), so a wrong day stayed wrong. First built as
 an automatic correction; the user wants to be asked first. Now the date is only suggested, and changed after a yes in the

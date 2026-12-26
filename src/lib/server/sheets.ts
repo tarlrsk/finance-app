@@ -1,6 +1,12 @@
 import "server-only";
 import { DEFAULT_CATEGORIES } from "@/lib/finance/categories";
-import { NARROW, lookRequests } from "@/lib/sheet-look";
+import {
+  NARROW,
+  hasOldLook,
+  lookRepairRequests,
+  lookRequests,
+  type Rule,
+} from "@/lib/sheet-look";
 import {
   SHEET_LOCALE,
   SHEET_TIME_ZONE,
@@ -277,7 +283,16 @@ async function repairTabs(
   await styleTabs(
     accessToken,
     spreadsheetId,
-    missing.length ? await sheetMeta(accessToken, spreadsheetId) : meta,
+    missing.length || movedBack.length
+      ? await sheetMeta(accessToken, spreadsheetId)
+      : meta,
+    {
+      moved: movedBack,
+      // Columns the user rearranged: formats go by position, so they'd land on the wrong ones.
+      skip: checks
+        .filter((c) => c.state === "header-mismatch")
+        .map((c) => c.tab),
+    },
   );
   // Report what is there now: repaired tabs count as ok.
   const repaired = new Set<string>([
@@ -401,7 +416,14 @@ export async function repairAfterSave(
 ): Promise<void> {
   try {
     const meta = await sheetMeta(accessToken, spreadsheetId);
-    await fixRowPlaces(accessToken, spreadsheetId, meta, tabs);
+    const moved = await fixRowPlaces(accessToken, spreadsheetId, meta, tabs);
+    if (moved.length)
+      await styleTabs(
+        accessToken,
+        spreadsheetId,
+        await sheetMeta(accessToken, spreadsheetId), // read again: moving a row changes the rules
+        { moved },
+      );
   } catch (err) {
     console.error(
       "sheet layout not repaired:",
@@ -418,6 +440,7 @@ type SheetMeta = {
       gridProperties?: { frozenRowCount?: number };
     };
     bandedRanges?: unknown[];
+    conditionalFormats?: Rule[];
     data?: { columnMetadata?: { hiddenByUser?: boolean }[] }[];
   }[];
 };
@@ -427,7 +450,7 @@ function sheetMeta(
   spreadsheetId: string,
 ): Promise<SheetMeta> {
   const fields =
-    "sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties.frozenRowCount,sheets.bandedRanges.bandedRangeId,sheets.data.columnMetadata.hiddenByUser";
+    "sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties.frozenRowCount,sheets.bandedRanges.bandedRangeId,sheets.conditionalFormats,sheets.data.columnMetadata.hiddenByUser";
   return google<SheetMeta>(
     accessToken,
     `${SHEETS}/${spreadsheetId}?fields=${encodeURIComponent(fields)}`,
@@ -435,23 +458,28 @@ function sheetMeta(
 }
 
 /**
- * Gives the app's tabs their look (sheet-look.ts) once: a tab without banding hasn't had it yet. Only
- * formatting, so a failure is logged and the app still opens.
+ * Gives the app's tabs their look (sheet-look.ts) once: a tab without banding hasn't had it yet. The text
+ * colours and formats are put back in a tab with the first version's look (once), and in the tabs whose
+ * header was just `moved` back to row 1: the rows that were above it copied the header's style and are
+ * outside the rules. Only formatting, so a failure is logged and the app still opens.
  */
 async function styleTabs(
   accessToken: string,
   spreadsheetId: string,
   meta: SheetMeta,
+  { moved = [], skip = [] }: { moved?: TabName[]; skip?: TabName[] } = {},
 ): Promise<void> {
   const requests = meta.sheets
-    .filter(
-      (s) =>
-        (TAB_NAMES as string[]).includes(s.properties.title) &&
-        !s.bandedRanges?.length,
-    )
-    .flatMap((s) =>
-      lookRequests(s.properties.title as TabName, s.properties.sheetId),
-    );
+    .filter((s) => (TAB_NAMES as string[]).includes(s.properties.title))
+    .flatMap((s) => {
+      const tab = s.properties.title as TabName;
+      const { sheetId } = s.properties;
+      if (!s.bandedRanges?.length) return lookRequests(tab, sheetId);
+      if (skip.includes(tab)) return [];
+      return moved.includes(tab) || hasOldLook(s.conditionalFormats)
+        ? lookRepairRequests(tab, sheetId, s.conditionalFormats)
+        : [];
+    });
   if (!requests.length) return;
   try {
     await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
