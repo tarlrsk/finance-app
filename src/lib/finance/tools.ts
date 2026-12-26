@@ -73,6 +73,7 @@ import {
   remaining,
   serialize,
   serializeNotes,
+  savedListOf,
   workListOf,
 } from "@/lib/finance/worklist";
 import type { Session } from "@/lib/finance/session";
@@ -1765,16 +1766,14 @@ export function runTool(
     }
     case "work_list": {
       const i = input as z.infer<typeof schemas.work_list>;
-      const open = workListOf(session.data, today);
-      // A list that ends takes its "for now" notes with it.
-      const endList = () => {
-        session.saveMemory(WORK_LIST_KEY, "");
-        const kept = forNowOf(session.data, today).filter((n) => !n.list);
-        session.saveMemory(FOR_NOW_KEY, serializeNotes(kept));
-      };
+      // Also a list with nothing left (its last review item was just settled): 'done' then still ends it
+      // properly and says what was skipped.
+      const saved = savedListOf(session.data, today);
+      const endList = () => session.endWorkList(today);
       if (i.action === "start") {
+        const open = workListOf(session.data, today);
         if (!i.title) return fail("title is required for 'start'.");
-        const ids = [...new Set(i.ids)];
+        const ids = session.withHiddenReviews([...new Set(i.ids)]);
         if (!ids.length)
           return fail(
             "ids is empty: find the items first (search_transactions).",
@@ -1788,7 +1787,15 @@ export function runTool(
           return fail(
             `Not in the sheet: ${unknown.slice(0, 10).join(", ")}. Use ids from search_transactions or To review.`,
           );
-        if (open) endList();
+        const settled = (id: string) =>
+          session.data.reviews.some(
+            (r) => r.id === id && r.status === "resolved",
+          );
+        if (ids.every(settled))
+          return fail(
+            "All of these are already settled: nothing to go through.",
+          );
+        if (saved) endList();
         const list = { title: i.title, ids, done: [], skipped: [] };
         session.saveMemory(WORK_LIST_KEY, serialize(list));
         return ok({
@@ -1802,6 +1809,7 @@ export function runTool(
             : {}),
         });
       }
+      const open = saved;
       if (!open)
         return fail(
           "No list is open (finished, stopped or unused for a week).",

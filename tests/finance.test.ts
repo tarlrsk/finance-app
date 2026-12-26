@@ -314,6 +314,7 @@ describe("chat without AI", () => {
     expect(events.map((e) => e.type)).toEqual([
       "text",
       "route",
+      "work_list", // always sent, so a bar for a list that ended elsewhere goes away
       "saved",
       "done",
     ]);

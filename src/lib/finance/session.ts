@@ -4,6 +4,7 @@ import type { CalendarEvent } from "@/lib/finance/calendar";
 import { daysBetween, nowBangkok } from "@/lib/finance/dates";
 import {
   DEFAULT_ACCOUNT_KEY,
+  MAX_REVIEWS_IN_CONTEXT,
   memoryValue,
   numberedIds,
   receiptOf,
@@ -41,6 +42,12 @@ import {
   type Person,
   type PersonWho,
 } from "@/lib/finance/people";
+import {
+  FOR_NOW_KEY,
+  WORK_LIST_KEY,
+  forNowOf,
+  serializeNotes,
+} from "@/lib/finance/worklist";
 import { duplicateModeOf, type DuplicateMode } from "@/lib/finance/settings";
 import {
   monthsOf,
@@ -217,6 +224,11 @@ export class Session {
       item,
       quiet: true,
     }));
+    const open = data.reviews.filter((r) => r.status === "open");
+    if (open.length > MAX_REVIEWS_IN_CONTEXT)
+      this.shownReviews = open
+        .slice(0, MAX_REVIEWS_IN_CONTEXT)
+        .map((r) => r.id);
     // An existing sheet gets its Accounts tab filled with the accounts it already uses.
     if (!data.accounts.length) {
       const used = [
@@ -235,6 +247,28 @@ export class Session {
             note: "",
           });
     }
+  }
+
+  /** The review items the AI was shown, when there were too many to show all; else empty. */
+  private readonly shownReviews: string[] = [];
+
+  /** A list with every review item the AI was shown means "all of To review": the ones it couldn't see
+   * are added, so a long list isn't cut off. A smaller choice stays as it is. */
+  withHiddenReviews(ids: string[]): string[] {
+    const open = this.data.reviews
+      .filter((r) => r.status === "open")
+      .map((r) => r.id);
+    const shown = this.shownReviews.filter((id) => open.includes(id)); // some may be settled in this reply
+    return shown.length && shown.every((id) => ids.includes(id))
+      ? [...new Set([...ids, ...open])]
+      : ids;
+  }
+
+  /** Ends the list being gone through, with the "for now" notes that belong to it. */
+  endWorkList(today: string) {
+    this.saveMemory(WORK_LIST_KEY, "");
+    const kept = forNowOf(this.data, today).filter((n) => !n.list);
+    this.saveMemory(FOR_NOW_KEY, serializeNotes(kept));
   }
 
   /** The last number used per kind of row id. */

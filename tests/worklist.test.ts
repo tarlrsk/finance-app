@@ -4,6 +4,7 @@ import type { ChatEvent } from "@/lib/chat-protocol";
 import { runChat } from "@/lib/finance/agent";
 import {
   emptySnapshot,
+  type ReviewItem,
   type Snapshot,
   type Transaction,
 } from "@/lib/finance/model";
@@ -150,6 +151,113 @@ describe("going through a list one by one", () => {
     });
     expect(events).toContainEqual({ type: "work_list", list: null });
     expect(workListOf(store.data, TODAY)).toBeUndefined();
+  });
+});
+
+describe("a list of review items", () => {
+  const review = (n: number, over: Partial<ReviewItem> = {}): ReviewItem => ({
+    id: `r_${n}`,
+    date: "2026-11-01",
+    amount: n,
+    type: "expense",
+    description: `โอนให้ ${n}`,
+    account: "KBank",
+    question: "?",
+    status: "open",
+    createdAt: "",
+    resolvedAt: "",
+    ref: "",
+    source: "statement",
+    ...over,
+  });
+  const reviews = (n: number) =>
+    Array.from({ length: n }, (_, i) => review(i + 1));
+  const rids = (n: number) => reviews(n).map((r) => r.id);
+  const settle = (s: Session, ...which: string[]) =>
+    s.data.reviews.forEach((r) => {
+      if (which.includes(r.id)) r.status = "resolved";
+    });
+  const start = (s: Session, list: string[]) =>
+    run(s, "work_list", { action: "start", title: "To review", ids: list });
+
+  it("counts items settled outside the list as done, and is over when none are left", () => {
+    const s = new Session(data({ reviews: reviews(3) }));
+    start(s, rids(3));
+    settle(s, "r_1");
+    expect(statusOf(s.data, TODAY)).toMatchObject({ done: 1, total: 3 });
+    expect(buildContext(s.data, TODAY)).toMatch(/1 of 3 done\. Next:\n- r_2:/);
+    settle(s, "r_2", "r_3");
+    expect(statusOf(s.data, TODAY)).toBeNull();
+    expect(buildContext(s.data, TODAY)).not.toContain("Going through");
+  });
+
+  it("the next message empties a list that is over, with its notes, and tells the phone", async () => {
+    const s = new Session(
+      data({
+        reviews: reviews(2),
+        memory: [{ key: "default_account", value: "KBank", updatedAt: "" }],
+        rules: [
+          {
+            pattern: "กาแฟ",
+            match: "exact",
+            category: "Food",
+            subcategory: "",
+            merchant: "",
+            type: "expense",
+            createdAt: "",
+            note: "",
+            off: false,
+          },
+        ],
+      }),
+    );
+    start(s, rids(2));
+    run(s, "for_now", { action: "add", text: "ข้ามของต้า", with_list: true });
+    settle(s, "r_1", "r_2");
+    const store = new MemoryStore(s.data);
+    const events: ChatEvent[] = [];
+    await runChat({
+      messages: [{ role: "user", content: "กาแฟ 60" }],
+      store,
+      client: {} as Anthropic,
+      send: (e) => events.push(e),
+      today: TODAY,
+    });
+    expect(events).toContainEqual({ type: "work_list", list: null });
+    for (const key of [WORK_LIST_KEY, FOR_NOW_KEY])
+      expect(store.data.memory.find((m) => m.key === key)?.value).toBe("");
+  });
+
+  it("'done' after settling the last item still ends it and lists what was skipped", () => {
+    const s = new Session(data({ reviews: reviews(2) }));
+    start(s, rids(2));
+    run(s, "work_list", { action: "skip", title: "", ids: ["r_1"] });
+    run(s, "resolve_review", { id: "r_2", action: "skip" });
+    const end = run(s, "work_list", {
+      action: "done",
+      title: "",
+      ids: ["r_2"],
+    });
+    expect(end.json).toMatchObject({ finished: true });
+    expect(end.json.skipped[0]).toContain("r_1:");
+  });
+
+  it("all the items the AI was shown means all of To review, also the ones past the first 40", () => {
+    const s = new Session(data({ reviews: reviews(168) }));
+    expect(buildContext(s.data, TODAY)).toContain("168 open, oldest 40 shown");
+    expect(start(s, rids(40)).json.total).toBe(168);
+    // Also after one was settled in the same reply.
+    const later = new Session(data({ reviews: reviews(168) }));
+    settle(later, "r_1");
+    expect(start(later, rids(40).slice(1)).json.total).toBe(167);
+  });
+
+  it("a smaller choice stays as chosen, and settled items alone start no list", () => {
+    const s = new Session(data({ reviews: reviews(168) }));
+    expect(start(s, rids(10)).json.total).toBe(10);
+    settle(s, "r_1");
+    expect(start(s, ["r_1"]).isError).toBe(true);
+    expect(workListOf(s.data, TODAY)?.ids).toHaveLength(10); // the open one is kept
   });
 });
 

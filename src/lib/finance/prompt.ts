@@ -26,6 +26,7 @@ import {
 import {
   DEFAULT_ACCOUNT_KEY,
   TOTAL_BUDGET,
+  MAX_REVIEWS_IN_CONTEXT,
   reviewLine,
   type Snapshot,
 } from "@/lib/finance/model";
@@ -173,7 +174,6 @@ When you ask the user something, end that sentence with "?" (also in Thai), so t
 Formatting: plain sentences or short lists. Use a small table only when comparing several numbers.`;
 
 const MAX_RULES_IN_CONTEXT = 150;
-const MAX_REVIEWS_IN_CONTEXT = 40;
 
 /** Per-message context: dates, memory, rules, this month so far, recent transactions. */
 export function buildContext(

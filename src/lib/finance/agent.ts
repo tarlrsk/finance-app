@@ -45,6 +45,7 @@ import {
   FOR_NOW_KEY,
   WORK_LIST_KEY,
   forNowOf,
+  savedListOf,
   statusOf,
   workListOf,
 } from "@/lib/finance/worklist";
@@ -110,7 +111,6 @@ export async function runChat(input: ChatInput) {
   if (attachments?.images?.length) session.source = "slip";
   if (attachments?.statement) session.statement = attachments.statement;
 
-  const listBefore = statusOf(session.data, today);
   const calendarBefore = calendarOnOf(session.data);
   // Started now, waited for only just before the AI is called (a note on a saved rule never waits).
   const calendar =
@@ -223,8 +223,11 @@ export async function runChat(input: ChatInput) {
   } finally {
     // 5. Write everything from this message to the sheet, even if the reply was cut short.
     session.settleUndecided(); // possible matches nobody decided become questions, never guesses
-    const listAfter = statusOf(session.data, today);
-    if (listBefore || listAfter) send({ type: "work_list", list: listAfter });
+    // A list whose last items were settled some other way is over: empty it in the sheet too.
+    if (savedListOf(session.data, today) && !workListOf(session.data, today))
+      session.endWorkList(today);
+    // Always sent: the phone may still show a list that ended elsewhere.
+    send({ type: "work_list", list: statusOf(session.data, today) });
     if (usage.calls) {
       send({ type: "usage", usd: usage.usd });
       // One line per reply in the server log (no message text: just sizes and cost).

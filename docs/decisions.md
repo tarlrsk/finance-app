@@ -477,3 +477,8 @@ counted twice. Added up by code from the sheet, so the bank's bill can differ (f
 - save_account now keeps what is saved when a field is left empty (before, telling it a closing day could wipe the last 4
   digits or the note).
 - Settings that were only known to people who asked the chat now have a page: menu → Months & credit cards.
+
+**2026-12-26 · A "To review" list follows the To review tab** — by: user (the chat kept asking about 40 settled items)
+The list only knew what was ticked off in it, so items settled by an import still counted as waiting. Now a resolved review
+item counts as done, and a list with nothing left is emptied at the next message. The AI sees only the 40 oldest open items;
+when it starts a list with all of those, code adds the rest. A smaller choice ("the first 10") stays as chosen.

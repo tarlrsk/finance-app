@@ -214,6 +214,9 @@ export function receiptOf(tx: Transaction, action: Receipt["action"]): Receipt {
 export const reviewLine = (r: ReviewItem) =>
   `- ${r.id}: ${r.date} "${r.description}" ฿${r.amount}${r.type === "income" ? " in" : ""} (${r.account}): ${r.question}`;
 
+/** The AI sees only the oldest open review items, up to this many (and how many there are in all). */
+export const MAX_REVIEWS_IN_CONTEXT = 40;
+
 export const DEFAULT_ACCOUNT_KEY = "default_account";
 
 export function memoryValue(

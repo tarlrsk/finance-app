@@ -2,6 +2,7 @@
 // history goes:
 // - a list they go through one by one ("ไล่ทีละรายการ"); items can be skipped for later. One list at a time;
 //   it ends when every item is done or skipped, when the user stops it, or after a week without use.
+//   A review item settled anywhere else (another chat, an import, by hand in the sheet) counts as done.
 // - "for now" instructions ("ข้ามของต้าไว้ก่อน"): followed until the user lifts them, the list they belong to
 //   ends, or a week passes. Lasting instructions are a separate setting (instructions).
 import { addDays } from "@/lib/finance/dates";
@@ -52,8 +53,9 @@ const parse = (raw: string | undefined): unknown => {
   }
 };
 
-/** The open list, or undefined when there is none, it is finished, or it wasn't touched for a week. */
-export function workListOf(
+/** The list as saved, also when nothing is left to go through; undefined when there is none or it wasn't
+ * touched for a week. */
+export function savedListOf(
   data: Snapshot,
   today: string,
 ): WorkList | undefined {
@@ -63,12 +65,24 @@ export function workListOf(
   const when = touched(data, WORK_LIST_KEY);
   if (when && when < addDays(today, -WORK_LIST_DAYS)) return undefined;
   const ids = strings(v.ids);
-  const done = strings(v.done).filter((x) => ids.includes(x));
+  const settled = new Set([
+    ...strings(v.done),
+    ...data.reviews.filter((r) => r.status === "resolved").map((r) => r.id),
+  ]);
+  const done = ids.filter((x) => settled.has(x));
   const skipped = strings(v.skipped).filter(
     (x) => ids.includes(x) && !done.includes(x),
   );
-  const list = { title: v.title, ids, done, skipped };
-  return remaining(list).length ? list : undefined;
+  return { title: v.title, ids, done, skipped };
+}
+
+/** The open list, or undefined when there is none, nothing is left in it, or it wasn't touched for a week. */
+export function workListOf(
+  data: Snapshot,
+  today: string,
+): WorkList | undefined {
+  const list = savedListOf(data, today);
+  return list && remaining(list).length ? list : undefined;
 }
 
 /** The "for now" instructions still in force. */

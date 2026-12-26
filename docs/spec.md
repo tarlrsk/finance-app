@@ -169,6 +169,8 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] A list the user goes through one by one is kept in the Memory tab (work_list: title, ids, done) and shown
       with every message, so it isn't lost when the chat gets long; it ends when finished, stopped, replaced by
       a new list (the AI says which was dropped) or after 7 days unused. A "Going through · 7/23 ✕" bar on the phone
+- [x] Review items settled elsewhere (an import, by hand) count as done; a "To review" list holds every open item,
+      not only the 40 the AI is shown
 - [x] Messages older than the last 30 are folded into a running summary, so the AI keeps the gist of a long chat
 - [x] 30 messages of history instead of 10; search shows up to 300, oldest first if asked, with the total
 - [x] AI checks (tests-ai/worklist.ai.ts, 4 checks) pass
