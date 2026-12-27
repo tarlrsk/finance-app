@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CostBreakdown } from "@/components/CostBreakdown";
 import { useSwipeToClose } from "@/components/useSwipeToClose";
 import {
   formatDollars,
@@ -190,6 +191,10 @@ export function People({ onClose }: { onClose: () => void }) {
             >
               + Add someone
             </button>
+
+            {data.costs && (
+              <CostBreakdown costs={data.costs} month={data.month} />
+            )}
 
             <h2 className="px-1.5 pt-1 text-[13px] font-semibold tracking-wide text-subtle uppercase">
               Settings

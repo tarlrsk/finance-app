@@ -50,8 +50,23 @@ export type PersonRow = {
   seen: boolean; // has opened the app since being invited
 };
 
+/** What a reply was for: simple messages (Haiku), questions (Sonnet), photos, statements, chat summaries. */
+export const COST_KINDS = [
+  "simple",
+  "question",
+  "photo",
+  "statement",
+  "summary",
+] as const;
+export type CostKind = (typeof COST_KINDS)[number];
+
+/** One month's AI use of one kind, everyone together. */
+export type CostRow = { kind: CostKind; replies: number; usd: number };
+
 export type PeopleData = {
   month: string; // YYYY-MM
+  /** What the AI cost was for, most expensive first: this month and the one before. */
+  costs?: { now: CostRow[]; last: CostRow[] };
   people: PersonRow[];
   settings: { start: number; warn: number }; // dollars
   /** Whose sheet keeps the record ("AI credit" tab), and how many records wait for it. */

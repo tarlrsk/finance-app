@@ -1,7 +1,7 @@
 // Handles one chat message: a saved rule logs a quick note without AI; otherwise Claude replies
 // (Haiku for quick notes, Sonnet for questions) using the tools. Changes are written after the reply.
 import Anthropic from "@anthropic-ai/sdk";
-import { noCreditText, toDollars } from "@/lib/credit";
+import { noCreditText, toDollars, type CostKind } from "@/lib/credit";
 import type { Attachments, ChatEvent } from "@/lib/chat-protocol";
 import {
   NEAR_AHEAD,
@@ -76,7 +76,7 @@ export type ChatInput = {
   /** A prepaid person's AI credit (micro-dollars left, null = unlimited) and how to charge a reply to it. */
   credit?: {
     left: number | null;
-    charge: (usd: number) => Promise<number | null>;
+    charge: (usd: number, kind: CostKind) => Promise<number | null>;
   };
   /** The user's Google Calendar, only when they connected it. */
   calendar?: CalendarReader;
@@ -114,6 +114,7 @@ export async function runChat(input: ChatInput) {
     attachments?.images?.length || attachments?.statement,
   );
   const usage: Usage = emptyUsage(); // added up over every AI call of this reply
+  let route: Route | undefined; // the model used, once the AI is called
   if (attachments?.images?.length) session.source = "slip";
   if (attachments?.statement) session.statement = attachments.statement;
 
@@ -213,7 +214,7 @@ export async function runChat(input: ChatInput) {
     }
 
     // 4. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
-    const route = hasFiles
+    route = hasFiles
       ? "sonnet"
       : routeMessage(
           last,
@@ -249,7 +250,10 @@ export async function runChat(input: ChatInput) {
       // Take the cost off the person's AI credit (a reply that was cut short still cost what it used).
       if (input.credit) {
         try {
-          const left = await input.credit.charge(usage.usd);
+          const left = await input.credit.charge(
+            usage.usd,
+            kind !== "chat" ? kind : route === "haiku" ? "simple" : "question",
+          );
           if (left !== null) send({ type: "credit", left: toDollars(left) });
         } catch (err) {
           console.error(
@@ -280,7 +284,8 @@ async function readNearby(
   const to = addDays(today, NEAR_AHEAD);
   try {
     const events = await readEvents(calendar, from, to);
-    for (const e of shownEvents(events, today)) session.shownEvents.set(e.id, e);
+    for (const e of shownEvents(events, today))
+      session.shownEvents.set(e.id, e);
     return { state: "read", from, to, events };
   } catch {
     return { state: "failed" }; // already logged (status only) where it was read

@@ -127,9 +127,10 @@ export default function PrivacyPage() {
             <li>Your Google sign-in: in an encrypted cookie on your device.</li>
             <li>
               On the app&apos;s server: your name and email (encrypted), your AI
-              credit and how much was used. The app&apos;s owner sees these and
-              keeps a record of credit changes in their own sheet, but
-              can&apos;t see your chat or money data.
+              credit and how much was used, plus totals of what everyone&apos;s
+              AI use together was for (such as photos or statements). The
+              app&apos;s owner sees these and keeps a record of credit changes
+              in their own sheet, but can&apos;t see your chat or money data.
             </li>
             <li>
               The server&apos;s error log, kept for a short time: what went

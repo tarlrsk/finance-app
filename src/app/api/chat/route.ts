@@ -125,8 +125,8 @@ export async function POST(req: Request) {
           calendar: user.calendar ? calendarOf(user.accessToken) : undefined,
           credit: {
             left: user.access.credit,
-            charge: (usd) =>
-              creditStore().charge(user.access, usd, thisMonth()),
+            charge: (usd, kind) =>
+              creditStore().charge(user.access, usd, thisMonth(), kind),
           },
         });
       } catch (err) {

@@ -9,6 +9,7 @@ import {
 } from "@/lib/credit";
 import { CreditError } from "@/lib/credit-store";
 import { todayBangkok } from "@/lib/finance/dates";
+import { addMonths } from "@/lib/finance/periods";
 import { adminEmails, creditStore, thisMonth } from "@/lib/server/credit";
 import { logCredit, type CreditLogRow } from "@/lib/server/credit-log";
 import { ensureSheet } from "@/lib/server/sheets";
@@ -75,13 +76,16 @@ async function pageData(me: string): Promise<PeopleData> {
       problem:
         "Upstash isn't connected to this app yet, so people and credit can't be kept.",
     };
-  const [people, s] = await Promise.all([
+  const [people, s, now, last] = await Promise.all([
     store.list(month, todayBangkok(), adminEmails(), me),
     store.settings(),
+    store.costs(month),
+    store.costs(addMonths(month, -1)),
   ]);
   return {
     month,
     people,
+    costs: { now, last },
     settings: { start: toDollars(s.start), warn: toDollars(s.warn) },
   };
 }

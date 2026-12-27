@@ -11,6 +11,7 @@
 //   fc:people                set   ids of everyone invited ("p" + 23 hex characters)
 //   fc:person:<id>           hash  plan · micros (credit left) · name (locked) · email (locked) · since · seen
 //   fc:spent:<id>:<YYYY-MM>  int   micro-dollars of AI used that month (deletes itself after ~13 months)
+//   fc:kinds:<YYYY-MM>       hash  <kind>_n (replies) · <kind>_micros, everyone together (also ~13 months)
 //   fc:total:<id>            int   micro-dollars of AI used in total (since counting began)
 //   fc:log:<id>              list  last 100 changes, newest first (the owner's sheet keeps them all)
 //   fc:record                hash  keeper (the owner whose sheet keeps the record) · snap (last snapshot day)
@@ -23,10 +24,13 @@ import {
   randomBytes,
 } from "node:crypto";
 import {
+  COST_KINDS,
   DEFAULT_SETTINGS,
   normalEmail,
   microsFor,
   toDollars,
+  type CostKind,
+  type CostRow,
   type CreditSettings,
   type CreditStatus,
   type HistoryEntry,
@@ -149,6 +153,7 @@ export class CreditStore {
     people: () => `${this.p}people`,
     person: (id: string) => `${this.p}person:${id}`,
     used: (id: string, month: string) => `${this.p}spent:${id}:${month}`,
+    kinds: (month: string) => `${this.p}kinds:${month}`,
     total: (id: string) => `${this.p}total:${id}`,
     record: () => `${this.p}record`,
     pending: () => `${this.p}pending`,
@@ -291,12 +296,14 @@ export class CreditStore {
 
   /**
    * Takes one reply's cost off a prepaid person's credit and adds it to this month's use (everyone,
-   * owners included, so the page shows what each person costs). Returns the micro-dollars left, or null.
+   * owners included, so the page shows what each person costs), and to what this kind of reply cost.
+   * Returns the micro-dollars left, or null.
    */
   async charge(
     access: Extract<Access, { allowed: true }>,
     usd: number,
     month: string,
+    kind: CostKind,
   ): Promise<number | null> {
     if (!this.kv || !access.id) return null;
     const micros = microsFor(usd);
@@ -308,8 +315,38 @@ export class CreditStore {
         : Promise.resolve(null),
       this.kv.incrby(used, micros).then(() => this.kv!.expire(used, USED_TTL)),
       this.kv.incrby(this.k.total(access.id), micros),
+      this.countKind(kind, micros, month),
     ]);
     return left;
+  }
+
+  /** Only for the owner's overview, so a failure here never gets in the way of the credit itself. */
+  private async countKind(kind: CostKind, micros: number, month: string) {
+    const key = this.k.kinds(month);
+    try {
+      await Promise.all([
+        this.kv!.hincrby(key, `${kind}_n`, 1),
+        this.kv!.hincrby(key, `${kind}_micros`, micros),
+      ]);
+      await this.kv!.expire(key, USED_TTL);
+    } catch (err) {
+      console.error(
+        "cost by kind failed:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  /** What a month's AI cost was for, everyone together, most expensive first. */
+  async costs(month: string): Promise<CostRow[]> {
+    const h = (await this.need().hgetall(this.k.kinds(month))) ?? {};
+    return COST_KINDS.map((kind) => ({
+      kind,
+      replies: Number(h[`${kind}_n`]) || 0,
+      usd: toDollars(Number(h[`${kind}_micros`]) || 0),
+    }))
+      .filter((r) => r.replies > 0)
+      .sort((a, b) => b.usd - a.usd);
   }
 
   // ---- the owner's page -----------------------------------------------------------------------------

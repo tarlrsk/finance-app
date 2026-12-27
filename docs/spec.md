@@ -268,6 +268,8 @@ next month's events, and saves a budget only after you agree.
       Prepaid/Unlimited, keeps a history, and sets the starting credit ($1.50) and warning ($0.50), all in US dollars;
       each change is also added to an "AI credit" tab in the owner's sheet. Friends see their own credit in the
       menu and a note when low; at $0 the AI isn't called (rule notes and Overview still work). A daily cron keeps the free database active
+- [x] People & AI credit page shows what the AI cost was for (simple messages, questions, photos, statements, chat summaries),
+      this month and last month, everyone together
 - [ ] People & AI credit tried by the owner on the phone (first open copies `ALLOWED_EMAILS` in)
 - [x] Sheet recovery: if a known sheet can't be found, ask instead of creating a new one (look again, open
       Drive trash, or start a new sheet on purpose)

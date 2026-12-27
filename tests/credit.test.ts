@@ -280,7 +280,7 @@ describe("credit", () => {
     await s.invite("mint@example.com", "Mint", "prepaid", TODAY);
     const a = await allowed(s, "mint@example.com");
     expect(a.credit).toBe(1_500_000);
-    expect(await s.charge(a, 0.068, MONTH)).toBe(1_432_000);
+    expect(await s.charge(a, 0.068, MONTH, "simple")).toBe(1_432_000);
     const st = await s.status(await allowed(s, "mint@example.com"), MONTH);
     expect(st).toEqual({
       admin: false,
@@ -294,15 +294,15 @@ describe("credit", () => {
     const s = make();
     await s.invite("fah@example.com", "Fah", "unlimited", TODAY);
     const fah = await allowed(s, "fah@example.com");
-    expect(await s.charge(fah, 0.1, MONTH)).toBeNull();
-    await s.charge(await allowed(s, OWNER), 1, MONTH);
+    expect(await s.charge(fah, 0.1, MONTH, "simple")).toBeNull();
+    await s.charge(await allowed(s, OWNER), 1, MONTH, "simple");
     const rows = await s.list(MONTH, TODAY, [OWNER], OWNER);
     expect(rows.map((r) => [r.name, r.left, r.used, r.total])).toEqual([
       ["You", null, 1, 1],
       ["Fah", null, 0.1, 0.1],
     ]);
     // A new month starts "this month" at 0; the total keeps going.
-    await s.charge(fah, 0.2, "2027-01");
+    await s.charge(fah, 0.2, "2027-01", "simple");
     const jan = await s.list("2027-01", TODAY, [OWNER], OWNER);
     expect(jan.find((r) => r.name === "Fah")).toMatchObject({
       used: 0.2,
@@ -314,7 +314,7 @@ describe("credit", () => {
     const { id } = await s.invite("ploy@example.com", "Ploy", "prepaid", TODAY);
     await s.setCredit(id, 100_000, TODAY);
     const a = await allowed(s, "ploy@example.com");
-    expect(await s.charge(a, 0.3, MONTH)).toBe(-200_000);
+    expect(await s.charge(a, 0.3, MONTH, "simple")).toBe(-200_000);
   });
   it("tops up, sets, switches plan and keeps the history newest first", async () => {
     const s = make();
@@ -368,5 +368,38 @@ describe("credit", () => {
     const a = await allowed(s, "mint@example.com");
     expect(a.credit).toBe(0);
     expect((await s.status(a, MONTH)).low).toBe(0.25);
+  });
+});
+
+describe("what the AI cost was for", () => {
+  it("adds everyone's replies up by kind and month, most expensive first", async () => {
+    const s = make();
+    await s.invite("mint@example.com", "Mint", "prepaid", TODAY);
+    const mint = await allowed(s, "mint@example.com");
+    const owner = await allowed(s, OWNER);
+    await s.charge(mint, 0.001, MONTH, "simple");
+    await s.charge(owner, 0.002, MONTH, "simple");
+    await s.charge(owner, 0.3, MONTH, "statement");
+    await s.charge(owner, 0.08, "2027-01", "photo");
+    expect(await s.costs(MONTH)).toEqual([
+      { kind: "statement", replies: 1, usd: 0.3 },
+      { kind: "simple", replies: 2, usd: 0.003 },
+    ]);
+    expect(await s.costs("2027-01")).toEqual([
+      { kind: "photo", replies: 1, usd: 0.08 },
+    ]);
+    expect(await s.costs("2026-11")).toEqual([]);
+  });
+  it("still takes the credit off when counting the kind fails", async () => {
+    const kv = new MemoryKv();
+    const s = make(kv);
+    await s.invite("mint@example.com", "Mint", "prepaid", TODAY);
+    const mint = await allowed(s, "mint@example.com");
+    const real = kv.hincrby.bind(kv);
+    kv.hincrby = async (key, field, n) => {
+      if (key.includes("kinds")) throw new Error("unreachable");
+      return real(key, field, n);
+    };
+    expect(await s.charge(mint, 0.5, MONTH, "photo")).toBe(1_000_000);
   });
 });

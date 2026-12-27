@@ -39,7 +39,12 @@ export async function POST(req: Request) {
     );
     let left: number | null = null;
     try {
-      left = await creditStore().charge(user.access, usage.usd, thisMonth());
+      left = await creditStore().charge(
+        user.access,
+        usage.usd,
+        thisMonth(),
+        "summary",
+      );
     } catch (err) {
       console.error(
         "credit charge failed:",

@@ -606,3 +606,10 @@ The first Sonnet message after a break of 5 minutes costs about $0.08, nearly al
 - Only a short question for one number about past spending ("เดือนนี้ใช้ไปเท่าไหร่", "how much did I spend on food?"): code does the sums,
   the AI only says them. A word that asks for more (should, why, compare, left, next month, budget…) keeps it on Sonnet.
 - Insight, advice, planning and forecasts stay on Sonnet, so a first question of that kind costs the same as before.
+
+**2026-12-27 · AI cost by kind on the owner's page** — by: user (asked), claude (how)
+Vercel keeps logs for only 1 hour on the free plan, so `ai-usage` lines can't show a week of real use. Each charge now also adds to one small
+Upstash hash per month (`fc:kinds:<month>`: replies and cost per kind).
+- Everyone together, not per person: enough to see what to make cheaper, and it says nothing new about a friend.
+- 3 more commands per AI reply; the free plan has 500,000 a month and 250 MB. Each month deletes itself after ~13 months.
+- If this count fails, the credit is still charged. Use from before this went live is not in it.
