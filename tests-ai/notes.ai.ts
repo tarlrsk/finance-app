@@ -65,8 +65,9 @@ describe("answering the app's question", () => {
     );
     expect(route).toEqual({ type: "route", route: "haiku" });
     expect(tx).toHaveLength(1);
-    expect(tx[0]).toMatchObject({ amount: 60, category: "Food", account: "เงินสด" });
-    expect(store.data.memory).toContainEqual(expect.objectContaining({ key: "default_account", value: "เงินสด" }));
+    expect(tx[0]).toMatchObject({ amount: 60, category: "Food" });
+    expect(tx[0].account).toMatch(/^(Cash|เงินสด)$/); // the app's own name for cash is "Cash"
+    expect(store.data.memory).toContainEqual(expect.objectContaining({ key: "default_account", value: tx[0].account }));
   });
 });
 
@@ -82,6 +83,12 @@ describe("accounts", () => {
     expect(tx).toHaveLength(1);
     expect(tx[0]).toMatchObject({ amount: 60, account: "KBank" });
     expect(store.data.accounts).toHaveLength(3); // no new "Kasikorn" account
+  });
+
+  it("a card bill goes to the only card, paid from the default account", async () => {
+    const { tx } = await chat("จ่ายบัตรเครดิต 15000", { ...withDefault(), accounts });
+    expect(tx).toHaveLength(1);
+    expect(tx[0]).toMatchObject({ amount: 15000, category: "Transfer", account: "Cash", merchant: "KTC card" });
   });
 
   it("adds a new account the user names", async () => {

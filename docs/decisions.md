@@ -586,3 +586,8 @@ $0.10 / $0.50 / $0.01.
 - Look again if photos are still a big part of the cost after a week with the changes above; then test it on slips only.
 - Photos stay on Sonnet, not Haiku: in the small tests found, Haiku 5.5 was much weaker at reading scans, and code can't check a
   photo's amount. Statements could move to Haiku after one is compared line by line on both.
+
+**2026-12-27 · A card bill is saved even when the card isn't named** — by: user (asked for the fix), claude (how)
+"จ่ายบัตรเครดิต 15000" was usually not saved when the app didn't know which card. With one open card it is that one; with none or
+several, the payment is recorded at once without the card's name, and the reply asks which card it was. Until it is answered, that
+card's bill doesn't show as paid.
