@@ -91,6 +91,7 @@ Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "�
       (tests/send-steps.test.ts)
 - [x] Sent photos and statements show as small pictures in the chat; a tap opens them full screen, with pinch and double-tap zoom (a locked
       PDF asks for its password again). Copies only on the phone, deleted with "Clear chat"
+- [x] Balance check: when the statement prints the money left after each line, code notices a line the AI skipped or read wrong
 - [ ] Tested by the user on the phone with a real statement
 
 **How to test:** 📎 → a transfer slip → receipt card with the amount and payee. Send the same slip again →

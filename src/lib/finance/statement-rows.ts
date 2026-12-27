@@ -16,6 +16,7 @@ export type ImportLine = {
   merchant: string;
   question: string;
   printed?: PrintedDate;
+  at?: number[]; // the numbered lines it was read from
 };
 
 export const ROW_FORMAT =
@@ -86,17 +87,13 @@ function firstDate(
     .map((year) => `${year}-${pad(month)}-${pad(day)}`)
     .filter(isIsoDate)
     .sort(
-      (a, b) =>
-        Math.abs(daysBetween(a, near)) - Math.abs(daysBetween(b, near)),
+      (a, b) => Math.abs(daysBetween(a, near)) - Math.abs(daysBetween(b, near)),
     )[0];
   if (!date) return undefined;
   // A printed year must be that year: 2026, 26, or Buddhist 2569, 69.
   const printed = m[1] ?? m[6] ?? m[9];
   const year = Number(date.slice(0, 4));
-  if (
-    printed &&
-    ![year, year + 543].some((n) => String(n).endsWith(printed))
-  )
+  if (printed && ![year, year + 543].some((n) => String(n).endsWith(printed)))
     return undefined;
   return { date, rest: text.slice(m[0].length) };
 }
@@ -225,6 +222,7 @@ export function parseRows(
       merchant: merchant.slice(0, 100),
       question: question.slice(0, 300),
       printed: printedDate(source, nums[0], date),
+      at: nums,
     });
   }
   return { lines, errors };

@@ -1,5 +1,11 @@
 // The tools Claude can call. Every input is validated here before it touches the data.
 import type Anthropic from "@anthropic-ai/sdk";
+import {
+  checkRows,
+  provenLines,
+  type LineProblem,
+  type ProvenLine,
+} from "@/lib/finance/balance-check";
 import { z } from "zod";
 import {
   addDays,
@@ -79,7 +85,11 @@ import {
   workListOf,
 } from "@/lib/finance/worklist";
 import type { Session } from "@/lib/finance/session";
-import { ROW_FORMAT, parseRows } from "@/lib/finance/statement-rows";
+import {
+  ROW_FORMAT,
+  cleanDescription,
+  parseRows,
+} from "@/lib/finance/statement-rows";
 import {
   AUTO_RULES_KEY,
   DUPLICATE_MODE_KEY,
@@ -1518,6 +1528,22 @@ export function runTool(
       const given = [...fromRows.lines, ...i.lines];
       if (!given.length)
         return fail("No transactions given: put them in rows (one per line).");
+      // The printed balances show which lines are transactions: is any missing or read wrong? Asked once,
+      // before anything is saved; if it is still so the second time, imported and the user is told.
+      const source = (file.text ?? "").split("\n");
+      const proven = provenLines(file.text ?? "");
+      const { problems, otherLines } = checkRows(proven, fromRows.lines);
+      const should = (p: ProvenLine) =>
+        `line ${p.line}: ${p.amount.toFixed(2)}${p.type ? ` ${p.type}` : ""}`;
+      if (problems.length && !session.balanceAsked) {
+        session.balanceAsked = true;
+        return fail(
+          `Nothing was imported: by the balances printed on the statement, ${problems.length} transaction(s) are missing from your rows or have the wrong amount or type. Send all rows again with these right: ${problems
+            .slice(0, 20)
+            .map((p) => `${should(p)} (${p.problem})`)
+            .join("; ")}`,
+        );
+      }
       if (given.length > 600)
         return fail(
           "At most 600 lines per call: split the import into two calls.",
@@ -1541,6 +1567,13 @@ export function runTool(
       const acc = statementAccountFor(session, i.account, file.text ?? "");
       if ("error" in acc) return fail(acc.error);
       const summary = session.importStatement(acc.name, lines, file);
+      for (const l of fromRows.lines)
+        for (const n of l.at ?? []) session.linesRead.add(n);
+      const unread = otherLines.filter((p) => !session.linesRead.has(p.line));
+      if (fromRows.lines.length)
+        session.notes.push(
+          balanceNote(acc.name, proven, problems, otherLines, source),
+        );
       const review = summary.review.map((r) => {
         const clues = cluesFor(session.data, r, today);
         return Object.keys(clues).length ? { ...r, clues } : r;
@@ -1550,6 +1583,16 @@ export function runTool(
         ...summary,
         review,
         ...datesToAsk(session),
+        ...(problems.length
+          ? {
+              balance_problem: `The balances still don't add up at: ${problems.slice(0, 20).map(should).join("; ")}. Tell the user these may be missing or wrong in the sheet.`,
+            }
+          : {}),
+        ...(unread.length
+          ? {
+              not_read_yet: `${unread.length} more transaction(s) in this file, from line ${unread[0].line} on. Another account: import it too. Otherwise tell the user they are missing.`,
+            }
+          : {}),
         note:
           (summary.toDecide.length
             ? "First call decide_matches for every item in toDecide. "
@@ -2478,4 +2521,27 @@ export function statementAccountFor(
     };
   }
   return acc;
+}
+
+/** The balance check's result, shown with what was saved. */
+function balanceNote(
+  account: string,
+  proven: ProvenLine[],
+  problems: LineProblem[],
+  otherLines: ProvenLine[],
+  source: string[],
+): string {
+  const checked = proven.length - otherLines.length;
+  if (!checked)
+    return `${account}: no running balance to check against, so a missed line wouldn't be noticed`;
+  if (!problems.length)
+    return `${account}: balance check ✓ (${checked} line${checked === 1 ? "" : "s"} add up)`;
+  const list = problems
+    .slice(0, 5)
+    .map(
+      (p) =>
+        `${p.type === "income" ? "+" : p.type ? "−" : ""}฿${p.amount.toLocaleString("en-US")} ${cleanDescription(source[p.line - 1]).slice(0, 40)}`,
+    )
+    .join(", ");
+  return `⚠ ${account}: ${problems.length} line${problems.length === 1 ? "" : "s"} may be missing or wrong: ${list}${problems.length > 5 ? "…" : ""}`;
 }

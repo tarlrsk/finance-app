@@ -1081,6 +1081,10 @@ export class Session {
 
   /** Lines shown under the reply for changes that have no receipt (e.g. "Renamed Food → Meals"). */
   readonly notes: string[] = [];
+  /** The AI was already asked in this reply to fix rows the statement's balances don't agree with. */
+  balanceAsked = false;
+  /** Numbered statement lines imported in this reply (a file with two accounts takes two calls). */
+  readonly linesRead = new Set<number>();
 
   /**
    * Adds, renames, hides or unhides a category (subcategory '' = the whole category) or one subcategory.
@@ -1843,7 +1847,9 @@ export class Session {
       this.suggestDate(note, item.date);
       this.notes.push(`${both} (not changed)`);
     } else
-      this.notes.push(`${both}, but that may not be the day you paid (not changed)`);
+      this.notes.push(
+        `${both}, but that may not be the day you paid (not changed)`,
+      );
   }
 
   /** Dates on a statement that differ from the user's notes: only suggested, the user decides. */

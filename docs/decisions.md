@@ -613,3 +613,11 @@ Upstash hash per month (`fc:kinds:<month>`: replies and cost per kind).
 - Everyone together, not per person: enough to see what to make cheaper, and it says nothing new about a friend.
 - 3 more commands per AI reply; the free plan has 500,000 a month and 250 MB. Each month deletes itself after ~13 months.
 - If this count fails, the credit is still charged. Use from before this went live is not in it.
+
+**2026-12-27 · Balance check on statements** — by: user (asked), claude (how)
+Nothing noticed when the AI skipped a line of a PDF. Code now finds the lines that surely are transactions (old balance ± amount = new balance)
+and looks for each in the AI's rows (`balance-check.ts`). No AI call and no change to the prompt.
+- A line missing, or with the wrong amount or direction: nothing is saved and the AI is asked once to send the rows again (this costs a
+  little, only then). Still wrong the second time: it is imported and the user sees which lines to look at.
+- The result is always shown with the import: ✓ with the number of lines, ⚠ with the lines, or that there was no balance to check.
+- Not checked: statements without a balance on each line (most credit cards), and statements sent as page pictures.

@@ -130,7 +130,7 @@ describe("import_statement with rows", () => {
       "import_statement",
       {
         account: "KBank",
-        rows: "3|2026-10-01|1200|expense|Shopping||Shopee||\n7|2026-10-03|777|income||||| Who sent this?",
+        rows: "3|2026-10-01|1200|expense|Shopping||Shopee||\n5-6|2026-10-02|500|expense|||||Who got this?\n7|2026-10-03|777|income||||| Who sent this?",
         lines: [],
       },
       "2026-12-20",
@@ -282,7 +282,7 @@ describe("several identical payments on one day", () => {
     s.statement = {
       fileName: "nov.pdf",
       fileHash: "e".repeat(64),
-      text,
+      text: text.split("\n").slice(0, 3).join("\n"), // the third isn't printed yet
       part: { index: 1, count: 2 },
     };
     expect(run(s, [row(2), row(3)].join("\n"))).toMatchObject({ added: 2 }); // two on one day: both kept
@@ -295,7 +295,7 @@ describe("several identical payments on one day", () => {
     }); // sent again: nothing new
 
     const more = new Session(structuredClone(s.data));
-    more.statement = s.statement;
+    more.statement = { ...s.statement!, text };
     expect(run(more, [row(2), row(3), row(4)].join("\n"))).toMatchObject({
       added: 1,
       skipped: 2,
