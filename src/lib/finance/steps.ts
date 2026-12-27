@@ -132,6 +132,8 @@ export function describeStep(
         return str(r.done)
           .replace(/^added/, "Remembered")
           .replace(/^./, (c) => c.toUpperCase());
+      case "read_reviews":
+        return `Read your To review list: ${Number(r.total)} item${Number(r.total) === 1 ? "" : "s"}`;
       case "look_into":
         return `Looked into ${str(i.id)}: ${Object.keys((r.clues as object) ?? {}).length ? "found clues in your sheet" : "no similar records"}`;
       case "rename_merchant":
@@ -173,6 +175,7 @@ const LABELS: Record<string, string> = {
   save_account: "Save account",
   save_person: "People",
   save_commitment: "Commitments",
+  read_reviews: "Read To review",
   look_into: "Look into",
   rename_merchant: "Rename",
   edit_category: "Categories",

@@ -14,6 +14,7 @@ import {
 import { addDays, shortDate, todayBangkok } from "@/lib/finance/dates";
 import { DEFAULT_ACCOUNT_KEY, type WriteOp } from "@/lib/finance/model";
 import {
+  asksSomething,
   findExactRule,
   parseQuickNote,
   routeMessage,
@@ -301,7 +302,19 @@ async function runModel(
   let cardsSent = 0;
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
   // conversation (system prompt included), so it must not change mid-reply. Tool results carry the updates.
-  const { lasting, live } = buildContext(session.data, today, calendar);
+  // The open review items are listed only when the message is likely about them: the app just asked something, or
+  // the last part of a statement is summed up. Else their number, and the AI reads them when it needs to.
+  const before = input.messages.at(-2);
+  const part = input.attachments?.statement?.part;
+  const allReviews =
+    (before?.role === "assistant" && asksSomething(before.content)) ||
+    (part !== undefined && part.index === part.count);
+  const { lasting, live } = buildContext(
+    session.data,
+    today,
+    calendar,
+    allReviews,
+  );
   // Ordered by how often it changes, so the next message reads as much as possible from the cache: tools and
   // fixed instructions, the lasting part of the sheet, the chat, and the live part last (it isn't sent again
   // with the next message). A text block and not a "system" message: the fallback model may refuse those.

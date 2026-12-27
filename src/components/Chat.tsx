@@ -1213,6 +1213,7 @@ const STATUS_TEXT: Record<string, string> = {
   show_chart: "Adding up…",
   save_account: "Saving the account…",
   save_person: "Remembering who that is…",
+  read_reviews: "Reading your To review list…",
   look_into: "Looking through your records…",
   work_list: "Keeping your place…",
   for_now: "Noting that for now…",

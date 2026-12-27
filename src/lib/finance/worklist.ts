@@ -8,6 +8,7 @@
 import { addDays } from "@/lib/finance/dates";
 import {
   memoryValue,
+  MAX_REVIEWS_IN_CONTEXT,
   reviewLine,
   type Snapshot,
   type Transaction,
@@ -173,6 +174,26 @@ export function describeWorkList(data: Snapshot, today: string): string {
 /** Ids skipped for later in the open list (marked in the To review list). */
 export const skippedIds = (data: Snapshot, today: string) =>
   new Set(workListOf(data, today)?.skipped ?? []);
+
+/** The open review items as the AI sees them: the oldest first, with a text only those that contain it. */
+export function openReviews(data: Snapshot, today: string, text = "") {
+  const skipped = skippedIds(data, today);
+  const k = text.trim().toLowerCase();
+  const found = data.reviews.filter(
+    (r) =>
+      r.status === "open" &&
+      (!k || `${r.id} ${reviewLine(r)}`.toLowerCase().includes(k)),
+  );
+  return {
+    total: found.length,
+    lines: found
+      .slice(0, MAX_REVIEWS_IN_CONTEXT)
+      .map(
+        (r) =>
+          `${reviewLine(r)}${skipped.has(r.id) ? " (skipped for now)" : ""}`,
+      ),
+  };
+}
 
 export const serialize = (list: WorkList) => JSON.stringify(list);
 export const serializeNotes = (notes: ForNow[]) =>

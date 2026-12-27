@@ -46,6 +46,7 @@ import {
 } from "@/lib/finance/commitments";
 import {
   DEFAULT_ACCOUNT_KEY,
+  MAX_REVIEWS_IN_CONTEXT,
   TOTAL_BUDGET,
   reviewLine,
 } from "@/lib/finance/model";
@@ -69,6 +70,7 @@ import {
   forNowOf,
   itemLine,
   nextLines,
+  openReviews,
   progressOf,
   remaining,
   serialize,
@@ -737,6 +739,17 @@ export function buildTools(opts: { calendar?: boolean } = {}): Tool[] {
       },
     ),
     plainTool(
+      "read_reviews",
+      `The open 'To review' items with their ids and questions, oldest first (at most ${MAX_REVIEWS_IN_CONTEXT}; total = how many match). Use when the context gives only their number and the message may be about one of them.`,
+      {
+        text: {
+          ...str,
+          description:
+            "Only items with this in the printed name, question, amount or date; '' for all.",
+        },
+      },
+    ),
+    plainTool(
       "look_into",
       "Gather what the sheet says about one record the user or you don't recognise: earlier records with the same name or printed text, records with the same amount in the last year, a monthly payment it fits (subscription, bill), and other spending that day. Use for 'what was this?' and for review items before asking the user. Facts only: you make the guess.",
       {
@@ -1059,6 +1072,7 @@ const schemas = {
     is_new: z.boolean().default(false),
     shared_name: z.boolean().default(false),
   }),
+  read_reviews: z.object({ text: z.string().max(100) }),
   look_into: z.object({ id: z.string().trim().min(1).max(40) }),
   rename_merchant: z.object({
     from: z.string().trim().min(1).max(100),
@@ -2330,6 +2344,11 @@ export function runTool(
         sharedName: i.shared_name,
       });
       return "error" in r ? fail(r.error) : ok({ done: r.ok });
+    }
+    case "read_reviews": {
+      const i = input as z.infer<typeof schemas.read_reviews>;
+      const found = openReviews(session.data, today, i.text);
+      return ok({ total: found.total, items: found.lines });
     }
     case "look_into": {
       const i = input as z.infer<typeof schemas.look_into>;

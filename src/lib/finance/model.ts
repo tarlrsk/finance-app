@@ -217,6 +217,8 @@ export const reviewLine = (r: ReviewItem) =>
 
 /** The AI sees only the oldest open review items, up to this many (and how many there are in all). */
 export const MAX_REVIEWS_IN_CONTEXT = 40;
+/** With more than this many open, a message that isn't about them gets only the count (read_reviews has the rest). */
+export const FEW_REVIEWS = 5;
 
 export const DEFAULT_ACCOUNT_KEY = "default_account";
 

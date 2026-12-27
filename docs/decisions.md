@@ -591,3 +591,11 @@ $0.10 / $0.50 / $0.01.
 "จ่ายบัตรเครดิต 15000" was usually not saved when the app didn't know which card. With one open card it is that one; with none or
 several, the payment is recorded at once without the card's name, and the reply asks which card it was. Until it is answered, that
 card's bill doesn't show as paid.
+
+**2026-12-27 · To review items are sent only when needed** — by: user (asked), claude (how)
+Up to 40 open items went to the AI with every message, also with "ข้าว 60". Now with more than 5 open it gets only how many there
+are, and reads them itself (`read_reviews`) when the message may be about one.
+- The list is still sent when the app's last reply asked something (the message is probably the answer) and with the last part of a
+  statement, which asks about the items of all parts.
+- 5 or fewer are always sent: that costs less than looking them up.
+- `read_reviews` can also search, so an item past the oldest 40 can be found.

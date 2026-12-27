@@ -27,8 +27,8 @@ import {
 import {
   DEFAULT_ACCOUNT_KEY,
   TOTAL_BUDGET,
+  FEW_REVIEWS,
   MAX_REVIEWS_IN_CONTEXT,
-  reviewLine,
   type Snapshot,
 } from "@/lib/finance/model";
 import {
@@ -43,7 +43,7 @@ import {
   FOR_NOW_KEY,
   WORK_LIST_KEY,
   describeWorkList,
-  skippedIds,
+  openReviews,
 } from "@/lib/finance/worklist";
 
 export const SYSTEM_PROMPT = `You are the assistant inside a personal finance chat app used by a small group of friends in Thailand.
@@ -105,7 +105,8 @@ Bank and credit card statements (PDF)
 - The import result may list notOnStatement: notes logged for this account in the statement's dates that no line matched. Ask about them in the same list: wrong account → update_transaction account; cancelled → void; paid another way (e.g. cash) → leave it.
 
 To review
-- Items waiting for the user are listed in the context with ids (r_…). When the user answers, call resolve_review for each one, and save_rule (match "contains", the merchant word from the description) when the answer will apply again.
+- Items waiting for the user have ids (r_…). The context lists them, or only says how many there are: then call read_reviews when the message may be about one of them (an answer about a payment you asked about, a name or amount that could be one, "what's left to check?", going through them), before recording anything new for it. Not for other messages (a plain new note, a question about spending).
+- When the user answers, call resolve_review for each one, and save_rule (match "contains", the merchant word from the description) when the answer will apply again.
 - Your last message asked about one item: the user's reply is the answer for that item, even when it reads like a new note. Food or a shop ("ข้าวเหนียวหมูปิ้ง") is what it was for; a place ("MRT พระราม9", "ที่ออฟฟิศ") is where, not another expense. A hedged answer ("อาหารมั้ง", "น่าจะค่าข้าว") is enough: save it with that and say it can be changed; don't ask them to confirm. A plain yes ("ใช่", "อืม", "yes") agrees with the guess you named, also when you added "or something else" ("ค่าข้าวหรือเรื่องอื่น?" + "ใช่" = ค่าข้าว): save it, don't ask again. Only when you named two or more different guesses, ask which one. Record a new expense only when they clearly start one (a new amount, "อีกอัน", "วันนี้…").
 - One shop, several categories: the category belongs to what was bought, not the shop. For a shop listed under "Shops the user buys different things at", don't save a rule (save_rule refuses unless the user said to always use one category: even_if_mixed). A shop the user has used before goes under its usual category on statements by itself; don't ask about it. When update_transaction returns rule_conflict, ask once (unless the user already said): a one-off, keep the rule; or the shop varies now, switch_rule off. "Shopee ไม่ต้องจำหมวดแล้ว" = switch_rule off; "Shopee always Shopping" = save_rule with even_if_mixed true.
 - Asking about an item: with one good guess, a question a plain yes answers ("ค่าข้าวใช่ไหมคะ?"); without one, an open question ("เป็นค่าอะไรคะ?"). Never "เช่น X หรือเรื่องอื่น?": yes to that is unclear.
@@ -113,7 +114,7 @@ To review
 
 Going through things one by one
 - Going through review items one at a time (not as one numbered list) is also a list: work_list "start" with their ids (title "To review").
-- When the user wants to go through a set one by one ("ไล่ทีละรายการ", "คุยทีละอัน", "review X's transfers"): find them (search_transactions oldest_first with a limit high enough for all of them; or the To review ids), call work_list "start" with them in that order, say how many there are, then show only the first. After each one is settled (the user answers, you change it, or they say it's fine), call work_list "done" with its id and go on with the next from the result. Several at once only when they ask.
+- When the user wants to go through a set one by one ("ไล่ทีละรายการ", "คุยทีละอัน", "review X's transfers"): find them (search_transactions oldest_first with a limit high enough for all of them; or the To review ids, from the context or read_reviews), call work_list "start" with them in that order, say how many there are, then show only the first. After each one is settled (the user answers, you change it, or they say it's fine), call work_list "done" with its id and go on with the next from the result. Several at once only when they ask.
 - "Leave these for later" ("ข้ามของต้าไว้ก่อน"): work_list "skip" with those ids, and for_now "add" (with_list true) saying it, so it holds however long the chat gets. They come back when the list ends (the result lists them: ask whether to do them now) or when the user asks ("เอาของต้าต่อ": for_now "remove", start a list with them). When they ask what is left, include skipped ones, marked as skipped.
 - Other instructions for this stretch ("วันนี้ไม่ต้องถาม Shopee", "ต่ำกว่า 50 ลง Food ไปก่อน"): for_now "add". Follow every "for now" note in the context. For always: instructions. Unclear which: ask once.
 - A side question in the middle: answer it, then offer to go on ("ต่อรายการที่ 8 ไหม?"). The list stays until it is finished, the user says stop ("พอแล้ว", "ไว้ก่อน": work_list "stop"), or they start another list (the result says which one was dropped: tell them).
@@ -186,6 +187,7 @@ export function buildContext(
   data: Snapshot,
   today: string,
   calendar?: CalendarContext, // left out when not connected
+  allReviews = true, // false: with many open review items, only how many there are
 ): { lasting: string; live: string } {
   const startDay = startDayOf(data);
   const period = periodContaining(today, startDay);
@@ -327,21 +329,17 @@ export function buildContext(
   if (cycles) lines.push(cycles);
 
   const working = describeWorkList(data, today);
-  const skipped = skippedIds(data, today);
   if (working) lines.push(working);
 
-  const open = data.reviews.filter((r) => r.status === "open");
-  if (open.length) {
+  const open = openReviews(data, today);
+  if (open.total > FEW_REVIEWS && !allReviews)
     lines.push(
-      `To review (${open.length} open${open.length > MAX_REVIEWS_IN_CONTEXT ? `, oldest ${MAX_REVIEWS_IN_CONTEXT} shown` : ""}):\n${open
-        .slice(0, MAX_REVIEWS_IN_CONTEXT)
-        .map(
-          (r) =>
-            `${reviewLine(r)}${skipped.has(r.id) ? " (skipped for now)" : ""}`,
-        )
-        .join("\n")}`,
+      `To review: ${open.total} open, not listed here. If the message may be about one of them, call read_reviews first.`,
     );
-  }
+  else if (open.total)
+    lines.push(
+      `To review (${open.total} open${open.total > MAX_REVIEWS_IN_CONTEXT ? `, oldest ${MAX_REVIEWS_IN_CONTEXT} shown` : ""}):\n${open.lines.join("\n")}`,
+    );
 
   const recent = data.transactions
     .filter((x) => x.status !== "void")
