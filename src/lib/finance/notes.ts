@@ -96,13 +96,28 @@ const WRITE_DOWN = /ช่วย\s*(?=จด|บันทึก|ลงราย�
 const POLITE =
   /^(?:(?:ขอบคุณ|ขอบใจ|โอเค|เยี่ยม|รับทราบ|มาก|ครับ|ค่ะ|คะ|คับ|จ้า|จ้ะ|นะ|ๆ|5{3,}|ok|okay|thanks|thank you|thx|great|nice|got it|cool|so much|very much)[\s!.,~\p{Extended_Pictographic}\uFE0F]*)+$/iu;
 
+// "เดือนนี้ใช้ไปเท่าไหร่", "how much did I spend on food?": one number about past spending, which code adds up.
+const HOW_MUCH = /เท่าไหร่|เท่าไร|กี่บาท|\bhow much\b/i;
+const SPENT = /ใช้(?:เงิน)?ไป|ใช้จ่ายไป|จ่ายไป|หมดไป|\bspen[dt]\b/i;
+// Anything that asks for more than that number: advice, reasons, comparing, what is possible or still to come.
+const MORE_THAN_A_NUMBER =
+  /ควร|ทำไม|เพราะ|ยังไง|อย่างไร|ไหม|มั้ย|หรือ|ช่วย|แนะนำ|วิเคราะห์|สรุป|เทียบ|กว่า|เฉลี่ย|ปกติ|เหลือ|ได้|ต้อง|จะ|หน้า|ถ้า|ประหยัด|เก็บ|ออม|ลด|งบ|แผน|\b(?:should|would|could|can|will|why|if|more|less|than|compare|versus|vs|average|usual|normal|left|need|must|next|save|saving|cut|budget|plan|afford|advice)\b/i;
+
+/** Only a short question for one number about past spending; when in doubt, no. */
+export const isLookup = (text: string): boolean =>
+  text.length <= 60 &&
+  HOW_MUCH.test(text) &&
+  SPENT.test(text) &&
+  !MORE_THAN_A_NUMBER.test(text);
+
 /**
- * Quick notes, thanks and short replies to the app's own questions go to Haiku (fast, cheap);
+ * Quick notes, simple lookups, thanks and short replies to the app's own questions go to Haiku (fast, cheap);
  * questions, advice and anything longer go to Sonnet.
  */
 export function routeMessage(text: string, previousAssistant?: string): Route {
   const t = text.trim().replace(WRITE_DOWN, "");
   if (t.length <= 60 && POLITE.test(t)) return "haiku";
+  if (isLookup(t)) return "haiku";
   if (QUESTION.test(t)) return "sonnet";
   if (HAS_AMOUNT.test(t) && t.length <= 80) return "haiku";
   if (previousAssistant && asksSomething(previousAssistant) && t.length <= 60)

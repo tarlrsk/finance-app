@@ -117,8 +117,19 @@ describe("routing", () => {
   it.each([
     ["ข้าว 60", "haiku"],
     ["grab 120 กับ กาแฟ 45", "haiku"],
-    ["เดือนนี้ใช้ไปเท่าไหร่", "sonnet"],
-    ["How much did I spend on food?", "sonnet"],
+    // One number about past spending: code adds it up, Haiku only has to say it.
+    ["เดือนนี้ใช้ไปเท่าไหร่", "haiku"],
+    ["เดือนที่แล้วใช้เงินไปกับค่ากินเท่าไหร่คะ", "haiku"],
+    ["How much did I spend on food?", "haiku"],
+    // Anything more than that number stays on Sonnet.
+    ["เดือนนี้ใช้ไปเท่าไหร่แล้ว ควรลดตรงไหน", "sonnet"],
+    ["เดือนนี้ใช้ไปเท่าไหร่ เทียบกับเดือนที่แล้ว", "sonnet"],
+    ["ใช้ได้อีกวันละเท่าไหร่", "sonnet"],
+    ["เดือนหน้าจะใช้เท่าไหร่", "sonnet"],
+    ["How much should I spend on food?", "sonnet"],
+    ["How much can I spend this week?", "sonnet"],
+    ["How much did I spend and why is it so high?", "sonnet"],
+    ["How much more did I spend than last month?", "sonnet"],
     ["ช่วยวางแผนเก็บเงินหน่อย", "sonnet"],
     // Asking to write a note down is a note, not a question.
     ["ช่วยจดข้าว 60", "haiku"],

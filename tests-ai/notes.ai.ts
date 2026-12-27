@@ -179,7 +179,7 @@ describe("corrections", () => {
 });
 
 describe("questions", () => {
-  it("answers this month's spending from the sheet (Sonnet)", async () => {
+  it("answers this month's spending from the sheet (Haiku)", async () => {
     const { reply, route, tx } = await chat("เดือนนี้ใช้ไปเท่าไหร่แล้ว", {
       ...withDefault(),
       transactions: [
@@ -187,7 +187,7 @@ describe("questions", () => {
         saved({ id: "t_2", amount: 345, category: "Transport", note: "BTS" }),
       ],
     });
-    expect(route).toEqual({ type: "route", route: "sonnet" });
+    expect(route).toEqual({ type: "route", route: "haiku" });
     expect(tx).toHaveLength(2); // nothing added
     expect(reply.replace(/,/g, "")).toContain("1545");
   });

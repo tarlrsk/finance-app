@@ -29,7 +29,7 @@ describe("cache", { concurrent: false }, () => {
       role: i % 2 ? "assistant" : "user",
       content: `(${Date.now()}) ${i}: ${plan.repeat(12)}`,
     }));
-    const first: Msg = { role: "user", content: "How much did I spend this month so far? One short line." };
+    const first: Msg = { role: "user", content: "What is my total spending this month so far? One short line." };
     const lunch = saved({ id: "t_1", amount: 1200 });
     const [one, before] = await usageOf(() => chat([...history, first], { ...withDefault(), transactions: [lunch] }));
     expect(one.reply.replace(/,/g, "")).toContain("1200");

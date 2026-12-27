@@ -599,3 +599,10 @@ are, and reads them itself (`read_reviews`) when the message may be about one.
   statement, which asks about the items of all parts.
 - 5 or fewer are always sent: that costs less than looking them up.
 - `read_reviews` can also search, so an item past the oldest 40 can be found.
+
+**2026-12-27 · Simple spending lookups go to Haiku** — by: user (asked for a cheaper first question), claude (how)
+The first Sonnet message after a break of 5 minutes costs about $0.08, nearly all of it for reading the fixed instructions and tools
+(~28,000 tokens). Haiku reads them for about 1/20 of that.
+- Only a short question for one number about past spending ("เดือนนี้ใช้ไปเท่าไหร่", "how much did I spend on food?"): code does the sums,
+  the AI only says them. A word that asks for more (should, why, compare, left, next month, budget…) keeps it on Sonnet.
+- Insight, advice, planning and forecasts stay on Sonnet, so a first question of that kind costs the same as before.
