@@ -9,7 +9,7 @@ import {
   type GoogleEvent,
 } from "@/lib/finance/calendar";
 import { emptySnapshot, type Snapshot } from "@/lib/finance/model";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { Session } from "@/lib/finance/session";
 import { MemoryStore } from "@/lib/finance/store";
 import { runTool } from "@/lib/finance/tools";
@@ -208,15 +208,15 @@ describe("the calendar in the context", () => {
 
   it("says nothing when not connected, and only what is known otherwise", () => {
     const data = emptySnapshot();
-    expect(buildContext(data, TODAY)).not.toContain("Calendar");
-    expect(buildContext(data, TODAY, { state: "failed" })).toContain(
+    expect(wholeContext(data, TODAY)).not.toContain("Calendar");
+    expect(wholeContext(data, TODAY, { state: "failed" })).toContain(
       "couldn't be read just now",
     );
-    expect(buildContext(data, TODAY, { state: "off" })).toContain(
+    expect(wholeContext(data, TODAY, { state: "off" })).toContain(
       "turned it off",
     );
-    expect(buildContext(data, TODAY, read([]))).toContain("no events.");
-    expect(buildContext(data, TODAY, read([event()]))).toContain(
+    expect(wholeContext(data, TODAY, read([]))).toContain("no events.");
+    expect(wholeContext(data, TODAY, read([event()]))).toContain(
       '- e1: 2026-12-23 (Wed), today, 19:00: "ดินเนอร์วันเกิดเพื่อน"',
     );
   });
@@ -226,7 +226,7 @@ describe("the calendar in the context", () => {
       ...emptySnapshot(),
       memory: [{ key: "use_calendar", value: "off", updatedAt: "" }],
     };
-    expect(buildContext(data, TODAY)).not.toContain("use_calendar");
+    expect(wholeContext(data, TODAY)).not.toContain("use_calendar");
   });
 
   it("shows events in order, with the days a trip covers", () => {
@@ -283,12 +283,20 @@ describe("the calendar in a chat reply", () => {
           stream: (body: {
             system: { text: string }[];
             tools: { name: string }[];
-            messages: { content: string | { content?: string }[] }[];
+            messages: {
+              content:
+                | string
+                | { type: string; text?: string; content?: string }[];
+            }[];
           }) => {
-            contexts.push(body.system[1].text);
+            // The live part of the sheet (with the calendar) is the last block of the newest message.
+            const asked = body.messages[0].content;
+            if (typeof asked !== "string")
+              contexts.push(asked.at(-1)!.text ?? "");
             tools.push(body.tools.map((t) => t.name));
             const last = body.messages.at(-1)!.content;
-            if (typeof last !== "string") results.push(last[0].content ?? "");
+            if (typeof last !== "string" && last[0].type === "tool_result")
+              results.push(last[0].content ?? "");
             const handlers: Record<string, (x: string) => void> = {};
             return {
               on: (name: string, f: (x: string) => void) =>

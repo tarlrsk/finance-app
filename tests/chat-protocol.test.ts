@@ -34,8 +34,7 @@ describe("chat history sent to the server", () => {
     );
     const start = historyStart(all);
     expect(all.slice(start)).toEqual(historyToSend(all));
-    // The first of the last MAX_HISTORY is an assistant message: the history starts at the user message after it.
-    expect(start).toBe(all.length - MAX_HISTORY + 1);
+    expect(start).toBe(50); // 45 are over the limit; they fall out 10 at a time
     expect(historyStart(all.slice(0, 4))).toBe(0); // everything is sent: no divider
     // Empty messages don't use up the limit.
     const withEmpty = [
@@ -45,6 +44,21 @@ describe("chat history sent to the server", () => {
       msg("user", "c"),
     ];
     expect(historyStart(withEmpty)).toBe(0);
+  });
+
+  it("keeps the same start for several messages in a row, so Claude can read the history from its cache", () => {
+    const starts = [];
+    for (let n = 29; n <= 61; n += 2)
+      starts.push(
+        historyStart(
+          Array.from({ length: n }, (_, i) =>
+            msg(i % 2 ? "assistant" : "user", `m${i}`),
+          ),
+        ),
+      );
+    expect(starts).toEqual([
+      0, 10, 10, 10, 10, 10, 20, 20, 20, 20, 20, 30, 30, 30, 30, 30, 40,
+    ]);
   });
 
   it("rejects requests that don't end with the user", () => {
@@ -100,13 +114,13 @@ describe("a statement sent in parts in the history", () => {
   });
 
   it("the divider counts the same way", () => {
-    const filler = Array.from({ length: MAX_HISTORY - 2 }, (_, i) =>
+    const filler = Array.from({ length: MAX_HISTORY - 6 }, (_, i) =>
       msg(i % 2 ? "assistant" : "user", `m${i}`),
     );
     const all = [...filler, ...chat, msg("user", "next")];
-    // After folding: the filler + 4 (two messages, the statement's two places) + "next" = MAX_HISTORY + 3. The
-    // last MAX_HISTORY start at m3 (an assistant message), so the history starts at m4. Unfolded, it would
-    // start inside the parts.
-    expect(historyStart(all)).toBe(4);
+    // After folding: the filler + 4 (two messages, the statement's two places) + "next" = MAX_HISTORY - 1, so
+    // everything is sent. Unfolded it would be over the limit, and the first messages would fall out.
+    expect(filler.length + chat.length + 1).toBeGreaterThan(MAX_HISTORY);
+    expect(historyStart(all)).toBe(0);
   });
 });

@@ -8,7 +8,7 @@ import {
   type Snapshot,
   type Transaction,
 } from "@/lib/finance/model";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { searchTransactions } from "@/lib/finance/queries";
 import { Session } from "@/lib/finance/session";
 import { MemoryStore } from "@/lib/finance/store";
@@ -70,7 +70,7 @@ describe("going through a list one by one", () => {
     expect(done.json.next[0]).toContain("t_2:"); // the context in this reply still says t_1 is next
 
     // A later message (any chat history): the context has the list and the next item.
-    const context = buildContext(s.data, TODAY);
+    const context = wholeContext(s.data, TODAY);
     expect(context).toContain('"โอนให้สมชาย": 1 of 25 done');
     expect(context).toMatch(/Next:\n- t_2: 2026-11-02 ฿102/);
     expect(context).not.toContain(`${WORK_LIST_KEY}:`); // not repeated as ordinary memory
@@ -185,10 +185,10 @@ describe("a list of review items", () => {
     start(s, rids(3));
     settle(s, "r_1");
     expect(statusOf(s.data, TODAY)).toMatchObject({ done: 1, total: 3 });
-    expect(buildContext(s.data, TODAY)).toMatch(/1 of 3 done\. Next:\n- r_2:/);
+    expect(wholeContext(s.data, TODAY)).toMatch(/1 of 3 done\. Next:\n- r_2:/);
     settle(s, "r_2", "r_3");
     expect(statusOf(s.data, TODAY)).toBeNull();
-    expect(buildContext(s.data, TODAY)).not.toContain("Going through");
+    expect(wholeContext(s.data, TODAY)).not.toContain("Going through");
   });
 
   it("the next message empties a list that is over, with its notes, and tells the phone", async () => {
@@ -244,7 +244,7 @@ describe("a list of review items", () => {
 
   it("all the items the AI was shown means all of To review, also the ones past the first 40", () => {
     const s = new Session(data({ reviews: reviews(168) }));
-    expect(buildContext(s.data, TODAY)).toContain("168 open, oldest 40 shown");
+    expect(wholeContext(s.data, TODAY)).toContain("168 open, oldest 40 shown");
     expect(start(s, rids(40)).json.total).toBe(168);
     // Also after one was settled in the same reply.
     const later = new Session(data({ reviews: reviews(168) }));
@@ -306,7 +306,7 @@ describe("leaving some for later, and instructions for now", () => {
       text: "ต่ำกว่า 50 ลง Food",
       with_list: false,
     });
-    const context = buildContext(s.data, TODAY);
+    const context = wholeContext(s.data, TODAY);
     expect(context).toContain("1. ข้ามของต้าไว้ก่อน");
     expect(context).toContain("2. ต่ำกว่า 50 ลง Food");
     expect(statusOf(s.data, TODAY)?.notes).toEqual([
@@ -361,8 +361,8 @@ describe("leaving some for later, and instructions for now", () => {
       ids: ["r_1", "r_2"],
     });
     run(s, "work_list", { action: "skip", title: "", ids: ["r_1"] });
-    expect(buildContext(s.data, TODAY)).toMatch(/r_1: .*\(skipped for now\)/);
-    expect(buildContext(s.data, TODAY)).not.toMatch(/r_2: .*skipped/);
+    expect(wholeContext(s.data, TODAY)).toMatch(/r_1: .*\(skipped for now\)/);
+    expect(wholeContext(s.data, TODAY)).not.toMatch(/r_2: .*skipped/);
   });
 
   it("the ✕ also drops the 'for now' notes", async () => {

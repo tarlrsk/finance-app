@@ -8,6 +8,9 @@ import type { Step } from "@/lib/finance/steps";
 // History lives on the phone; only the last few messages are sent with each request.
 
 export const MAX_HISTORY = 30; // ~15 back-and-forths; a list gone through one by one is kept in the sheet
+// Old messages fall out this many at a time, not one by one: while the start stays the same, Claude reads the
+// history from its cache.
+export const HISTORY_STEP = 10;
 export const MAX_MESSAGE_CHARS = 4000;
 
 // Older messages are folded into a running summary, kept on the phone and sent with every message.
@@ -198,13 +201,13 @@ function foldParts(messages: HistoryMessage[]): Folded[] {
 
 /**
  * Where the history sent to the AI starts (an index into `messages`): the last MAX_HISTORY messages with
- * text, from the first user message among them. messages.length when nothing is sent. The chat's
- * "older messages" divider uses this too, so the two never disagree.
+ * text or up to HISTORY_STEP fewer, from the first user message among them. messages.length when nothing is
+ * sent. The chat's "older messages" divider uses this too, so the two never disagree.
  */
 export function historyStart(messages: HistoryMessage[]): number {
-  const recent = foldParts(messages)
-    .filter((m) => m.content.trim().length > 0)
-    .slice(-MAX_HISTORY);
+  const all = foldParts(messages).filter((m) => m.content.trim().length > 0);
+  const over = Math.max(0, all.length - MAX_HISTORY);
+  const recent = all.slice(Math.ceil(over / HISTORY_STEP) * HISTORY_STEP);
   return recent.find((m) => m.role === "user")?.from ?? messages.length;
 }
 

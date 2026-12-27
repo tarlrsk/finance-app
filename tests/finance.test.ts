@@ -120,6 +120,20 @@ describe("routing", () => {
     ["เดือนนี้ใช้ไปเท่าไหร่", "sonnet"],
     ["How much did I spend on food?", "sonnet"],
     ["ช่วยวางแผนเก็บเงินหน่อย", "sonnet"],
+    // Asking to write a note down is a note, not a question.
+    ["ช่วยจดข้าว 60", "haiku"],
+    ["ช่วยบันทึกค่าไฟ 850 หน่อย", "haiku"],
+    ["ช่วยลงทุน 5000 ดีไหม", "sonnet"],
+    ["ช่วยจดข้าว 60 แล้วสรุปเดือนนี้", "sonnet"],
+    // Thanks and OK, and nothing else.
+    ["ขอบคุณครับ", "haiku"],
+    ["ขอบคุณมากๆ ค่ะ 🙏", "haiku"],
+    ["ok thanks!", "haiku"],
+    ["โอเค", "haiku"],
+    ["ขอบคุณ แล้วเดือนหน้าล่ะ", "sonnet"],
+    ["ok, plan my trip to Japan", "sonnet"],
+    ["ครับผมอยากเก็บเงิน", "sonnet"],
+    ["ได้เลย", "sonnet"], // "go ahead" with what was suggested
   ] as const)("%s → %s", (text, route) => {
     expect(routeMessage(text)).toBe(route);
   });

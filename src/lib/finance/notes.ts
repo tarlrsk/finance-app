@@ -89,12 +89,20 @@ export function asksSomething(reply: string): boolean {
   return ASKS.test(reply);
 }
 
+// "ช่วยจดข้าว 60": asking to write something down isn't asking for help or advice.
+const WRITE_DOWN = /ช่วย\s*(?=จด|บันทึก|ลงรายการ|ลงบันทึก)/g;
+
+// A message that is nothing but thanks or an OK ("ขอบคุณครับ", "ok thanks!").
+const POLITE =
+  /^(?:(?:ขอบคุณ|ขอบใจ|โอเค|เยี่ยม|รับทราบ|มาก|ครับ|ค่ะ|คะ|คับ|จ้า|จ้ะ|นะ|ๆ|5{3,}|ok|okay|thanks|thank you|thx|great|nice|got it|cool|so much|very much)[\s!.,~\p{Extended_Pictographic}\uFE0F]*)+$/iu;
+
 /**
- * Quick notes and short replies to the app's own questions go to Haiku (fast, cheap);
+ * Quick notes, thanks and short replies to the app's own questions go to Haiku (fast, cheap);
  * questions, advice and anything longer go to Sonnet.
  */
 export function routeMessage(text: string, previousAssistant?: string): Route {
-  const t = text.trim();
+  const t = text.trim().replace(WRITE_DOWN, "");
+  if (t.length <= 60 && POLITE.test(t)) return "haiku";
   if (QUESTION.test(t)) return "sonnet";
   if (HAS_AMOUNT.test(t) && t.length <= 80) return "haiku";
   if (previousAssistant && asksSomething(previousAssistant) && t.length <= 60)

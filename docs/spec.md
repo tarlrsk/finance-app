@@ -186,7 +186,7 @@ Answer them → "review items settled". Import the same PDF again → "already i
 - [x] Review items settled elsewhere (an import, by hand) count as done; a "To review" list holds every open item,
       not only the 40 the AI is shown
 - [x] Messages older than the last 30 are folded into a running summary, so the AI keeps the gist of a long chat
-- [x] 30 messages of history instead of 10; search shows up to 300, oldest first if asked, with the total
+- [x] 20-30 messages of history instead of 10; search shows up to 300, oldest first if asked, with the total
 - [x] AI checks (tests-ai/worklist.ai.ts, 4 checks) pass
 - [x] A plain "yes" to "food or something else?" saves it as food instead of asking again; a payback in To review is
       saved from its statement line, then settles the debt (tests-ai/answers.ai.ts)

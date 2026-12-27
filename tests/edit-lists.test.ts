@@ -12,7 +12,7 @@ import {
   type Transaction,
 } from "@/lib/finance/model";
 import { findExactRule, findMatchingRule } from "@/lib/finance/notes";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { monthTotals } from "@/lib/finance/queries";
 import { Session } from "@/lib/finance/session";
 import { MemoryStore } from "@/lib/finance/store";
@@ -310,7 +310,7 @@ describe("turning rules off", () => {
     expect(findMatchingRule("LAZADA BANGKOK", s.data.rules)).toBeUndefined();
     expect(s.data.rules).toHaveLength(2);
     expect(s.notes).toEqual(["Rule off: “ข้าว”", "Rule off: “LAZADA”"]);
-    expect(buildContext(s.data, TODAY)).toContain(
+    expect(wholeContext(s.data, TODAY)).toContain(
       'Rules the user turned off (not used): "ข้าว", "LAZADA"',
     );
     expect(
@@ -363,7 +363,7 @@ describe("closing accounts", () => {
     expect(r.isError).toBe(true);
     expect(r.content).toContain("closed");
     expect(s.resolveAccount("KBank")).toEqual({ name: "KBank" }); // old statements can still be imported
-    expect(buildContext(s.data, TODAY)).toContain(
+    expect(wholeContext(s.data, TODAY)).toContain(
       "CLOSED: not for new entries",
     );
     // A new account at the same bank is no longer a "twin" of the closed one.

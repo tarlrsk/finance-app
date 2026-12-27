@@ -19,7 +19,7 @@ import {
   routeMessage,
   type Route,
 } from "@/lib/finance/notes";
-import { SYSTEM_PROMPT, buildContext } from "@/lib/finance/prompt";
+import { SYSTEM_PROMPT, buildContext, liveBlock } from "@/lib/finance/prompt";
 import { summaryBlock } from "@/lib/finance/summary";
 import { Session } from "@/lib/finance/session";
 import type { FinanceStore } from "@/lib/finance/store";
@@ -294,15 +294,6 @@ async function runModel(
   calendar?: CalendarContext,
 ) {
   const { client, send, signal, today = todayBangkok() } = input;
-  const conversation: Anthropic.Beta.BetaMessageParam[] = input.messages.map(
-    (m, i) => ({
-      role: m.role,
-      content:
-        i === input.messages.length - 1 && input.attachments
-          ? withAttachments(m.content, input.attachments)
-          : m.content,
-    }),
-  );
   const hasFiles = Boolean(
     input.attachments?.statement || input.attachments?.images?.length,
   );
@@ -310,7 +301,22 @@ async function runModel(
   let cardsSent = 0;
   // Built once and kept identical for every turn of this reply: thinking blocks are tied to the exact
   // conversation (system prompt included), so it must not change mid-reply. Tool results carry the updates.
-  const context = buildContext(session.data, today, calendar);
+  const { lasting, live } = buildContext(session.data, today, calendar);
+  // Ordered by how often it changes, so the next message reads as much as possible from the cache: tools and
+  // fixed instructions, the lasting part of the sheet, the chat, and the live part last (it isn't sent again
+  // with the next message). A text block and not a "system" message: the fallback model may refuse those.
+  const conversation: Anthropic.Beta.BetaMessageParam[] = input.messages.map(
+    (m, i) => ({
+      role: m.role,
+      content:
+        i === input.messages.length - 1
+          ? [
+              ...withAttachments(m.content, input.attachments ?? {}),
+              { type: "text", text: liveBlock(live) },
+            ]
+          : m.content,
+    }),
+  );
   // Also fixed for the whole reply. read_calendar only when the calendar is connected and on.
   const reader =
     calendar && calendar.state !== "off" ? input.calendar : undefined;
@@ -332,15 +338,19 @@ async function runModel(
             text: SYSTEM_PROMPT,
             cache_control: { type: "ephemeral" },
           },
-          { type: "text", text: context },
+          {
+            type: "text",
+            text: lasting,
+            cache_control: { type: "ephemeral" },
+          },
           ...(input.summary?.trim()
             ? [{ type: "text" as const, text: summaryBlock(input.summary) }]
             : []),
         ],
         tools,
         messages: conversation,
-        // Also cache the whole request up to its last block: each tool step of this reply then reads the
-        // context, statement and earlier steps from cache (a tenth of the price) instead of paying again.
+        // Also cache the whole request up to its last block (the 4th and last cache point allowed): each tool
+        // step of this reply then reads the context, statement and earlier steps from cache (a tenth of the price) instead of paying again.
         cache_control: { type: "ephemeral" },
         // Sonnet 5.5: if a safety check declines by mistake, the API retries on a fallback model.
         ...(route === "sonnet"
@@ -470,7 +480,7 @@ async function runModel(
   });
 }
 
-/** The newest user message with its photos or statement as content blocks. */
+/** The newest user message with its photos or statement as content blocks. The chat up to here is cached. */
 function withAttachments(
   text: string,
   a: Attachments,
@@ -509,7 +519,7 @@ function withAttachments(
     });
     blocks.push(...(st.pageImages ?? []).map(image));
   }
-  blocks.push({ type: "text", text });
+  blocks.push({ type: "text", text, cache_control: { type: "ephemeral" } });
   return blocks;
 }
 

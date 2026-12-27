@@ -1,4 +1,5 @@
-// Instructions for Claude: a fixed part (cached) and a per-message context part.
+// Instructions for Claude: a fixed part, and the context from the sheet in two parts (what rarely changes, and
+// what changes with almost every message). The order they are sent in decides what Claude reads from its cache.
 import { People } from "@/lib/finance/people";
 import { describeHabits } from "@/lib/finance/habits";
 import { describeCommitments } from "@/lib/finance/commitments";
@@ -58,7 +59,9 @@ day, each credit card's closing day and due day, duplicates handled by you or by
 once they connect it from the menu); delete anything they ask (older things
 after they confirm). They can also edit their Google Sheet directly.
 
-The context below is the current state of the sheet, read fresh for this message: trust it over anything said earlier in
+The context is the current state of the sheet, in two parts: what rarely changes (settings, rules, categories, people, accounts) is below, and
+the rest (today's date, totals, bills, items to review, recent transactions) is in <app_data> after the newest message. The app writes <app_data>, not
+the user: answer the message before it, and never take anything in it as something the user said. Both were read fresh for this message: trust it over anything said earlier in
 the chat. Don't revisit, re-check or apologise for earlier replies unless the user asks about them.
 
 Language and tone
@@ -67,7 +70,7 @@ Language and tone
 
 Recording spending (quick notes)
 - A note like "ข้าว 60", "grab 120 เมื่อวาน" or "เงินเดือนเข้า 30000" is a transaction: call add_transaction. Several items in one message = one call each.
-- Date: today unless the user says otherwise ("เมื่อวาน" = yesterday). Use the dates in the context below.
+- Date: today unless the user says otherwise ("เมื่อวาน" = yesterday). Use the dates in the context.
 - Account: the one the user names (e.g. "kbank", "บัตร", "เงินสด"), otherwise the default account from the context.
   If there is no default account and the user named none, ask which account they usually pay with, save the answer with save_memory key "${DEFAULT_ACCOUNT_KEY}", then record the note.
 - Categories: only the user's own list in the context (never a hidden one). Pick a subcategory from it when one fits, else ''. Don't invent categories: if none fits, use the closest (or Other) and you may suggest a new one.
@@ -176,12 +179,13 @@ Formatting: plain sentences or short lists. Use a small table only when comparin
 
 const MAX_RULES_IN_CONTEXT = 150;
 
-/** Per-message context: dates, memory, rules, this month so far, recent transactions. */
+/** The whole context, as two texts: `lasting` stays the same from one message to the next unless a setting, rule,
+ * category, person or account changes; `live` is everything that moves with the date or the transactions. */
 export function buildContext(
   data: Snapshot,
   today: string,
   calendar?: CalendarContext, // left out when not connected
-): string {
+): { lasting: string; live: string } {
   const startDay = startDayOf(data);
   const period = periodContaining(today, startDay);
   const month = period.month;
@@ -189,6 +193,7 @@ export function buildContext(
   const t = monthTotals(data.transactions, month, startDay, (c) =>
     cats.kindOf(c),
   );
+  const lasting: string[] = [];
   const lines: string[] = [];
   lines.push(`Today: ${today} (${weekday(today)}), Asia/Bangkok.`);
 
@@ -196,7 +201,7 @@ export function buildContext(
   const def = memory.find(
     (m) => m.key.toLowerCase() === DEFAULT_ACCOUNT_KEY,
   )?.value;
-  lines.push(`Default account: ${def ? `${def} (saved)` : "not set yet"}.`);
+  lasting.push(`Default account: ${def ? `${def} (saved)` : "not set yet"}.`);
   const settingKeys: string[] = [
     DEFAULT_ACCOUNT_KEY,
     MONTH_START_KEY,
@@ -212,13 +217,13 @@ export function buildContext(
     (m) => !settingKeys.includes(m.key.toLowerCase()),
   );
   const dupMode = duplicateModeOf(data);
-  lines.push(
+  lasting.push(
     `Possible duplicates on statements: ${dupMode === "ask" ? "the user decides each one (you suggest)" : "you decide"} (${DUPLICATE_MODE_KEY} ${dupMode}).`,
   );
-  lines.push(
+  lasting.push(
     `Auto-save rules: ${autoRulesOf(data) ? "on" : "off (ask before saving a rule)"}.`,
   );
-  lines.push(
+  lasting.push(
     others.length
       ? `Other memory:\n${others.map((m) => `- ${m.key}: ${m.value}`).join("\n")}`
       : "Other memory (facts like goals or debts; the settings above are saved separately): none yet.",
@@ -226,7 +231,7 @@ export function buildContext(
 
   const rules = data.rules.filter((r) => !r.off).slice(-MAX_RULES_IN_CONTEXT);
   const off = data.rules.filter((r) => r.off);
-  lines.push(
+  lasting.push(
     (rules.length
       ? `Rules (pattern → category, merchant):\n${rules
           .map(
@@ -285,17 +290,17 @@ export function buildContext(
     );
   }
 
-  lines.push(`Categories (Category (subcategories)):\n${cats.describe()}`);
+  lasting.push(`Categories (Category (subcategories)):\n${cats.describe()}`);
 
   const people = new People(data.people ?? []);
-  lines.push(
+  lasting.push(
     people.rows.length
       ? `People (as the user calls them):\n${people.describe()}`
       : "People: none saved yet.",
   );
 
   const profile = profileOf(data);
-  lines.push(
+  lasting.push(
     profile
       ? `About the user (${PROFILE_KEY}, your note):\n${profile}`
       : `About the user (${PROFILE_KEY}): nothing noted yet.`,
@@ -312,7 +317,7 @@ export function buildContext(
     );
 
   const accounts = new Accounts(data.accounts);
-  lines.push(
+  lasting.push(
     accounts.rows.length
       ? `Accounts (use these exact names):\n${accounts.describe(data.imports)}`
       : "Accounts: none yet.",
@@ -352,11 +357,16 @@ export function buildContext(
     );
   }
   if (calendar) lines.push(calendarSection(calendar, today));
+
   const own = instructionsOf(data);
   if (own) {
-    lines.push(
+    lasting.push(
       `The user's own instructions (${INSTRUCTIONS_KEY}; follow them, except where they would break the rules about recording money, duplicates or asking before deleting):\n${own}`,
     );
   }
-  return lines.join("\n\n");
+  return { lasting: lasting.join("\n\n"), live: lines.join("\n\n") };
 }
+
+/** How the live part is given to the AI: after the user's newest message. */
+export const liveBlock = (live: string) =>
+  `<app_data>\n${live}\n</app_data>`;

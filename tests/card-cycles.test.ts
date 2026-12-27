@@ -7,7 +7,7 @@ import {
   type Snapshot,
   type Transaction,
 } from "@/lib/finance/model";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { Session } from "@/lib/finance/session";
 import { runTool } from "@/lib/finance/tools";
 import { daySettingsChange } from "@/lib/settings-protocol";
@@ -154,7 +154,7 @@ describe("card cycles", () => {
     const d = data(purchases);
     expect(buildDashboard(d, TODAY).cards).toHaveLength(1);
     expect(buildDashboard(d, TODAY, "2026-11").cards).toEqual([]);
-    expect(buildContext(d, TODAY)).toContain(
+    expect(wholeContext(d, TODAY)).toContain(
       "- KTC · Card · 2222: this cycle 2026-12-22 to 2027-01-21: ฿250 so far, due 2027-02-05; last bill 2026-11-22 to 2026-12-21: ฿1,500, ฿1,500 with no payment in the sheet, due 2027-01-05.",
     );
   });

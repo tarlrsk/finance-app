@@ -18,7 +18,7 @@ import {
   similarNames,
 } from "@/lib/finance/names";
 import type { Person } from "@/lib/finance/people";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { Session } from "@/lib/finance/session";
 import { MemoryStore } from "@/lib/finance/store";
 import { runTool } from "@/lib/finance/tools";
@@ -325,7 +325,7 @@ describe("typos in names", () => {
 
 describe("what the AI knows about the user", () => {
   it("shows the note, habits and common names in the context", () => {
-    const ctx = buildContext(
+    const ctx = wholeContext(
       snap({
         memory: [
           {
@@ -346,7 +346,7 @@ describe("what the AI knows about the user", () => {
     expect(ctx).toMatch(
       /Names used most in the last 6 months \(use these spellings\): YouTube Premium \(5\), Starbucks \(1\)/,
     );
-    expect(buildContext(snap(), TODAY)).toContain(
+    expect(wholeContext(snap(), TODAY)).toContain(
       "About the user (about_user): nothing noted yet.",
     );
   });

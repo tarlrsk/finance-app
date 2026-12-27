@@ -5,7 +5,7 @@ import {
   type Snapshot,
   type Transaction,
 } from "@/lib/finance/model";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { monthTotals } from "@/lib/finance/queries";
 import { Session } from "@/lib/finance/session";
 import { runTool } from "@/lib/finance/tools";
@@ -205,9 +205,9 @@ describe("shared money", () => {
 
   it("open items are in the AI's context; nothing is said when there are none", () => {
     const s = new Session(dinner());
-    expect(buildContext(s.data, TODAY)).not.toContain("Shared money");
+    expect(wholeContext(s.data, TODAY)).not.toContain("Shared money");
     record(s);
-    expect(buildContext(s.data, TODAY)).toMatch(
+    expect(wholeContext(s.data, TODAY)).toMatch(
       /Shared money, still open:\n- s_\w+: Aom owes the user ฿598/,
     );
   });

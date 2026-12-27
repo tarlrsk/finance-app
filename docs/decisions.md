@@ -562,3 +562,27 @@ went on writing, and costing. (Corrects the 2026-12-20 note that the server then
 - What was finished before Stop is still saved, as the message says.
 - A reply cut short is charged for what it used: input as Claude reports it, output estimated from the text that had arrived (hidden
   thinking isn't seen, so rather too low). Before, the cut-off call wasn't counted at all.
+
+**2026-12-27 · Cheaper replies: more on Haiku, more read from the cache** — by: user (approved), claude (how)
+Replies cost too much. Two things paid the full price for no gain:
+- "ช่วยจดข้าว 60" went to Sonnet because of the word "ช่วย", and so did "ขอบคุณ". Notes asked for that way, and messages that are
+  only thanks or an OK, now go to Haiku. Questions, advice, photos and statements stay on Sonnet.
+- The sheet summary came before the chat, so each saved transaction made Claude read the summary and the whole chat again at the
+  full price. It is now in two parts: what rarely changes (settings, rules, categories, people, accounts) before the chat, and the
+  rest (`<app_data>`) after the newest message. It helps when messages follow within 5 minutes.
+- Old messages fall out of the history 10 at a time, so the AI sees the last 20-30; the running summary still covers the rest.
+- The live part is a text block, not a "system" message in the chat: Sonnet's fallback model may refuse those.
+- Not done: keeping the cache for an hour. Writing it costs 2x instead of 1.25x, so it pays off only when messages often come 5-60
+  minutes apart. Look at the times of the `ai-usage` log lines first.
+
+**2026-12-27 · Gemini: not now, maybe for photos later** — by: user (asked), claude (compared)
+Prices that day per 1M tokens, in / out / cached: Sonnet 5.5 $2 / $10 / $0.10; Gemini 3.8 Flash $1.50 / $7.50 / $0.15 (from 1 Jan
+2027; half until then); Gemini 4 Hydrogen $1.50 / $7.50 / $0.075; Gemini 3.5 Flash-Lite $0.30 / $2.50 / $0.03; Haiku 5.5
+$0.10 / $0.50 / $0.01.
+- About 25% cheaper than Sonnet, but dearer than Haiku. Third-party tests put Sonnet well ahead overall, about equal at using tools,
+  and Gemini 3.8 Flash slightly ahead on pictures. None of them used Thai slips.
+- Switching means a second AI connection, and slips going to a second company (then `/privacy` must say so). Never the free tier:
+  Google uses what is sent there to improve its products.
+- Look again if photos are still a big part of the cost after a week with the changes above; then test it on slips only.
+- Photos stay on Sonnet, not Haiku: in the small tests found, Haiku 5.5 was much weaker at reading scans, and code can't check a
+  photo's amount. Statements could move to Haiku after one is compared line by line on both.

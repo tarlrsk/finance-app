@@ -5,7 +5,7 @@ import {
   type Snapshot,
   type Transaction,
 } from "@/lib/finance/model";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { Session } from "@/lib/finance/session";
 import { runTool } from "@/lib/finance/tools";
 
@@ -238,7 +238,7 @@ describe("Accounts tab", () => {
   });
 
   it("the AI sees the accounts with their details and how far statements go", () => {
-    const ctx = buildContext(
+    const ctx = wholeContext(
       snap({
         accounts: [
           acct("KTC card", { type: "card", last4: "1111", statementDay: 21 }),
@@ -292,14 +292,14 @@ describe("settings by chat", () => {
   });
 
   it("auto-save rules: on by default, off makes the AI ask first", () => {
-    expect(buildContext(snap(), TODAY)).toContain("Auto-save rules: on.");
+    expect(wholeContext(snap(), TODAY)).toContain("Auto-save rules: on.");
     const s = new Session(snap());
     expect(
       runTool(s, "save_memory", { key: "auto_rules", value: "maybe" }, TODAY)
         .isError,
     ).toBe(true);
     runTool(s, "save_memory", { key: "auto_rules", value: "off" }, TODAY);
-    expect(buildContext(s.data, TODAY)).toContain(
+    expect(wholeContext(s.data, TODAY)).toContain(
       "Auto-save rules: off (ask before saving a rule).",
     );
   });
@@ -315,7 +315,7 @@ describe("settings by chat", () => {
       },
       TODAY,
     );
-    const ctx = buildContext(s.data, TODAY);
+    const ctx = wholeContext(s.data, TODAY);
     expect(ctx).toMatch(
       /The user's own instructions .*\nAlways reply in English\. No advice unless I ask\./,
     );
@@ -335,7 +335,7 @@ describe("the context the AI reads", () => {
         accounts: [acct("KBank")],
       }),
     );
-    expect(buildContext(s.data, TODAY)).toContain(
+    expect(wholeContext(s.data, TODAY)).toContain(
       "Default account: KBank (saved).",
     );
     expect(

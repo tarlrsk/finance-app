@@ -6,7 +6,7 @@ import {
   type Transaction,
 } from "@/lib/finance/model";
 import { People, normalizeName, type Person } from "@/lib/finance/people";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { searchTransactions } from "@/lib/finance/queries";
 import { Session } from "@/lib/finance/session";
 import { categorize, type StatementLine } from "@/lib/finance/statements";
@@ -361,7 +361,7 @@ describe("people: two people the bank prints the same way", () => {
 
 describe("people: context and search", () => {
   it("lists people in the AI's context", () => {
-    const ctx = buildContext(
+    const ctx = wholeContext(
       snap({
         people: [
           person("Guitar", {
@@ -377,7 +377,7 @@ describe("people: context and search", () => {
     expect(ctx).toContain(
       '- Guitar (partner; on statements/slips: "NATTHAPAT K"; money to them is usually Family & partner > Partner)',
     );
-    expect(buildContext(snap(), TODAY)).toContain("People: none saved yet.");
+    expect(wholeContext(snap(), TODAY)).toContain("People: none saved yet.");
   });
 
   it("search also looks at the text the bank printed", () => {

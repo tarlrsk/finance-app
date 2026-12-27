@@ -5,7 +5,7 @@ import {
   type Snapshot,
   type Transaction,
 } from "@/lib/finance/model";
-import { buildContext } from "@/lib/finance/prompt";
+import { wholeContext } from "./whole-context";
 import { Session } from "@/lib/finance/session";
 import { runTool } from "@/lib/finance/tools";
 
@@ -230,7 +230,7 @@ describe("budget and chart tools", () => {
   });
 
   it("budgets are in the AI's context", () => {
-    expect(buildContext(data, TODAY)).toContain(
+    expect(wholeContext(data, TODAY)).toContain(
       "Budgets this month (12 days left): Total ฿7,400 of ฿20,000",
     );
   });
