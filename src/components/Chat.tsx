@@ -1555,7 +1555,7 @@ function Message({
   );
 }
 
-/** What the AI thought and did: open while the reply is coming (a tap folds it), one line once it's done. */
+/** What the AI thought and did, in one line; a tap opens it, also while the reply is coming. */
 function Steps({
   steps,
   live,
@@ -1565,9 +1565,7 @@ function Steps({
   live: boolean;
   cost?: number;
 }) {
-  // Open while the reply is coming, folded when done; the user's tap wins either way.
-  const [choice, setChoice] = useState<boolean | null>(null);
-  const open = choice ?? live;
+  const [open, setOpen] = useState(false);
   const tools = steps.filter((s) => s.kind === "tool").length;
   const thought = steps.some((s) => s.kind === "thinking" && s.text.trim());
   const summary = [
@@ -1583,7 +1581,7 @@ function Steps({
       <button
         className="hover-dim -my-2 flex items-center gap-1 self-start py-3 pr-3"
         aria-expanded={open}
-        onClick={() => setChoice(!open)}
+        onClick={() => setOpen(!open)}
       >
         <span
           aria-hidden

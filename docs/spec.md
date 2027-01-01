@@ -139,7 +139,7 @@ Answer them → "review items settled". Import the same PDF again → "already i
       what was just saved at once, anything else after the user's yes; merging categories = delete with move_to
 - [x] `npm run ai-check` passes with deletes (53 checks)
 - [x] While waiting: Claude's thinking summary streams live and each tool adds a step line written by code
-      ("Recorded ข้าว ฿60"); folded into "Thought · N steps" under the reply when done
+      ("Recorded ข้าว ฿60"); folded into one line, also while waiting (a tap opens it)
 - [x] `npm run ai-check` passes with thinking and steps (55 checks)
 - [x] From the phone test: first account becomes the default in code; rename an account by chat (transactions,
       review items, imports and the default follow); "look it up" really searches the web (57 checks)

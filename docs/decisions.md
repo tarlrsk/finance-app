@@ -662,3 +662,7 @@ Most likely cause, from the code (not measured on an iPhone): Safari redrew the 
   month that is over. Each has its own pattern in `notes.ts`; what fits none of them stays on Sonnet.
 - Still Sonnet: why, advice, comparing, plans, what is left of this month (it depends on what is still to come), and prices not in the sheet.
 - `ai-check` (lookups, twice): every answer had the sheet's numbers; $0.0004-0.004 each. Answers are shorter, without unasked advice.
+
+**2027-01-01 · Thinking stays folded while waiting** — by: user
+It opened by itself during every reply, which was annoying. Now one line ("Working · 1 step") until tapped; what is being done right now still
+shows next to the dots.
