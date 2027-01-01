@@ -655,3 +655,10 @@ Most likely cause, from the code (not measured on an iPhone): Safari redrew the 
 - The Overview glides back before React renders again. Letting go carries on at the finger's speed (`swipe.ts`, 0.13-0.24 s).
 - The glass blur and the sheet's shadow stay (the user doesn't want to lose the look). If it is still laggy: drop the shadow while
   dragging, then the blur. Not ours to fix: Low Power Mode (about 30 frames a second), and web apps usually get 60 where native apps get 120.
+
+**2027-01-01 · All simple lookups go to Haiku** — by: user (approved), claude (how)
+"เหลือเงินด้วยหรอเดือนที่แล้ว" cost $0.12: 14 of 15 everyday questions went to Sonnet, because only "how much did I spend" counted as a lookup.
+- Now also: one category or income in a period, what was bought, how many times, paid yet, who owes whom, what is left in a budget or of a
+  month that is over. Each has its own pattern in `notes.ts`; what fits none of them stays on Sonnet.
+- Still Sonnet: why, advice, comparing, plans, what is left of this month (it depends on what is still to come), and prices not in the sheet.
+- `ai-check` (lookups, twice): every answer had the sheet's numbers; $0.0004-0.004 each. Answers are shorter, without unasked advice.

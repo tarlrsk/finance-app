@@ -96,19 +96,49 @@ const WRITE_DOWN = /ช่วย\s*(?=จด|บันทึก|ลงราย�
 const POLITE =
   /^(?:(?:ขอบคุณ|ขอบใจ|โอเค|เยี่ยม|รับทราบ|มาก|ครับ|ค่ะ|คะ|คับ|จ้า|จ้ะ|นะ|ๆ|5{3,}|ok|okay|thanks|thank you|thx|great|nice|got it|cool|so much|very much)[\s!.,~\p{Extended_Pictographic}\uFE0F]*)+$/iu;
 
-// "เดือนนี้ใช้ไปเท่าไหร่", "how much did I spend on food?": one number about past spending, which code adds up.
+// Simple lookups: the answer is already in the sheet and code adds it up, so Haiku only has to say it. Each
+// kind has its own pattern; what fits none of them stays on Sonnet.
 const HOW_MUCH = /เท่าไหร่|เท่าไร|กี่บาท|\bhow much\b/i;
 const SPENT = /ใช้(?:เงิน)?ไป|ใช้จ่ายไป|จ่ายไป|หมดไป|\bspen[dt]\b/i;
-// Anything that asks for more than that number: advice, reasons, comparing, what is possible or still to come.
-const MORE_THAN_A_NUMBER =
-  /ควร|ทำไม|เพราะ|ยังไง|อย่างไร|ไหม|มั้ย|หรือ|ช่วย|แนะนำ|วิเคราะห์|สรุป|เทียบ|กว่า|เฉลี่ย|ปกติ|เหลือ|ได้|ต้อง|จะ|หน้า|ถ้า|ประหยัด|เก็บ|ออม|ลด|งบ|แผน|\b(?:should|would|could|can|will|why|if|more|less|than|compare|versus|vs|average|usual|normal|left|need|must|next|save|saving|cut|budget|plan|afford|advice)\b/i;
+// A time that has begun. Needed where the words alone could ask for a price outside ("ค่าตั๋วไปญี่ปุ่นเท่าไหร่").
+const ENDED =
+  /เมื่อวาน|(?:เดือน|อาทิตย์|สัปดาห์|ปี)(?:ที่แล้ว|ที่แล่ว|ก่อน|ที่ผ่านมา)|\byesterday\b|\blast (?:week|month|year)\b/i;
+const SO_FAR =
+  /วันนี้|(?:เดือน|อาทิตย์|สัปดาห์|ปี)นี้|\btoday\b|\bthis (?:week|month|year)\b/i;
+const MONEY =
+  /ค่า|รายรับ|รายได้|รายจ่าย|เงินเดือน|เงินเข้า|\b(?:income|earn(?:ed)?|salary|expenses)\b/i;
+// "เมื่อวานใช้อะไรไปบ้าง", "ซื้อกาแฟกี่ครั้ง", "what did I buy yesterday"
+const WHAT_ON =
+  /(?:ใช้|ซื้อ|จ่าย|กิน).*(?:อะไร|กี่ครั้ง|กี่รอบ)|\bwhat did i (?:buy|spend|pay)\b|\bhow many times did i\b/i;
+// "จ่ายค่าเน็ตหรือยัง", "เงินเดือนเข้ายัง", "did I pay the internet"
+const DONE_YET =
+  /(?:จ่าย|เข้า|โอน|คืน).*(?:ยัง|แล้ว(?:ไหม|มั้ย|หรือเปล่า|รึเปล่า))\s*(?:ครับ|คับ|ค่ะ|คะ|อ่ะ|นะ)?\s*\??$|^(?:did i (?:already )?pay|have i paid|has my salary)\b/i;
+// "ใครติดเงินอยู่บ้าง", "who owes me"
+const WHO_OWES =
+  /ใคร.*(?:ติด|ค้าง|ยืม)|(?:ติด|ค้าง|ยืม)(?:เงิน)?ใคร|\bwho owes me\b|\bwho do i owe\b/i;
+const LEFT = /เหลือ|\bleft\b/i;
+const BUDGET = /งบ|\bbudget\b/i;
+// Advice, reasons, comparing, what is possible or still to come: never a lookup.
+const NEEDS_THOUGHT =
+  /ควร|ทำไม|เพราะ|ยังไง|อย่างไร|หรือ|ช่วย|แนะนำ|วิเคราะห์|สรุป|เทียบ|กว่า|เฉลี่ย|ปกติ|ได้|ต้อง|จะ|หน้า|ถ้า|ประหยัด|เก็บ|ออม(?!ทรัพย์)|ลด|แผน|ตั้ง|พอ|ดีไหม|ดีมั้ย|ไหว|\b(?:should|would|could|can|will|why|if|more|less|than|compare|versus|vs|average|usual|normal|need|must|next|save|saving|cut|plan|afford|advice|enough|set)\b/i;
 
-/** Only a short question for one number about past spending; when in doubt, no. */
-export const isLookup = (text: string): boolean =>
-  text.length <= 60 &&
-  HOW_MUCH.test(text) &&
-  SPENT.test(text) &&
-  !MORE_THAN_A_NUMBER.test(text);
+/** Only a short, plain question about what is already in the sheet; when in doubt, no. */
+export function isLookup(text: string): boolean {
+  if (text.length > 60) return false;
+  // "หรือยัง", "หรือเปล่า" only end a yes/no question: not "this or that".
+  const plain = text.replace(/(?:หรือ|รึ)(?=ยัง(?!ไง)|เปล่า)/g, "");
+  if (NEEDS_THOUGHT.test(plain)) return false;
+  const left = LEFT.test(text);
+  // What is left: in a budget, or of a time that is over. Of this month, it depends on what is still to come.
+  if (left || BUDGET.test(text))
+    return left && (BUDGET.test(text) || ENDED.test(text));
+  if (HOW_MUCH.test(text) && SPENT.test(text)) return true;
+  if (WHO_OWES.test(text) || DONE_YET.test(text)) return true;
+  return (
+    (ENDED.test(text) || SO_FAR.test(text)) &&
+    (WHAT_ON.test(text) || (HOW_MUCH.test(text) && MONEY.test(text)))
+  );
+}
 
 /**
  * Quick notes, simple lookups, thanks and short replies to the app's own questions go to Haiku (fast, cheap);
