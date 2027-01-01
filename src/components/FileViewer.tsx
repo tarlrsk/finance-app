@@ -50,6 +50,7 @@ export function FileViewer({
   useLayoutEffect(() => {
     // No close() on the way out: leaving the page closes it, and its close event would call onClose again.
     if (!ref.current?.open) ref.current?.showModal();
+    ref.current?.focus(); // not the ✕, which the browser picks: it would show the green keyboard ring
     const el = track.current;
     if (!el || !shade.current) return;
     el.scrollLeft = start * el.clientWidth;
@@ -71,6 +72,7 @@ export function FileViewer({
   return (
     <dialog
       ref={ref}
+      tabIndex={-1}
       onClose={onClose}
       onCancel={(e) => {
         e.preventDefault(); // Esc, Android's back: the same way out as ✕
