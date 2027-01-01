@@ -15,6 +15,7 @@ type Tab = {
   hiddenA: boolean;
   frozen: number;
   rules: string[];
+  filter: boolean;
 };
 type R = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -31,12 +32,14 @@ function fakeSheets(
         hiddenA: false,
         frozen: 1,
         rules: [HEADER_FORMULA],
+        filter: true,
         ...over[t],
       },
     ]),
   );
   const names = [...tabs.keys()];
   const batches: R[][] = [];
+  const written: string[] = []; // ranges of changed rows
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -72,7 +75,17 @@ function fakeSheets(
           },
         });
       }
-      if (path.endsWith("values:batchUpdate")) return json({});
+      if (path.endsWith("values:batchUpdate")) {
+        written.push(...body.data.map((d: R) => d.range));
+        return json({});
+      }
+      if (path.endsWith("/values/'Transactions'!A2:A"))
+        return json({
+          values: tabs
+            .get("Transactions")!
+            .rows.slice(1)
+            .map((r) => [r[0]]),
+        });
       if (path.endsWith(":batchUpdate")) {
         batches.push(body.requests);
         for (const r of body.requests as R[]) {
@@ -100,6 +113,8 @@ function fakeSheets(
             r.updateDimensionProperties?.properties.hiddenByUser === false
           )
             of(r.updateDimensionProperties.range.sheetId).hiddenA = false;
+          else if (r.setBasicFilter)
+            of(r.setBasicFilter.filter.range.sheetId).filter = true;
           else if (r.updateSheetProperties)
             of(r.updateSheetProperties.properties.sheetId).frozen =
               r.updateSheetProperties.properties.gridProperties.frozenRowCount;
@@ -115,6 +130,7 @@ function fakeSheets(
             gridProperties: { frozenRowCount: tabs.get(title)!.frozen },
           },
           bandedRanges: [{ bandedRangeId: 1 }],
+          basicFilter: tabs.get(title)!.filter ? { range: {} } : undefined,
           conditionalFormats: tabs.get(title)!.rules.map((f) => ({
             booleanRule: { condition: { values: [{ userEnteredValue: f }] } },
           })),
@@ -127,7 +143,7 @@ function fakeSheets(
   );
   const ids = (tab: string) =>
     tabs.get(tab)!.rows.map((r) => String(r[0]).replace(/^'/, ""));
-  return { tabs, ids, batches };
+  return { tabs, ids, batches, written };
 }
 
 const HEADER = [...TABS.Transactions];
@@ -176,7 +192,14 @@ describe("opening the app", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const g = fakeSheets({
       Transactions: {
-        rows: [row("t_3"), row("t_4"), row("t_1"), row("t_2"), HEADER, row("t_0")],
+        rows: [
+          row("t_3"),
+          row("t_4"),
+          row("t_1"),
+          row("t_2"),
+          HEADER,
+          row("t_0"),
+        ],
         hiddenA: true,
         frozen: 5,
       },
@@ -184,8 +207,18 @@ describe("opening the app", () => {
     });
     const { tabs } = await ensureSheet("token", "sheet");
     expect(tabs.every((t) => t.state === "ok")).toBe(true);
-    expect(g.ids("Transactions")).toEqual(["ID", "t_3", "t_4", "t_1", "t_2", "t_0"]);
-    expect(g.tabs.get("Transactions")).toMatchObject({ hiddenA: false, frozen: 1 });
+    expect(g.ids("Transactions")).toEqual([
+      "ID",
+      "t_3",
+      "t_4",
+      "t_1",
+      "t_2",
+      "t_0",
+    ]);
+    expect(g.tabs.get("Transactions")).toMatchObject({
+      hiddenA: false,
+      frozen: 1,
+    });
     expect(g.tabs.get("Shared")!.hiddenA).toBe(false);
   });
 
@@ -288,5 +321,70 @@ describe("the text colours of rows that copied the header (white on white)", () 
     });
     await ensureSheet("token", "sheet");
     expect(g.batches).toEqual([]);
+  });
+});
+
+describe("the ▾ buttons to sort and filter Transactions", () => {
+  it("are added once, to Transactions only, for the entries added later too", async () => {
+    const off = Object.fromEntries(
+      TAB_NAMES.map((t) => [t, { filter: false }]),
+    );
+    const g = fakeSheets(off);
+    await ensureSheet("token", "sheet");
+    await ensureSheet("token", "sheet");
+    const filters = g.batches.flat().filter((r) => r.setBasicFilter);
+    expect(filters).toHaveLength(1);
+    expect(filters[0].setBasicFilter.filter.range).toEqual({
+      sheetId: [...g.tabs.keys()].indexOf("Transactions"),
+      startRowIndex: 0,
+      startColumnIndex: 0,
+      endColumnIndex: HEADER.length,
+    });
+  });
+
+  it("are left out when the user rearranged the columns", async () => {
+    const rows = [["My ID", ...HEADER.slice(1)], row("t_1")];
+    const g = fakeSheets({ Transactions: { rows, filter: false } });
+    await ensureSheet("token", "sheet");
+    expect(g.batches).toEqual([]);
+  });
+});
+
+describe("the user sorts Transactions while the AI is replying", () => {
+  const change = (id: string, at: number): WriteOp => ({
+    kind: "update-transaction",
+    tx: { ...tx(id), row: at },
+  });
+  const loaded = async () => {
+    const rows = [HEADER, row("t_1"), row("t_2"), row("t_3")];
+    const g = fakeSheets({ Transactions: { rows } });
+    const store = new SheetStore("token", "sheet");
+    await store.load();
+    const sort = (...order: string[]) =>
+      g.tabs.get("Transactions")!.rows.splice(1, 9, ...order.map(row));
+    return { g, store, sort };
+  };
+
+  it("changes the right entry, wherever it is now", async () => {
+    const { g, store, sort } = await loaded();
+    await store.commit([change("t_1", 2)]);
+    sort("t_3", "t_2", "t_1");
+    await store.commit([change("t_1", 2), change("t_2", 3)]);
+    expect(g.written.map((r) => r.replace(/:.*/, ""))).toEqual([
+      "'Transactions'!A2",
+      "'Transactions'!A4",
+      "'Transactions'!A3",
+    ]);
+  });
+
+  it("writes nothing when the entry is gone or there are two", async () => {
+    const { g, store, sort } = await loaded();
+    const add: WriteOp = { kind: "add-transaction", tx: tx("t_9") };
+    sort("t_3", "t_2");
+    await expect(store.commit([add, change("t_1", 2)])).rejects.toThrow();
+    sort("t_3", "t_1", "t_1");
+    await expect(store.commit([add, change("t_1", 2)])).rejects.toThrow();
+    expect(g.written).toEqual([]);
+    expect(g.ids("Transactions")).not.toContain("t_9");
   });
 });

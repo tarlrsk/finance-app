@@ -89,6 +89,9 @@ export class SheetStore implements FinanceStore {
     private spreadsheetId: string,
   ) {}
 
+  /** The ID in each Transactions row when it was read, to find a row again that has moved since. */
+  private loadedIds = new Map<number, string>();
+
   async load(): Promise<Snapshot> {
     const ranges = [
       `'Transactions'!A2:${LAST.Transactions}`,
@@ -125,6 +128,9 @@ export class SheetStore implements FinanceStore {
       people,
       commitments,
     ] = res.valueRanges.map((v) => v.values ?? []);
+    this.loadedIds = new Map(
+      rowsOf(tx).map(([cells, row]) => [row, text(cells[0])]),
+    );
     return {
       transactions: rowsOf(tx)
         .map(([cells, row]) => toTransaction(cells, row))
@@ -170,6 +176,9 @@ export class SheetStore implements FinanceStore {
     const sheetIds = deletes.length
       ? await this.checkDeletes(deletes)
       : undefined;
+    const rowNow = ops.some((o) => o.kind === "update-transaction")
+      ? await this.transactionRows()
+      : (row: number) => row;
     const updates: { range: string; values: Cell[][] }[] = [];
     const adds: Record<WritableTab, Cell[][]> = {
       Transactions: [],
@@ -193,7 +202,7 @@ export class SheetStore implements FinanceStore {
         case "update-transaction":
           if (!op.tx.row) throw new Error(`transaction ${op.tx.id} has no row`);
           updates.push({
-            range: `'Transactions'!A${op.tx.row}:${LAST.Transactions}${op.tx.row}`,
+            range: `'Transactions'!A${rowNow(op.tx.row)}:${LAST.Transactions}${rowNow(op.tx.row)}`,
             values: [transactionCells(op.tx)],
           });
           break;
@@ -349,7 +358,7 @@ export class SheetStore implements FinanceStore {
     // Deletes last, bottom row first, so the row numbers used above (and below) stay right. New rows that
     // went in above a row to delete have pushed it down.
     if (deletes.length && sheetIds) {
-      const rowNow = (d: (typeof deletes)[number]) => {
+      const deleteAt = (d: (typeof deletes)[number]) => {
         const a = added.get(d.tab);
         return a && a.first <= d.row! ? d.row! + a.count : d.row!;
       };
@@ -360,8 +369,8 @@ export class SheetStore implements FinanceStore {
             range: {
               sheetId: sheetIds.get(d.tab),
               dimension: "ROWS",
-              startIndex: rowNow(d) - 1,
-              endIndex: rowNow(d),
+              startIndex: deleteAt(d) - 1,
+              endIndex: deleteAt(d),
             },
           },
         }));
@@ -378,6 +387,34 @@ export class SheetStore implements FinanceStore {
         this.spreadsheetId,
         above.map(([tab]) => tab as WritableTab),
       );
+  }
+
+  /**
+   * Where each Transactions row read by load() is now: the user can sort the tab (▾ on a column) while the AI
+   * is replying. Throws when a row can't be told for sure, so nothing is written over another entry.
+   */
+  private async transactionRows(): Promise<(row: number) => number> {
+    const loaded = this.loadedIds;
+    if (!loaded.size) return (row) => row; // nothing was read through this store
+    const range = encodeURIComponent("'Transactions'!A2:A");
+    const res = await google<{ values?: Cell[][] }>(
+      this.accessToken,
+      `${SHEETS}/${this.spreadsheetId}/values/${range}?valueRenderOption=UNFORMATTED_VALUE`,
+    );
+    const now = new Map(
+      rowsOf(res.values ?? []).map(([cells, row]) => [row, text(cells[0])]),
+    );
+    if ([...loaded].every(([row, id]) => now.get(row) === id))
+      return (row) => row;
+    return (row) => {
+      const id = loaded.get(row);
+      const at = [...now].filter(([, x]) => x === id).map(([r]) => r);
+      if (!id || at.length !== 1)
+        throw new Error(
+          `row ${row} of Transactions moved and can't be found for sure; nothing written`,
+        );
+      return at[0];
+    };
   }
 
   /** Reads each row to delete again and returns the tabs' sheet ids; throws if any row changed. */

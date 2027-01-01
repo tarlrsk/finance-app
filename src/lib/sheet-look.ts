@@ -216,6 +216,23 @@ export function lookRequests(tab: TabName, sheetId: number): Request[] {
   return requests;
 }
 
+/** Tabs with a ▾ on every column, to sort and filter without knowing how Google Sheets works. */
+export const WITH_FILTER: readonly TabName[] = ["Transactions"];
+
+export const filterRequest = (tab: TabName, sheetId: number): Request => ({
+  setBasicFilter: {
+    filter: {
+      // No last row: entries added later are in it too.
+      range: {
+        sheetId,
+        startRowIndex: 0,
+        startColumnIndex: 0,
+        endColumnIndex: TABS[tab].length,
+      },
+    },
+  },
+});
+
 export type Rule = {
   booleanRule?: { condition?: { values?: { userEnteredValue?: string }[] } };
 };

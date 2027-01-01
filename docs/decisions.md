@@ -666,3 +666,10 @@ Most likely cause, from the code (not measured on an iPhone): Safari redrew the 
 **2027-01-01 · Thinking stays folded while waiting** — by: user
 It opened by itself during every reply, which was annoying. Now one line ("Working · 1 step") until tapped; what is being done right now still
 shows next to the dots.
+
+**2027-01-01 · ▾ buttons to sort and filter the Transactions tab** — by: user (asked), claude (how)
+New entries go at the bottom, so the tab is in the order they were saved, not by date. The user wants to sort it themselves.
+- Google's basic filter, added when the app opens. Not a Table: Google's docs don't say how one goes with the app's colours and the way it adds
+  rows. Left alone when the user has a filter, made it a table, or rearranged the columns. If they remove it, it comes back.
+- Sorting there really moves rows, and the app changes an entry by row number. So it now reads the IDs again right before changing entries
+  and follows one that moved; if it can't tell which row it is, nothing is written. Deletes already checked this.

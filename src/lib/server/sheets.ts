@@ -4,6 +4,8 @@ import {
   NARROW,
   hasOldLook,
   lookRepairRequests,
+  WITH_FILTER,
+  filterRequest,
   lookRequests,
   type Rule,
 } from "@/lib/sheet-look";
@@ -440,6 +442,8 @@ type SheetMeta = {
       gridProperties?: { frozenRowCount?: number };
     };
     bandedRanges?: unknown[];
+    basicFilter?: unknown;
+    tables?: unknown[];
     conditionalFormats?: Rule[];
     data?: { columnMetadata?: { hiddenByUser?: boolean }[] }[];
   }[];
@@ -450,7 +454,7 @@ function sheetMeta(
   spreadsheetId: string,
 ): Promise<SheetMeta> {
   const fields =
-    "sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties.frozenRowCount,sheets.bandedRanges.bandedRangeId,sheets.conditionalFormats,sheets.data.columnMetadata.hiddenByUser";
+    "sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties.frozenRowCount,sheets.bandedRanges.bandedRangeId,sheets.basicFilter.range,sheets.tables.tableId,sheets.conditionalFormats,sheets.data.columnMetadata.hiddenByUser";
   return google<SheetMeta>(
     accessToken,
     `${SHEETS}/${spreadsheetId}?fields=${encodeURIComponent(fields)}`,
@@ -461,7 +465,8 @@ function sheetMeta(
  * Gives the app's tabs their look (sheet-look.ts) once: a tab without banding hasn't had it yet. The text
  * colours and formats are put back in a tab with the first version's look (once), and in the tabs whose
  * header was just `moved` back to row 1: the rows that were above it copied the header's style and are
- * outside the rules. Only formatting, so a failure is logged and the app still opens.
+ * outside the rules. Transactions also gets its ▾ buttons, unless the user has a filter or made it a table.
+ * Only formatting, so a failure is logged and the app still opens.
  */
 async function styleTabs(
   accessToken: string,
@@ -480,16 +485,27 @@ async function styleTabs(
         ? lookRepairRequests(tab, sheetId, s.conditionalFormats)
         : [];
     });
-  if (!requests.length) return;
-  try {
-    await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
-      method: "POST",
-      body: JSON.stringify({ requests }),
-    });
-  } catch (err) {
-    console.error(
-      "sheet look not applied",
-      err instanceof Error ? err.message : err,
-    );
+  const filters = meta.sheets
+    .filter((s) => !s.basicFilter && !s.tables?.length)
+    .map((s) => ({
+      tab: s.properties.title as TabName,
+      sheetId: s.properties.sheetId,
+    }))
+    .filter(({ tab }) => WITH_FILTER.includes(tab) && !skip.includes(tab))
+    .map(({ tab, sheetId }) => filterRequest(tab, sheetId));
+  // Each on its own: Google does all of a batch or nothing.
+  for (const batch of [requests, filters]) {
+    if (!batch.length) continue;
+    try {
+      await google(accessToken, `${SHEETS}/${spreadsheetId}:batchUpdate`, {
+        method: "POST",
+        body: JSON.stringify({ requests: batch }),
+      });
+    } catch (err) {
+      console.error(
+        "sheet look not applied",
+        err instanceof Error ? err.message : err,
+      );
+    }
   }
 }
