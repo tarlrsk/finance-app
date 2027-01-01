@@ -88,6 +88,9 @@ const SUGGESTIONS = [
   "How much can I spend today?",
 ];
 
+/** For buttons used while typing: a tap would take the focus from the text box, which closes the keyboard. */
+const keepKeyboard = (e: React.MouseEvent) => e.preventDefault();
+
 const COPY_MS = 15 * 60_000; // how long the server keeps a finished reply (reply-copy.ts)
 
 /** The server refused the message, or it never left the phone: there is no reply to look for. */
@@ -384,7 +387,6 @@ export function Chat({
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-     
   }, [email]);
   useEffect(() => {
     messagesRef.current = messages;
@@ -1111,6 +1113,7 @@ export function Chat({
           <button
             type="button"
             aria-label="Go to the newest message"
+            onMouseDown={keepKeyboard}
             tabIndex={awayFromBottom ? 0 : -1}
             aria-hidden={!awayFromBottom}
             onClick={() => {
@@ -1151,6 +1154,7 @@ export function Chat({
                 <button
                   type="button"
                   aria-label="Stop this list and the for-now notes"
+                  onMouseDown={keepKeyboard}
                   disabled={streaming}
                   onClick={() =>
                     void send("หยุดไล่รายการนี้ก่อน", undefined, undefined, true)
@@ -2200,6 +2204,7 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
     <button
       onClick={onClick}
       aria-label="Remove"
+      onMouseDown={keepKeyboard}
       className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-foreground/70 text-xs text-background hover:bg-foreground before:absolute before:-inset-3 before:content-['']"
     >
       ×
