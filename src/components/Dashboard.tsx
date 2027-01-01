@@ -12,6 +12,7 @@ import type { Dashboard as Data } from "@/lib/finance/dashboard";
 
 const cacheKey = (email: string) =>
   `finance-chat:v1:dashboard:${email.toLowerCase()}`;
+const GLIDE_MS = 450;
 const PULL_TO_REFRESH = 64; // px pulled to refresh
 const PULL_HOLD = 48; // px the page stays down while it loads
 
@@ -140,8 +141,10 @@ export function Dashboard({
   const moveTo = (y: number, animate: boolean) => {
     const el = pullRef.current;
     if (!el) return;
+    // A layer of its own from the first move until it is back: it only slides, nothing is drawn again.
+    if (y) el.style.willChange = "transform";
     el.style.transition = animate
-      ? "transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1)"
+      ? `transform ${GLIDE_MS}ms cubic-bezier(0.2, 0.9, 0.3, 1)`
       : "none";
     el.style.transform = y ? `translateY(${y}px)` : "";
   };
@@ -151,14 +154,19 @@ export function Dashboard({
     s.style.opacity = String(p);
     s.style.transform = `rotate(${p * 270}deg)`;
   };
-  // Loaded: the page glides back up (after a short spin, so it doesn't snap).
+  // Loaded, and the new numbers are on the page: it glides back up (after a short spin, so it doesn't snap).
+  // Only then does React render again, so nothing else happens during the glide.
   useEffect(() => {
     if (!refreshing || loading) return;
+    let done: ReturnType<typeof setTimeout>;
     const t = setTimeout(() => {
-      setRefreshing(false);
       moveTo(0, true);
+      done = setTimeout(() => setRefreshing(false), GLIDE_MS);
     }, 350);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(done);
+    };
   }, [refreshing, loading]);
 
   // The month asked for, if it has loaded. Never another month's numbers under this month's name: until
@@ -199,7 +207,15 @@ export function Dashboard({
       >
         {/* Room for the floating top controls (Chat sets --top-h). */}
         <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
-        <div ref={pullRef} className="relative">
+        <div
+          ref={pullRef}
+          className="relative"
+          onTransitionEnd={(e) => {
+            const el = e.currentTarget;
+            if (e.target === el && !el.style.transform)
+              el.style.willChange = "";
+          }}
+        >
           <div
             className="absolute inset-x-0 -top-11 flex h-11 items-center justify-center text-subtle"
             aria-hidden

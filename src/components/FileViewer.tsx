@@ -33,7 +33,7 @@ export function FileViewer({
   const [bare, setBare] = useState(false); // the buttons are hidden
   const [page, setPage] = useState({ at: 1, count: 0 });
   const leaving = useRef(false);
-  const close = async () => {
+  const close = async (ms?: number) => {
     if (!track.current || !shade.current || leaving.current) return;
     leaving.current = true;
     setBare(true);
@@ -42,10 +42,11 @@ export function FileViewer({
       track.current,
       shade.current,
       zoomed ? null : tileOf(files[at].id),
+      ms,
     );
     ref.current?.close();
   };
-  useDragToClose(track, shade, close);
+  useDragToClose(track, shade, (ms) => void close(ms));
 
   useLayoutEffect(() => {
     // No close() on the way out: leaving the page closes it, and its close event would call onClose again.
@@ -88,7 +89,7 @@ export function FileViewer({
     >
       <div
         ref={shade}
-        className={`absolute inset-0 ${statement ? "bg-[#1c1c1e]" : "bg-black"}`}
+        className={`absolute inset-0 will-change-[opacity] ${statement ? "bg-[#1c1c1e]" : "bg-black"}`}
       />
       <div
         ref={track}
@@ -101,7 +102,7 @@ export function FileViewer({
             ),
           );
         }}
-        className="absolute inset-0 flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none]"
+        className="absolute inset-0 flex will-change-transform snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none]"
       >
         {files.map((f, i) =>
           f.kind === "statement" ? (

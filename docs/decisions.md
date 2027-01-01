@@ -648,3 +648,10 @@ Every file was cropped into the same narrow box, and the viewer was a plain page
 - Opening and closing (the user asked for it to be fast): a photo grows out of its small picture in 0.24 s and goes back into it in 0.2 s
   (`fly.ts`). The small picture shows at once and the sharp one replaces it, for a PDF's first page too. Zoomed in, or with "reduce motion"
   on, it only fades.
+
+**2027-01-01 · Smoother drags (refresh, sheets, viewer)** — by: user (said they felt laggy), claude (how)
+Most likely cause, from the code (not measured on an iPhone): Safari redrew the whole page or sheet for every finger move.
+- What moves has its own layer (`will-change`): the Overview only from the first pull until it is back, sheets and the viewer while open.
+- The Overview glides back before React renders again. Letting go carries on at the finger's speed (`swipe.ts`, 0.13-0.24 s).
+- The glass blur and the sheet's shadow stay (the user doesn't want to lose the look). If it is still laggy: drop the shadow while
+  dragging, then the blur. Not ours to fix: Low Power Mode (about 30 frames a second), and web apps usually get 60 where native apps get 120.

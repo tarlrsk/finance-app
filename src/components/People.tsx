@@ -488,13 +488,13 @@ function PersonSheet({
         type="button"
         aria-label="Close"
         onClick={onClose}
-        className="fade-in absolute inset-0 cursor-default bg-black/30"
+        className="fade-in will-change-[opacity] absolute inset-0 cursor-default bg-black/30"
       />
       <div
         ref={sheetRef}
         role="dialog"
         aria-label={p.name}
-        className="sheet-in absolute overscroll-contain [&>*]:shrink-0 inset-x-0 bottom-0 mx-auto flex h-[85dvh] max-w-2xl flex-col gap-3.5 overflow-y-auto rounded-t-[30px] bg-background px-[18px] pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgb(0_0_0/0.15)]"
+        className="sheet-in will-change-transform absolute overscroll-contain [&>*]:shrink-0 inset-x-0 bottom-0 mx-auto flex h-[85dvh] max-w-2xl flex-col gap-3.5 overflow-y-auto rounded-t-[30px] bg-background px-[18px] pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgb(0_0_0/0.15)]"
       >
         <div
           aria-hidden

@@ -75,7 +75,7 @@ export function CategorySheet({
         tabIndex={-1}
         aria-label="Close"
         onClick={onClose}
-        className="fade-in absolute inset-0 cursor-default bg-black/30"
+        className="fade-in will-change-[opacity] absolute inset-0 cursor-default bg-black/30"
       />
       <div
         ref={sheetRef}
@@ -83,7 +83,7 @@ export function CategorySheet({
         aria-modal="true"
         aria-label={category}
         tabIndex={-1}
-        className="sheet-in absolute inset-x-0 bottom-0 mx-auto flex h-[88dvh] max-w-2xl flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-[30px] bg-background px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-sm shadow-[0_-8px_30px_rgb(0_0_0/0.15)] outline-none [&>*]:shrink-0"
+        className="sheet-in will-change-transform absolute inset-x-0 bottom-0 mx-auto flex h-[88dvh] max-w-2xl flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-[30px] bg-background px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-sm shadow-[0_-8px_30px_rgb(0_0_0/0.15)] outline-none [&>*]:shrink-0"
       >
         <div
           aria-hidden

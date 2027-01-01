@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { closes, restMs, speedMeter } from "@/components/swipe";
 
 /**
  * Pull a full-screen picture down to close it: it follows the finger and gets smaller while the dark behind it
@@ -9,7 +10,7 @@ import { useEffect, useRef } from "react";
 export function useDragToClose(
   stage: React.RefObject<HTMLElement | null>,
   shade: React.RefObject<HTMLElement | null>,
-  onClose: () => void,
+  onClose: (ms: number) => void, // how long the way out should take, at the speed of the finger
 ) {
   const close = useRef(onClose);
   useEffect(() => {
@@ -18,12 +19,14 @@ export function useDragToClose(
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
-    let from: { x: number; y: number; at: number } | null = null;
+    let from: { x: number; y: number } | null = null;
+    let height = 1;
+    const meter = speedMeter();
     let pulling = false;
     let dx = 0;
     let dy = 0;
     const move = (x: number, y: number) => {
-      const far = Math.min(1, Math.max(0, y) / el.clientHeight);
+      const far = Math.min(1, Math.max(0, y) / height);
       el.style.transform =
         x || y ? `translate(${x}px, ${y}px) scale(${1 - far * 0.4})` : "";
       if (shade.current) shade.current.style.opacity = String(1 - far);
@@ -39,12 +42,15 @@ export function useDragToClose(
       if (e.touches.length !== 1 || t?.closest("form")) return;
       if (!box || box.hasAttribute("data-zoomed") || box.scrollTop > 0) return;
       const { clientX: x, clientY: y } = e.touches[0];
-      from = { x, y, at: e.timeStamp };
+      from = { x, y };
+      height = el.clientHeight;
+      meter.start(y, e.timeStamp);
     };
     const onMove = (e: TouchEvent) => {
       if (!from) return;
       dx = e.touches[0].clientX - from.x;
       dy = e.touches[0].clientY - from.y;
+      meter.move(e.touches[0].clientY, e.timeStamp);
       if (!pulling) {
         if (!dx && !dy) return;
         if (!e.cancelable || dy <= Math.abs(dx)) {
@@ -61,11 +67,10 @@ export function useDragToClose(
       from = null;
       if (!pulling || !start) return;
       pulling = false;
-      const speed = dy / Math.max(1, e.timeStamp - start.at); // px per ms
-      const out =
-        e.type === "touchend" && (dy > 110 || (dy > 30 && speed > 0.5));
+      const speed = meter.speed(e.timeStamp);
+      const out = e.type === "touchend" && closes(dy, speed, 110);
       // From here on it is the same way out as ✕ (back into the chat), starting where the finger left it.
-      if (out) return close.current();
+      if (out) return close.current(restMs(height - dy, speed));
       const ease = "200ms ease-out";
       el.style.transition = `transform ${ease}`;
       if (shade.current) shade.current.style.transition = `opacity ${ease}`;

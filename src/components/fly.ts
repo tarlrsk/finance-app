@@ -97,6 +97,7 @@ export async function flyOut(
   stage: HTMLElement,
   shade: HTMLElement,
   tile: HTMLElement | null, // null: nowhere to go back to (zoomed in)
+  ms = CLOSE_MS,
 ) {
   const now = getComputedStyle(stage);
   const from = {
@@ -107,7 +108,7 @@ export async function flyOut(
   const dark = getComputedStyle(shade).opacity;
   const pulled = !!stage.style.transform;
   const o = {
-    duration: CLOSE_MS,
+    duration: ms,
     easing: EASE,
     fill: "forwards" as const,
   };
