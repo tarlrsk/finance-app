@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 const MAX_ZOOM = 4;
 const TAP_ZOOM = 2.5;
+const SECOND_TAP_MS = 260; // also how long a single tap waits before it counts
 
 /**
  * Zoom for the file viewer: pinch, double-tap, or a trackpad pinch. The point under the fingers
@@ -35,8 +36,26 @@ export function usePinchZoom(onTap?: () => void) {
     setZoomed(to > 1);
   }
 
-  const toggleAt = (x: number, y: number) =>
+  /** In or out, gliding there: the real size is set at once and the old one shown shrinking or growing to it. */
+  const toggleAt = (x: number, y: number) => {
+    const el = content.current;
+    const before = el?.getBoundingClientRect();
     zoomTo(zoom.current > 1 ? 1 : TAP_ZOOM, x, y);
+    if (!el || !before) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const after = el.getBoundingClientRect();
+    const origin = { transformOrigin: "0 0" };
+    el.animate(
+      [
+        {
+          ...origin,
+          transform: `translate(${before.left - after.left}px, ${before.top - after.top}px) scale(${before.width / after.width})`,
+        },
+        { ...origin, transform: "none" },
+      ],
+      { duration: 220, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+    );
+  };
 
   const latest = useRef({ zoomTo, toggleAt, onTap });
   useEffect(() => {
@@ -82,6 +101,7 @@ export function usePinchZoom(onTap?: () => void) {
         return;
       }
       tapStart = lastTap = null;
+      el.getAnimations().forEach((a) => a.finish()); // measure the real place
       if (e.touches.length !== 2 || pinch) return;
       e.preventDefault();
       const f = read(e.touches);
@@ -125,7 +145,11 @@ export function usePinchZoom(onTap?: () => void) {
         lastTap = null;
         return;
       }
-      if (lastTap && e.timeStamp - lastTap.at < 350 && near(lastTap, 40)) {
+      if (
+        lastTap &&
+        e.timeStamp - lastTap.at < SECOND_TAP_MS &&
+        near(lastTap, 40)
+      ) {
         lastTap = null;
         e.preventDefault(); // or a dblclick follows and undoes it
         latest.current.toggleAt(x, y);
@@ -133,7 +157,8 @@ export function usePinchZoom(onTap?: () => void) {
         lastTap = { x, y, at: e.timeStamp };
         const inForm =
           e.target instanceof Element && e.target.closest("form, button");
-        if (!inForm) single = setTimeout(() => latest.current.onTap?.(), 350);
+        if (!inForm)
+          single = setTimeout(() => latest.current.onTap?.(), SECOND_TAP_MS);
       }
     };
     // A computer: double-click, or a trackpad pinch (browsers send it as ctrl + wheel).

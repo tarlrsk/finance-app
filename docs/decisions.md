@@ -645,3 +645,6 @@ Every file was cropped into the same narrow box, and the viewer was a plain page
   the text box uses the same pieces.
 - Viewer: dark, full screen. Swipe sideways between the photos of a message, down to close; pinch or double-tap to zoom; a tap hides the
   buttons. A PDF shows its name and "Page 2 of 6". The "Zoom in" button is gone. With a mouse there are ‹ › buttons.
+- Opening and closing (the user asked for it to be fast): a photo grows out of its small picture in 0.24 s and goes back into it in 0.2 s
+  (`fly.ts`). The small picture shows at once and the sharp one replaces it, for a PDF's first page too. Zoomed in, or with "reduce motion"
+  on, it only fades.

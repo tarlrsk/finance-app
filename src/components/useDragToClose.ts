@@ -64,15 +64,15 @@ export function useDragToClose(
       const speed = dy / Math.max(1, e.timeStamp - start.at); // px per ms
       const out =
         e.type === "touchend" && (dy > 110 || (dy > 30 && speed > 0.5));
+      // From here on it is the same way out as ✕ (back into the chat), starting where the finger left it.
+      if (out) return close.current();
       const ease = "200ms ease-out";
       el.style.transition = `transform ${ease}`;
       if (shade.current) shade.current.style.transition = `opacity ${ease}`;
-      if (out) move(dx, el.clientHeight);
-      else move(0, 0);
+      move(0, 0);
       window.setTimeout(() => {
         el.style.transition = "";
         if (shade.current) shade.current.style.transition = "";
-        if (out) close.current();
       }, 200);
     };
     el.addEventListener("touchstart", onStart, { passive: true });

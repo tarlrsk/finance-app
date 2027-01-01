@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PdfPasswordForm } from "@/components/PdfPasswordForm";
+import { flyIn, flyOut, tileOf } from "@/components/fly";
 import { useDragToClose } from "@/components/useDragToClose";
 import { usePinchZoom } from "@/components/usePinchZoom";
 import type { SentFile } from "@/lib/client/chat-store";
@@ -31,15 +32,30 @@ export function FileViewer({
   const [at, setAt] = useState(start);
   const [bare, setBare] = useState(false); // the buttons are hidden
   const [page, setPage] = useState({ at: 1, count: 0 });
-  const close = () => ref.current?.close();
+  const leaving = useRef(false);
+  const close = async () => {
+    if (!track.current || !shade.current || leaving.current) return;
+    leaving.current = true;
+    setBare(true);
+    const zoomed = track.current.children[at]?.hasAttribute("data-zoomed");
+    await flyOut(
+      track.current,
+      shade.current,
+      zoomed ? null : tileOf(files[at].id),
+    );
+    ref.current?.close();
+  };
   useDragToClose(track, shade, close);
 
   useLayoutEffect(() => {
     // No close() on the way out: leaving the page closes it, and its close event would call onClose again.
     if (!ref.current?.open) ref.current?.showModal();
     const el = track.current;
-    if (el) el.scrollLeft = start * el.clientWidth;
-  }, [start]);
+    if (!el || !shade.current) return;
+    el.scrollLeft = start * el.clientWidth;
+    flyIn(el, shade.current, tileOf(files[start].id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it opens
+  }, []);
 
   const go = (to: number) => {
     const el = track.current;
@@ -56,13 +72,17 @@ export function FileViewer({
     <dialog
       ref={ref}
       onClose={onClose}
+      onCancel={(e) => {
+        e.preventDefault(); // Esc, Android's back: the same way out as ✕
+        void close();
+      }}
       onKeyDown={(e) => {
         if (e.target instanceof HTMLInputElement) return;
         if (e.key === "ArrowLeft") go(at - 1);
         if (e.key === "ArrowRight") go(at + 1);
       }}
       aria-label={files[at].name}
-      className="fade-in m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-transparent text-white outline-none"
+      className="m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-transparent text-white outline-none backdrop:bg-transparent"
     >
       <div
         ref={shade}
@@ -102,11 +122,11 @@ export function FileViewer({
       </div>
 
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] ${fade}`}
+        className={`fade-in pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] ${fade}`}
       >
         <button
           type="button"
-          onClick={close}
+          onClick={() => void close()}
           aria-label="Close"
           className={`${GLASS} flex size-11 shrink-0 items-center justify-center rounded-full ${bare ? "" : "pointer-events-auto"}`}
         >
@@ -154,7 +174,7 @@ export function FileViewer({
             type="button"
             onClick={() => go(at + by)}
             aria-label={by < 0 ? "Previous photo" : "Next photo"}
-            className={`${GLASS} absolute top-1/2 hidden size-11 -translate-y-1/2 items-center justify-center rounded-full pointer-fine:flex ${
+            className={`${GLASS} ${fade} fade-in absolute top-1/2 hidden size-11 -translate-y-1/2 items-center justify-center rounded-full pointer-fine:flex ${
               by < 0 ? "left-3" : "right-3"
             } ${files[at + by] ? "" : "invisible"}`}
           >
@@ -190,6 +210,7 @@ function Photo({
   const { scroller, content, zoomed, reset } = usePinchZoom(onTap);
   const [url, setUrl] = useState("");
   const [gone, setGone] = useState(false);
+  const [thumb] = useState(() => tileOf(file.id)?.querySelector("img")?.src);
   const id = file.id!;
   useEffect(() => {
     if (!near) return;
@@ -224,16 +245,22 @@ function Photo({
     >
       <div
         ref={content}
-        className="flex h-[calc(100%*var(--zoom,1))] w-[calc(100%*var(--zoom,1))] items-center justify-center"
+        className="relative flex h-[calc(100%*var(--zoom,1))] w-[calc(100%*var(--zoom,1))] items-center justify-center"
       >
-        {url && (
-          // eslint-disable-next-line @next/next/no-img-element -- a copy on this phone (blob: URL)
-          <img
-            src={url}
-            alt={file.name}
-            draggable={false}
-            className="size-full object-contain"
-          />
+        {/* The chat's small picture is there at once; the sharp one covers it when it is ready. */}
+        {[thumb, url].map(
+          (src, i) =>
+            src && (
+              // eslint-disable-next-line @next/next/no-img-element -- a copy on this phone (blob: URL)
+              <img
+                key={i}
+                src={src}
+                alt={i || !url ? file.name : ""}
+                decoding={i ? "async" : "sync"}
+                draggable={false}
+                className="absolute inset-0 size-full object-contain"
+              />
+            ),
         )}
         {gone && <Gone />}
       </div>
@@ -262,6 +289,7 @@ function Pdf({
   const [password, setPassword] = useState<{ text: string }>(); // a new object per try, so the same one can be tried again
   const [ask, setAsk] = useState<"needed" | "wrong" | null>(null);
   const [error, setError] = useState("");
+  const [thumb] = useState(() => tileOf(file.id)?.querySelector("img")?.src);
   const id = file.id!;
 
   useEffect(() => {
@@ -314,6 +342,11 @@ function Pdf({
         ref={content}
         className="mx-auto w-[calc(min(100%,48rem)*var(--zoom,1))]"
       >
+        {/* The first page, small, until the sharp one is ready. */}
+        {!pages.length && thumb && !ask && !error && (
+          // eslint-disable-next-line @next/next/no-img-element -- a copy on this phone (blob: URL)
+          <img src={thumb} alt="" className="block w-full" />
+        )}
         {pages.map((url, i) => (
           // eslint-disable-next-line @next/next/no-img-element -- a copy on this phone (blob: URL)
           <img

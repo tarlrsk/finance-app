@@ -105,6 +105,8 @@ function Photo({
       onClick={onOpen}
       disabled={!url}
       aria-label={`Open photo ${file.name}`}
+      data-file={file.id} // where the viewer's photo comes from and goes back to (fly.ts)
+      data-fly={alone ? "middle" : "top"}
       // The height is fixed from the start, so the chat doesn't jump when the picture arrives.
       className={
         alone
@@ -142,6 +144,7 @@ function StatementCard({
       onClick={onOpen}
       disabled={typeof copy !== "object"}
       aria-label={`Open ${file.name}`}
+      data-file={file.id}
       className="flex w-72 max-w-full items-center gap-3 rounded-2xl rounded-br-md bg-muted p-2 pr-4 text-left"
     >
       <PageThumb url={typeof copy === "object" ? copy.url : undefined} />
