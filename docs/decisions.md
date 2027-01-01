@@ -673,3 +673,11 @@ New entries go at the bottom, so the tab is in the order they were saved, not by
   rows. Left alone when the user has a filter, made it a table, or rearranged the columns. If they remove it, it comes back.
 - Sorting there really moves rows, and the app changes an entry by row number. So it now reads the IDs again right before changing entries
   and follows one that moved; if it can't tell which row it is, nothing is written. Deletes already checked this.
+
+**2027-01-01 · Unclear or misspelled messages: Haiku decides "simple or hard?"** — by: user (approved), claude (how)
+The words in `notes.ts` can't know every typo, and a simple question they missed went to Sonnet ($0.08-0.12 instead of under $0.005).
+- Words still decide when they are clear, with no wait. Else Haiku sees only the message and the end of the last reply, and says one word
+  (`triage.ts`). Hard, unsure, an error or more than 2 s = Sonnet. Its cost is part of the reply's cost.
+- Changing or deleting saved records, and what is left of this month, count as hard.
+- A wish with an amount ("อยากเก็บเงิน 50000 ทำไงดี") was taken for a note and went to Haiku; now it is checked too.
+- Measured (`tests-ai/triage.ai.ts`, 41 messages, most misspelled, 3 runs): no wrong answer from the check, 0.6 s on average, 0.73 s at most, $0.00005 each.

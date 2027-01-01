@@ -13,7 +13,7 @@ import {
   findExactRule,
   findMatchingRule,
   parseQuickNote,
-  routeMessage,
+  clearRoute,
 } from "@/lib/finance/notes";
 import { monthTotals, searchTransactions } from "@/lib/finance/queries";
 import { Session } from "@/lib/finance/session";
@@ -138,48 +138,48 @@ describe("routing", () => {
     ["ใครติดเงินอยู่บ้าง", "haiku"],
     ["Who owes me?", "haiku"],
     // Close to those, but it takes thinking, or the answer isn't in the sheet.
-    ["เดือนนี้เหลือเงินเท่าไหร่", "sonnet"],
-    ["เงินเหลือพอถึงสิ้นเดือนไหม", "sonnet"],
-    ["งบเหลือใช้ได้วันละเท่าไหร่", "sonnet"],
-    ["ตั้งงบอาหารเท่าไหร่ดี", "sonnet"],
+    ["เดือนนี้เหลือเงินเท่าไหร่", undefined],
+    ["เงินเหลือพอถึงสิ้นเดือนไหม", undefined],
+    ["งบเหลือใช้ได้วันละเท่าไหร่", undefined],
+    ["ตั้งงบอาหารเท่าไหร่ดี", undefined],
     ["จ่ายค่าเน็ตยังไง", "sonnet"],
-    ["เดือนนี้จ่ายบัตรหรือโอนพ่อก่อน จ่ายอะไรดี", "sonnet"],
-    ["ค่าตั๋วไปญี่ปุ่นเท่าไหร่", "sonnet"],
-    ["ราคาทองวันนี้เท่าไหร่", "sonnet"],
-    ["เดือนนี้ใช้เยอะกว่าเดือนที่แล้วไหม", "sonnet"],
+    ["เดือนนี้จ่ายบัตรหรือโอนพ่อก่อน จ่ายอะไรดี", undefined],
+    ["ค่าตั๋วไปญี่ปุ่นเท่าไหร่", undefined],
+    ["ราคาทองวันนี้เท่าไหร่", undefined],
+    ["เดือนนี้ใช้เยอะกว่าเดือนที่แล้วไหม", undefined],
     ["ทำไมเดือนที่แล้วใช้เยอะ", "sonnet"],
     // Anything more than that number stays on Sonnet.
     ["เดือนนี้ใช้ไปเท่าไหร่แล้ว ควรลดตรงไหน", "sonnet"],
     ["เดือนนี้ใช้ไปเท่าไหร่ เทียบกับเดือนที่แล้ว", "sonnet"],
-    ["ใช้ได้อีกวันละเท่าไหร่", "sonnet"],
-    ["เดือนหน้าจะใช้เท่าไหร่", "sonnet"],
+    ["ใช้ได้อีกวันละเท่าไหร่", undefined],
+    ["เดือนหน้าจะใช้เท่าไหร่", undefined],
     ["How much should I spend on food?", "sonnet"],
-    ["How much can I spend this week?", "sonnet"],
+    ["How much can I spend this week?", undefined],
     ["How much did I spend and why is it so high?", "sonnet"],
-    ["How much more did I spend than last month?", "sonnet"],
+    ["How much more did I spend than last month?", undefined],
     ["ช่วยวางแผนเก็บเงินหน่อย", "sonnet"],
     // Asking to write a note down is a note, not a question.
     ["ช่วยจดข้าว 60", "haiku"],
     ["ช่วยบันทึกค่าไฟ 850 หน่อย", "haiku"],
-    ["ช่วยลงทุน 5000 ดีไหม", "sonnet"],
-    ["ช่วยจดข้าว 60 แล้วสรุปเดือนนี้", "sonnet"],
+    ["ช่วยลงทุน 5000 ดีไหม", undefined],
+    ["ช่วยจดข้าว 60 แล้วสรุปเดือนนี้", undefined],
     // Thanks and OK, and nothing else.
     ["ขอบคุณครับ", "haiku"],
     ["ขอบคุณมากๆ ค่ะ 🙏", "haiku"],
     ["ok thanks!", "haiku"],
     ["โอเค", "haiku"],
-    ["ขอบคุณ แล้วเดือนหน้าล่ะ", "sonnet"],
+    ["ขอบคุณ แล้วเดือนหน้าล่ะ", undefined],
     ["ok, plan my trip to Japan", "sonnet"],
-    ["ครับผมอยากเก็บเงิน", "sonnet"],
-    ["ได้เลย", "sonnet"], // "go ahead" with what was suggested
+    ["ครับผมอยากเก็บเงิน", undefined],
+    ["ได้เลย", undefined], // "go ahead" with what was suggested
   ] as const)("%s → %s", (text, route) => {
-    expect(routeMessage(text)).toBe(route);
+    expect(clearRoute(text)).toBe(route);
   });
   it("short answers to the app's question stay on Haiku, also without '?'", () => {
-    expect(routeMessage("ร้านกาแฟ", "Kopi Kaew คือร้านอะไรคะ?")).toBe("haiku");
-    expect(routeMessage("เงินสด", "ปกติจ่ายด้วยบัญชีไหนคะ")).toBe("haiku");
+    expect(clearRoute("ร้านกาแฟ", "Kopi Kaew คือร้านอะไรคะ?")).toBe("haiku");
+    expect(clearRoute("เงินสด", "ปกติจ่ายด้วยบัญชีไหนคะ")).toBe("haiku");
     expect(
-      routeMessage("ช่วยวางแผนเก็บเงินให้หน่อยได้ไหมว่าควรเริ่มยังไงดี", "บันทึกแล้ว"),
+      clearRoute("ช่วยวางแผนเก็บเงินให้หน่อยได้ไหมว่าควรเริ่มยังไงดี", "บันทึกแล้ว"),
     ).toBe("sonnet");
   });
 });

@@ -57,7 +57,7 @@ reload: the chat is still there. Sign in with an email not in `ALLOWED_EMAILS` �
 Delete the "Memory" tab in the sheet, reopen the app → it comes back (nothing else touched).
 
 ## Step 2 — quick notes with tools and rules
-- [x] Route messages: quick note → Haiku 5.5, question/advice → Sonnet 5.5 (in code, `routeMessage`)
+- [x] Route messages: quick note → Haiku 5.5, question/advice → Sonnet 5.5 (in code, `clearRoute`; unclear or misspelled → Haiku decides, `triage.ts`)
 - [x] Tools: add_transaction, update_transaction, read_month_totals, search_transactions, save_rule, save_memory
 - [x] Notes matching a saved rule logged without an AI call
 - [x] Unknown merchant → ask, answer saved as a rule; web search only for unknown merchants

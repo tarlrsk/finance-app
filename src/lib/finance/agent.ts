@@ -17,11 +17,12 @@ import {
   asksSomething,
   findExactRule,
   parseQuickNote,
-  routeMessage,
+  clearRoute,
   type Route,
 } from "@/lib/finance/notes";
 import { SYSTEM_PROMPT, buildContext, liveBlock } from "@/lib/finance/prompt";
 import { summaryBlock } from "@/lib/finance/summary";
+import { triage } from "@/lib/finance/triage";
 import { Session } from "@/lib/finance/session";
 import type { FinanceStore } from "@/lib/finance/store";
 import {
@@ -214,12 +215,14 @@ export async function runChat(input: ChatInput) {
     }
 
     // 4. Claude with tools. Photos and statements always go to Sonnet (amounts must be read exactly).
-    route = hasFiles
-      ? "sonnet"
-      : routeMessage(
-          last,
-          previous?.role === "assistant" ? previous.content : undefined,
-        );
+    const lastReply =
+      previous?.role === "assistant" ? previous.content : undefined;
+    route = hasFiles ? "sonnet" : clearRoute(last, lastReply);
+    if (!route) {
+      const asked = await triage(input.client, last, lastReply, signal);
+      route = asked.route;
+      Object.assign(usage, asked.usage); // part of what this reply cost
+    }
     send({ type: "route", route });
     await runModel(route, { ...input, today }, session, usage, await calendar);
   } catch (err) {

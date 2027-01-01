@@ -140,17 +140,31 @@ export function isLookup(text: string): boolean {
   );
 }
 
+// Surely more than a lookup, whatever else the message says.
+const HARD =
+  /ควร|ทำไม|ยังไง|อย่างไร|แนะนำ|วิเคราะห์|วางแผน|เทียบ|พยากรณ์|คาดการณ์|\b(?:why|should|advice|analy[sz]e|compare|forecast|afford|plan)\b/i;
+// An amount in a message that may not be a note: a wish, or a question word spelled another way.
+const MAYBE_NOT_A_NOTE =
+  /อยาก|ไง|ดีมั|ดีป่ะ|ดี\s*(?:ครับ|คับ|ค่ะ|คะ|อ่ะ)?$|มัย|มั๊ย|ไม๊|ป่าว|ป่ะ|เท่าไ|เท่าร|กี่|\b(?:want|can i|is it)\b/i;
+const LONG = 200;
+
 /**
- * Quick notes, simple lookups, thanks and short replies to the app's own questions go to Haiku (fast, cheap);
- * questions, advice and anything longer go to Sonnet.
+ * The model for a message whose words make it clear: quick notes, simple lookups, thanks and short replies to the
+ * app's own questions go to Haiku (fast, cheap); advice and anything long go to Sonnet. Undefined when the words
+ * don't tell (typos, unusual wording): then Haiku is asked (triage.ts).
  */
-export function routeMessage(text: string, previousAssistant?: string): Route {
+export function clearRoute(
+  text: string,
+  previousAssistant?: string,
+): Route | undefined {
   const t = text.trim().replace(WRITE_DOWN, "");
   if (t.length <= 60 && POLITE.test(t)) return "haiku";
   if (isLookup(t)) return "haiku";
-  if (QUESTION.test(t)) return "sonnet";
-  if (HAS_AMOUNT.test(t) && t.length <= 80) return "haiku";
+  if (HARD.test(t) || t.length > LONG) return "sonnet";
+  if (QUESTION.test(t)) return undefined;
+  if (HAS_AMOUNT.test(t) && t.length <= 80)
+    return MAYBE_NOT_A_NOTE.test(t) ? undefined : "haiku";
   if (previousAssistant && asksSomething(previousAssistant) && t.length <= 60)
     return "haiku";
-  return "sonnet";
+  return undefined;
 }

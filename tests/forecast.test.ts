@@ -10,7 +10,7 @@ import {
   type Snapshot,
   type Transaction,
 } from "@/lib/finance/model";
-import { routeMessage } from "@/lib/finance/notes";
+import { clearRoute } from "@/lib/finance/notes";
 import { Session } from "@/lib/finance/session";
 import { describeStep } from "@/lib/finance/steps";
 import { runTool } from "@/lib/finance/tools";
@@ -427,9 +427,9 @@ describe("what a search adds up to", () => {
 describe("routing", () => {
   it.each(["forecast เดือนนี้", "can i afford a trip", "พยากรณ์เดือนหน้า 1", "คาดการณ์ 3 เดือน"])(
     "%s goes to Sonnet",
-    (t) => expect(routeMessage(t)).toBe("sonnet"),
+    (t) => expect(clearRoute(t)).toBe("sonnet"),
   );
   it("a temple visit is still a quick note", () => {
-    expect(routeMessage("ไหว้พระ 100")).toBe("haiku");
+    expect(clearRoute("ไหว้พระ 100")).toBe("haiku");
   });
 });

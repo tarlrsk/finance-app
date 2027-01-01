@@ -46,3 +46,4 @@ next-env.d.ts
 
 # AI check costs (local)
 tests-ai/.usage.log
+tests-ai/.triage.log

@@ -35,7 +35,8 @@ each user's money data in their own Google Sheet, Claude API for replies.
 - **The GitHub repo is public.** Never read, print or commit `.env*` files (a hook blocks it), and keep
   emails, keys and sheet IDs out of code, docs and commit messages. Use `.env.example` for names.
 - **AI:** called only from route handlers. Models: Haiku 5.5 for quick notes, Sonnet 5.5 for questions,
-  advice and statements. Notes matching a saved rule are logged without an AI call.
+  advice and statements. Code picks by the words (`clearRoute`); when they don't tell (typos), Haiku is asked "simple or hard?"
+  first (`triage.ts`, 2 s at most, any problem = Sonnet). Notes matching a saved rule are logged without an AI call.
 - Chat history stays on the phone (localStorage; copies of sent files in IndexedDB); the server gets only the last 20-30 messages plus a
   running summary of the older ones (written by Haiku after a reply, kept on the phone; summary.ts); a list
   gone through one by one is kept in the Memory tab (worklist.ts).
@@ -63,6 +64,7 @@ src/lib/sheet-schema.ts     tab names + headers (single source for the sheet lay
 src/lib/finance/            pure logic, no Google: model, categories, accounts, settings (Memory keys),
                             periods (month start day), notes (parse/route/rules), people (People tab), habits (habits + clues), names (typos), queries (totals/search),
                             session (changes + write queue), tools (schemas + validation), prompt, agent (chat loop),
+                            triage (Haiku picks the model when the words don't tell),
                             statements (duplicate checks for imports: code decides, not AI), balance-check (did the AI miss a statement line?),
                             calendar (cleans up Google Calendar events, the text the AI sees),
                             forecast (will the money last: all sums in code), card-cycles (each card's cycle and last bill),
