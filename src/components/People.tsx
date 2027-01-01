@@ -351,7 +351,7 @@ function PersonLine({
           </span>
         ) : (
           <span
-            className={`font-bold tabular-nums ${isLow ? "text-[#9a6a00] dark:text-status-warning" : ""}`}
+            className={`font-bold tabular-nums ${isLow ? "text-[#8a5f00] dark:text-status-warning" : ""}`}
           >
             {isLow && <span aria-label="running low">⚠ </span>}
             {formatDollars(p.left)} left
@@ -532,7 +532,7 @@ function PersonSheet({
             ) : (
               <>
                 <div
-                  className={`text-xl font-bold tabular-nums ${isLow ? "text-[#9a6a00] dark:text-status-warning" : ""}`}
+                  className={`text-xl font-bold tabular-nums ${isLow ? "text-[#8a5f00] dark:text-status-warning" : ""}`}
                 >
                   {formatDollars(p.left)}
                 </div>

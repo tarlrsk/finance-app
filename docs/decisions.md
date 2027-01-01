@@ -362,15 +362,6 @@ call), and it had to hide for the keyboard. The switch is now a labeled segmente
 (home-bar space dropped while the keyboard is up). No logo or app name, and no bar behind the controls:
 they float (like iOS 26) over a soft fade at the top edge, so content scrolling under them fades out. Glass only on bars and controls, never on cards or amounts (readability).
 
-**2026-12-21 · Colors: warm look kept for now, iPhone-neutral ready if wanted** — by: user
-Light mode is a warm off-white page (`#f8f7f3`) with white cards, close to the Claude app. An iPhone-neutral
-version was tried and shown in pictures; the user chose to decide later. To switch, change these tokens in
-`globals.css` (and the matching page color in `layout.tsx` themeColor and `manifest.ts` background_color):
-light `--background #f2f2f7`, `--muted #e9e9ee`, `--border #e0e0e5`, `--foreground #1c1c1e`, `--subtle #6e6e73`,
-glass shadow `rgb(0 0 0 / 0.1)` and `/ 0.07`; dark `--background #000000`, `--surface #1c1c1e`, `--muted #2c2c2e`,
-`--border #38383a`, `--foreground #f5f5f7`, `--subtle #98989d`, `--seg-on #5a5a5e`. Green, chart colors and
-layout stay as they are.
-
 **2026-12-21 · Debt math in code, three ways a debt is charged, no laws in code** — by: user
 The AI decides (which type a debt is, what to advise, what to ask); code does the arithmetic (plan_debts),
 like Claude's code tool, because long interest sums done "in the head" go wrong. Three types: interest on what
@@ -681,3 +672,10 @@ The words in `notes.ts` can't know every typo, and a simple question they missed
 - Changing or deleting saved records, and what is left of this month, count as hard.
 - A wish with an amount ("อยากเก็บเงิน 50000 ทำไงดี") was taken for a note and went to Haiku; now it is checked too.
 - Measured (`tests-ai/triage.ai.ts`, 41 messages, most misspelled, 3 runs): no wrong answer from the check, 0.6 s on average, 0.73 s at most, $0.00005 each.
+
+**2027-01-01 · Colours: neutral, like the iPhone's own apps** — by: user (chose it from pictures)
+Replaces the warm look of December (cream `#f8f7f3`, brownish dark `#1d1c1a`). Light page `#f2f2f7`, dark page pure black with `#1c1c1e` cards;
+green, charts and layout are unchanged. All of it is in the tokens in `globals.css`, plus the page colour in `layout.tsx` and `manifest.ts`.
+- Small grey text is `#69696e` (not Apple's `#6e6e73`) and "running low" `#8a5f00`: easier to read on the new grey.
+- In dark mode a sheet has a thin edge line: its shadow can't be seen on black.
+- If pure black feels too strong at night: a very dark grey for `--background`.

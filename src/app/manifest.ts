@@ -8,7 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Track spending by chatting, in Thai or English.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f8f7f3",
+    background_color: "#f2f2f7",
     // No theme_color: Chrome on Android paints the bar under an installed app with it, in dark mode too
     // (a white strip). Without it that bar follows the phone; the top bar uses themeColor in layout.tsx.
     icons: [

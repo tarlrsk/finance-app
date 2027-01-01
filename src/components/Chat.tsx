@@ -1266,7 +1266,7 @@ function CreditBox({ credit }: { credit: CreditStatus }) {
         <span
           className={`text-base font-bold tabular-nums ${
             credit.left !== null && credit.left < credit.low
-              ? "text-[#9a6a00] dark:text-status-warning"
+              ? "text-[#8a5f00] dark:text-status-warning"
               : ""
           }`}
         >

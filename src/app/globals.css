@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8f7f3;
+  --background: #f2f2f7;
   --surface: #ffffff;
-  --muted: #efede6;
-  --border: #e3e0d7;
-  --foreground: #23221f;
-  --subtle: #6f6b62;
+  --muted: #e9e9ee;
+  --border: #e0e0e5;
+  --foreground: #1c1c1e;
+  --subtle: #69696e;
   --accent: #2f6f4f;
   --accent-foreground: #ffffff;
   --danger: #b3412e;
@@ -19,18 +19,18 @@
   --glass-tint: color-mix(in srgb, var(--surface) 62%, transparent);
   --glass-edge: rgb(255 255 255 / 0.8);
   --glass-shadow:
-    0 6px 24px rgb(40 35 20 / 0.12), 0 1px 3px rgb(40 35 20 / 0.08);
+    0 6px 24px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.07);
   --seg-on: var(--surface);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #1d1c1a;
-    --surface: #262522;
-    --muted: #302e2a;
-    --border: #3a3833;
-    --foreground: #ecebe6;
-    --subtle: #a29e94;
+    --background: #000000;
+    --surface: #1c1c1e;
+    --muted: #2c2c2e;
+    --border: #38383a;
+    --foreground: #f5f5f7;
+    --subtle: #98989d;
     --accent: #5fae86;
     --accent-foreground: #10241a;
     --danger: #e0806e;
@@ -38,7 +38,7 @@
     --series-2: #e76624;
     --glass-edge: rgb(255 255 255 / 0.12);
     --glass-shadow: 0 6px 24px rgb(0 0 0 / 0.45);
-    --seg-on: #45423c;
+    --seg-on: #5a5a5e;
   }
 }
 
@@ -136,8 +136,8 @@ body {
 @layer components {
   .composer .composer-box {
     box-shadow:
-      0 1px 8px rgb(40 35 20 / 0.1),
-      0 0 1px rgb(40 35 20 / 0.12);
+      0 1px 8px rgb(0 0 0 / 0.1),
+      0 0 1px rgb(0 0 0 / 0.12);
   }
   @media (prefers-color-scheme: dark) {
     .composer .composer-box {
@@ -264,6 +264,12 @@ textarea,
 }
 .fade-in {
   animation: fade-in 0.2s ease-out;
+}
+/* On a black page a black sheet's shadow can't be seen: a thin line shows where it starts. */
+@media (prefers-color-scheme: dark) {
+  .sheet-in {
+    box-shadow: 0 0 0 1px var(--border);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .pop-in,
