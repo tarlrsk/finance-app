@@ -5,6 +5,7 @@ import { nowBangkok } from "@/lib/finance/dates";
 import { calendarOf } from "@/lib/server/calendar";
 import { creditStore, thisMonth } from "@/lib/server/credit";
 import { SheetStore } from "@/lib/server/sheet-store";
+import { startCopy } from "@/lib/server/reply-copy";
 import { watchStop } from "@/lib/server/stop";
 import {
   GoogleApiError,
@@ -35,6 +36,22 @@ export async function POST(req: Request) {
     );
   }
 
+  // For when the user switches apps and the phone misses the end of the reply.
+  const credits = creditStore();
+  const copy = await startCopy(
+    {
+      kv: credits.kv ?? null,
+      person: user.access.id ?? null,
+      lock: (t) => credits.lock(t),
+      unlock: (t) => credits.unlock(t),
+    },
+    parsed.data.replyId,
+  );
+  const failed = async (err: unknown) => {
+    await copy.drop();
+    return sheetError(err);
+  };
+
   // The sheet id is normally in the sign-in cookie (set when the app opened); look it up if not.
   let spreadsheetId = user.spreadsheetId;
   try {
@@ -42,7 +59,7 @@ export async function POST(req: Request) {
       await ensureSheet(user.accessToken, undefined, { mayCreate: false })
     ).spreadsheetId;
   } catch (err) {
-    return sheetError(err);
+    return failed(err);
   }
   const store = new SheetStore(user.accessToken, spreadsheetId);
   // Read the sheet before streaming, so a Google problem becomes a clear error response.
@@ -53,12 +70,12 @@ export async function POST(req: Request) {
     // 400 = a range Google can't read, usually a tab added by an app update while the app was open
     // (tabs are checked when the app opens). Add the missing tabs, then read once more.
     if (!(err instanceof GoogleApiError && err.status === 400))
-      return sheetError(err);
+      return failed(err);
     try {
       await ensureSheet(user.accessToken, spreadsheetId);
       snapshotStore = await preload(store);
     } catch (again) {
-      return sheetError(again);
+      return failed(again);
     }
   }
 
@@ -97,7 +114,9 @@ export async function POST(req: Request) {
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
+      const events: ChatEvent[] = [];
       const send = (e: ChatEvent) => {
+        events.push(e);
         // Every error the user is shown is in the log too (fixed texts, nothing of theirs).
         if (e.type === "error" || e.type === "save_failed")
           console.error(`shown on the phone: ${kind}: ${e.message}`);
@@ -134,6 +153,9 @@ export async function POST(req: Request) {
         send({ type: "error", message: "Something went wrong." });
         send({ type: "done" });
       } finally {
+        // Before closing: the server may be paused right after. A stopped reply isn't asked for again.
+        if (stop.signal.aborted) await copy.drop();
+        else await copy.keep(events);
         clearInterval(ping);
         stop.end();
         finished = true;

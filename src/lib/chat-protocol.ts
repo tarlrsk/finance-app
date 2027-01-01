@@ -61,6 +61,17 @@ export type Attachments = z.infer<typeof attachmentsSchema>;
 const replyIdSchema = z.string().regex(/^[\w-]{8,64}$/);
 export const stopRequestSchema = z.object({ replyId: replyIdSchema });
 
+// Asked when the connection dropped: the reply the server finished meanwhile. `received`: the phone has the
+// whole reply, so the server's copy can go.
+export const replyRequestSchema = z.object({
+  replyId: replyIdSchema,
+  received: z.boolean().optional(),
+});
+export type ReplyCopy =
+  | { state: "running" } // still being written
+  | { state: "done"; events: ChatEvent[] }
+  | { state: "none" }; // never reached the server, or gone again
+
 export const chatRequestSchema = z.object({
   replyId: replyIdSchema.optional(), // made by the phone (missing: an app from before Stop reached the server)
   attachments: attachmentsSchema.optional(),
@@ -118,6 +129,7 @@ export const phoneErrorSchema = z.object({
   online: z.boolean().optional(),
   part: z.string().max(10).optional(), // "1/2"
   saved: z.boolean().optional(), // the sheet had it after all
+  found: z.boolean().optional(), // the server still had the finished reply
 });
 
 export type PhoneError = z.infer<typeof phoneErrorSchema>;

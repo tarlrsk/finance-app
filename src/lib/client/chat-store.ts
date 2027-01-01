@@ -24,6 +24,8 @@ export type ChatMessage = {
   route?: "rule" | "haiku" | "sonnet";
   files?: SentFile[]; // photos or a statement sent with this message (their copies are in file-store.ts)
   part?: { index: number; count: number }; // a statement sent in parts: which part this message carried
+  pending?: boolean; // still being written; left over when the phone closed the app meanwhile
+  lost?: boolean; // the connection dropped and the server couldn't be asked: Retry looks for the reply first
   status?: string; // a tool running right now (not kept after the reply)
   steps?: Step[]; // what the AI thought and did, in order (shown folded under the reply; not sent back to the AI)
   cost?: number; // what the AI part of the reply cost, US dollars

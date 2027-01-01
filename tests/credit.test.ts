@@ -10,6 +10,9 @@ import { CreditStore, HISTORY_KEEP, type Kv } from "@/lib/credit-store";
 
 /** An in-memory Redis with Upstash's habit of reading values back as JSON where it can. */
 class MemoryKv implements Kv {
+  async set(): Promise<unknown> {
+    throw new Error("not used here");
+  }
   data = new Map<string, unknown>();
   calls = 0;
   down = false;

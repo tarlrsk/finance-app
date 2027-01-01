@@ -672,6 +672,11 @@ export function friendlyError(err: unknown): string {
     return "The AI is busy. Try again in a moment.";
   if (err instanceof Anthropic.APIError && /usage limit/i.test(err.message))
     return "The app's monthly AI spending limit is reached. Raise it in the Anthropic Console (Settings → Limits).";
+  if (
+    err instanceof Anthropic.APIError &&
+    /credit balance is too low/i.test(err.message)
+  )
+    return "The app's AI credit has run out. The owner can add more in the Anthropic Console (Plans & Billing).";
   if (err instanceof Anthropic.APIError)
     return `The AI request failed (${err.status ?? "network"}).`;
   return "Something went wrong.";

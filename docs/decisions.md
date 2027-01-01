@@ -621,3 +621,20 @@ and looks for each in the AI's rows (`balance-check.ts`). No AI call and no chan
   little, only then). Still wrong the second time: it is imported and the user sees which lines to look at.
 - The result is always shown with the import: ✓ with the number of lines, ⚠ with the lines, or that there was no balance to check.
 - Not checked: statements without a balance on each line (most credit cards), and statements sent as page pictures.
+
+**2027-01-01 · A reply survives switching apps** — by: user (approved), claude (how)
+The iPhone cuts the connection when the user switches to another app. The log showed a chat "Load failed" after 34 s in the background;
+the server finished a reply 9 s later, paid for and never seen.
+- The server keeps the finished reply in Upstash, locked like names and emails, until the phone says it has it, 15 minutes at most. This is the
+  one exception to "money data lives only in the user's sheet"; `/privacy` says so. A stopped reply isn't kept.
+- "running" is noted when the message arrives, so the phone can tell "still writing" from "never got there". If Upstash fails, replies work as before.
+- The phone also looks when iPhone closed the app meanwhile (the unfinished reply is marked `pending` in the saved chat), and when a
+  connection stays silent for 20 s after coming back.
+- Retry after a drop looks for the finished reply first. If it is gone, the app says to check the sheet before sending again.
+- About 5 more Upstash commands per reply (the free plan has 500,000 a month).
+- "AI credit has run out" is now said in words instead of "The AI request failed (400)".
+
+**2027-01-01 · Messages scroll with the keyboard open** — by: user (asked, like LINE), claude (how)
+Any drag on the messages used to close the keyboard. Now it closes only when the finger pulls down into the text box. iOS slides the page up
+for the keyboard, so room is added above the oldest message once the keyboard has settled; at either end the drag is held, else iOS
+would move the whole page.

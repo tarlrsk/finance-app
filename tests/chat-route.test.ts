@@ -20,7 +20,10 @@ vi.mock("@/lib/server/user", () => ({
   }),
 }));
 vi.mock("@/lib/server/credit", () => ({
-  creditStore: () => ({}),
+  creditStore: () => ({
+    lock: (t: string) => `locked:${t}`,
+    unlock: (t: unknown) => String(t).slice("locked:".length),
+  }),
   thisMonth: () => "2026-12",
 }));
 vi.mock("@/lib/server/calendar", () => ({ calendarOf: () => undefined }));
@@ -34,11 +37,14 @@ vi.mock("@/lib/server/sheet-store", () => ({
 }));
 const { POST } = await import("@/app/api/chat/route");
 
-const post = () =>
+const { readCopy } = await import("@/lib/server/reply-copy");
+
+const post = (replyId?: string) =>
   POST(
     new Request("http://localhost/api/chat", {
       method: "POST",
       body: JSON.stringify({
+        replyId,
         messages: [{ role: "user", content: "secret coffee 85" }],
       }),
     }),
@@ -98,5 +104,37 @@ describe("chat route", () => {
     go();
     await vi.waitFor(() => expect(finished).toBe(true));
     expect(log).toEqual(["phone disconnected or stopped: chat, after 0 s"]);
+  });
+
+  it("keeps the whole reply for a phone that left halfway", async () => {
+    let go = () => {};
+    const wait = new Promise<void>((r) => (go = r));
+    fake.run = async ({ send }: Parameters<Run>[0]) => {
+      send({ type: "text", text: "Saved " });
+      await wait;
+      send({ type: "text", text: "coffee" });
+      send({ type: "done" });
+    };
+    const look = () =>
+      readCopy(
+        {
+          kv: null,
+          person: null,
+          lock: (t) => t,
+          unlock: (t) => String(t).slice("locked:".length),
+        },
+        "reply-left-1",
+      );
+    const reader = (await post("reply-left-1")).body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(await look()).toEqual({ state: "running" });
+    go();
+    await vi.waitFor(async () =>
+      expect(await look()).toEqual({
+        state: "done",
+        events: [{ type: "text", text: "Saved coffee" }, { type: "done" }],
+      }),
+    );
   });
 });

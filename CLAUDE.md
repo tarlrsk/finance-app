@@ -16,6 +16,8 @@ each user's money data in their own Google Sheet, Claude API for replies.
 
 ## Non-negotiable rules
 - **Money data lives only in the user's sheet.** No database of transactions on our side.
+  One exception: a locked copy of a finished reply waits in Upstash until the phone has it, 15 minutes at most
+  (`reply-copy.ts`), because the phone drops the connection when the user switches apps.
 - **Rows are deleted only when the user asks** (`delete_rows`). Undoing what was just saved goes at once;
   anything older or several rows needs the user's yes, checked in code. A row is re-read just before it is
   deleted and nothing is written if it changed. Hide / turn off / close / void remain for keeping history.
@@ -52,7 +54,7 @@ each user's money data in their own Google Sheet, Claude API for replies.
 ## Layout
 ```
 src/auth.ts                 Auth.js (Google, JWT cookie, token refresh, allow list)
-src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), chat/stop (the Stop button), dashboard (no AI), calendar (turn on/off), settings (month start, card days),
+src/app/api/*/route.ts      bootstrap (find/create/check sheet), chat (streams NDJSON), chat/stop (the Stop button), chat/reply (a finished reply the phone missed), dashboard (no AI), calendar (turn on/off), settings (month start, card days),
                             people (owner's invites + AI credit), keepalive (daily cron for Upstash),
                             import-status (was a statement saved after the connection dropped?), phone-error (errors only the phone saw → log)
 src/app/privacy/            what is read, sent and kept (public page; keep it true when that changes)

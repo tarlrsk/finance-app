@@ -29,6 +29,9 @@ import {
 } from "@/lib/chat-protocol";
 import {
   linesSaved,
+  missedReply,
+  missedText,
+  replyReceived,
   reportError,
   savedAnywayText,
   stopReply,
@@ -83,6 +86,11 @@ const SUGGESTIONS = [
   "เดือนนี้ใช้ไปเท่าไหร่แล้ว?",
   "How much can I spend today?",
 ];
+
+const COPY_MS = 15 * 60_000; // how long the server keeps a finished reply (reply-copy.ts)
+
+/** The server refused the message, or it never left the phone: there is no reply to look for. */
+class SentNothing extends Error {}
 
 export function Chat({
   boot,
@@ -223,9 +231,65 @@ export function Chat({
           el.scrollTop = el.scrollHeight;
       });
     };
+    // Once the keyboard has settled: make room for the part of the page iOS slid off the top, without
+    // moving what is being read.
+    let touching = false;
+    let hidden = 0;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const makeRoom = () => {
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        const el = scrollRef.current;
+        if (!vv || !el || vv.scale > 1.01) return;
+        if (touching) return makeRoom(); // never under a moving finger
+        const now = rootRef.current?.hasAttribute("data-keyboard")
+          ? Math.max(0, Math.round(vv.pageTop))
+          : 0;
+        if (now === hidden) return;
+        const top = el.scrollTop + now - hidden;
+        hidden = now;
+        rootRef.current?.style.setProperty("--hidden-h", `${now}px`);
+        resizingUntil.current = Date.now() + 100;
+        el.scrollTop =
+          stickToBottom.current && !closedByDrag.current
+            ? el.scrollHeight
+            : top;
+      }, 250);
+    };
     const onResize = () => {
       resizingUntil.current = Date.now() + 400;
       toBottom();
+      makeRoom();
+    };
+    // Like LINE: the messages scroll with the keyboard open; it closes when the finger pulls down into the
+    // text box.
+    const list = scrollRef.current;
+    let startY = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      touching = true;
+      startY = e.touches[0].clientY;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      resizingUntil.current = 0; // this scroll is the user's
+      const active = document.activeElement;
+      if (!list || e.touches.length !== 1) return;
+      if (!(active instanceof HTMLTextAreaElement)) return;
+      const { clientY } = e.touches[0];
+      const textBoxTop = bottomRef.current?.getBoundingClientRect().top;
+      const down = clientY - startY;
+      if (down > 10 && textBoxTop !== undefined && clientY >= textBoxTop) {
+        closedByDrag.current = true;
+        active.blur();
+        return;
+      }
+      // Nothing left to scroll that way: iOS would drag the whole page, text box included, instead.
+      const atTop = list.scrollTop <= 0;
+      const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+      if (e.cancelable && ((down > 0 && atTop) || (down < 0 && atEnd)))
+        e.preventDefault();
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      touching = e.touches.length > 0;
     };
     const isTextBox = (t: EventTarget | null) =>
       t instanceof HTMLTextAreaElement ||
@@ -241,20 +305,31 @@ export function Chat({
       resizingUntil.current = Date.now() + 800;
       rootRef.current?.setAttribute("data-keyboard", "");
       setKeyboard(true);
+      makeRoom();
     };
     const onBlur = (e: FocusEvent) => {
       if (!touch || !isTextBox(e.target)) return;
       resizingUntil.current = Date.now() + 800;
       rootRef.current?.removeAttribute("data-keyboard");
       setKeyboard(false);
+      makeRoom();
       if (closedByDrag.current)
         setTimeout(() => (closedByDrag.current = false), 1000);
     };
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", onBlur);
     vv?.addEventListener("resize", onResize);
+    list?.addEventListener("touchstart", onTouchStart, { passive: true });
+    list?.addEventListener("touchmove", onTouchMove, { passive: false });
+    list?.addEventListener("touchend", onTouchEnd);
+    list?.addEventListener("touchcancel", onTouchEnd);
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(settle);
+      list?.removeEventListener("touchstart", onTouchStart);
+      list?.removeEventListener("touchmove", onTouchMove);
+      list?.removeEventListener("touchend", onTouchEnd);
+      list?.removeEventListener("touchcancel", onTouchEnd);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onBlur);
       vv?.removeEventListener("resize", onResize);
@@ -401,6 +476,180 @@ export function Chat({
     }
   }
 
+  const setReplyOf = (
+    id: string,
+    fn: (r: ChatMessage) => ChatMessage,
+    persist = false,
+  ) => update((m) => m.map((x) => (x.id === id ? fn(x) : x)), persist);
+
+  /** Shows one event of a reply, as it arrives or from the server's copy. */
+  function applyEvent(id: string, event: ChatEvent) {
+    const setReply = (fn: (r: ChatMessage) => ChatMessage, persist = false) =>
+      setReplyOf(id, fn, persist);
+    if (event.type === "text")
+      setReply((r) => ({
+        ...r,
+        content: r.content + event.text,
+        status: undefined,
+      }));
+    else if (event.type === "route")
+      setReply((r) => ({ ...r, route: event.route }));
+    else if (event.type === "status")
+      setReply((r) => ({ ...r, status: event.text }));
+    else if (event.type === "progress")
+      setReply((r) => ({ ...r, status: `progress:${event.text}` }));
+    else if (event.type === "thinking")
+      setReply((r) => ({
+        ...r,
+        steps: addThinking(r.steps, event.text),
+      }));
+    else if (event.type === "step")
+      setReply((r) => ({
+        ...r,
+        steps: [...(r.steps ?? []), event.step],
+        status: undefined,
+      }));
+    else if (event.type === "card")
+      setReply((r) => ({
+        ...r,
+        cards: [...(r.cards ?? []), event.card],
+      }));
+    else if (event.type === "work_list") {
+      setWorkList(event.list);
+      saveWorkList(email, event.list);
+    } else if (event.type === "credit")
+      setCreditLeft({ base: boot.credit, left: event.left });
+    else if (event.type === "calendar")
+      setCalendarSet({ base: boot, on: event.on });
+    else if (event.type === "usage")
+      setReply((r) => ({ ...r, cost: (r.cost ?? 0) + event.usd }));
+    else if (event.type === "saved") {
+      if (event.receipts.length || event.notes.length)
+        setDataVersion((v) => v + 1);
+      setReply(
+        (r) => ({
+          ...r,
+          receipts: event.receipts,
+          notes: event.notes,
+          status: undefined,
+        }),
+        true,
+      );
+    } else if (event.type === "save_failed") {
+      setReply((r) => ({
+        ...r,
+        saveError: event.message,
+        status: undefined,
+      }));
+    } else if (event.type === "error") {
+      setReply((r) => ({
+        ...r,
+        error: event.message,
+        status: undefined,
+      }));
+    }
+  }
+
+  /**
+   * After a dropped connection: shows the reply the server finished meanwhile. Returns whether it ended well,
+   * or why there is none.
+   */
+  async function fetchMissed(
+    id: string,
+    signal: AbortSignal,
+  ): Promise<"ok" | "failed" | "none" | "unknown"> {
+    setReplyOf(id, (r) => ({
+      ...r,
+      error: undefined,
+      status: "progress:Getting your reply…",
+    }));
+    const missed = await missedReply(id, signal);
+    if (missed.state !== "done") return missed.state;
+    // From the start: what had arrived is in the copy too.
+    setReplyOf(id, ({ id, role, createdAt, pending }) => ({
+      id,
+      role,
+      createdAt,
+      pending,
+      content: "",
+    }));
+    missed.events.forEach((e) => applyEvent(id, e));
+    setReplyOf(id, (r) => ({ ...r, pending: undefined }), true);
+    replyReceived(id);
+    return missed.events.some(
+      (e) => e.type === "error" || e.type === "save_failed",
+    )
+      ? "failed"
+      : "ok";
+  }
+
+  /** Looks for a reply outside of send(): after the phone closed the app meanwhile, or on Retry. */
+  async function recover(reply: ChatMessage) {
+    const controller = new AbortController();
+    stopRef.current = () => {
+      controller.abort();
+      stopReply(reply.id);
+    };
+    setStreaming(true);
+    try {
+      const got = await fetchMissed(reply.id, controller.signal);
+      // Another tab got it first (and had the copy deleted): show what it saved.
+      const saved = loadMessages(email).find((m) => m.id === reply.id);
+      if (got === "none" && saved && !saved.pending && !saved.lost) {
+        setReplyOf(reply.id, () => saved);
+        return saved.error || saved.saveError ? "failed" : "ok";
+      }
+      if (got === "none" || got === "unknown")
+        setReplyOf(reply.id, (r) => ({
+          ...r,
+          lost: got === "unknown" && !controller.signal.aborted,
+          error: controller.signal.aborted
+            ? "Stopped. Anything already recorded is in your sheet."
+            : missedText(got, true),
+        }));
+      return got;
+    } finally {
+      setReplyOf(
+        reply.id,
+        (r) => ({ ...r, status: undefined, pending: undefined }),
+        true,
+      );
+      setStreaming(false);
+      stopRef.current = null;
+    }
+  }
+
+  // The phone closed the app while a reply was being written: get it now.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (resumed.current) return;
+    resumed.current = true;
+    const waiting = loadMessages(email).filter((m) => m.pending);
+    void (async () => {
+      for (const m of waiting) {
+        const list = messagesRef.current;
+        const asked = list[list.findIndex((x) => x.id === m.id) - 1];
+        await recover(m);
+        // What came after this part was only in the app's memory.
+        if (asked?.part && asked.part.index < asked.part.count)
+          setReplyOf(
+            m.id,
+            (r) => ({
+              ...r,
+              error: [
+                r.error,
+                "The parts after this one were not sent. Attach the statement again to go on.",
+              ]
+                .filter(Boolean)
+                .join(" "),
+            }),
+            true,
+          );
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the app opens
+  }, []);
+
   /** Returns whether the reply finished without an error. */
   async function send(
     text: string,
@@ -428,6 +677,7 @@ export function Chat({
       role: "assistant",
       content: "",
       createdAt: Date.now(),
+      pending: true,
     };
     onUserMessage?.(userMsg.id);
     const history = historyToSend(
@@ -443,13 +693,27 @@ export function Chat({
     };
     setStreaming(true);
     const setReply = (fn: (r: ChatMessage) => ChatMessage, persist = false) =>
-      update((m) => m.map((x) => (x.id === reply.id ? fn(x) : x)), persist);
+      setReplyOf(reply.id, fn, persist);
+    // The phone's own connection, apart from Stop: given up when it turns out dead after switching apps.
+    const connection = new AbortController();
+    controller.signal.addEventListener("abort", () => connection.abort());
+    let lastHeard = Date.now();
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
     const began = Date.now();
     let startedAt = ""; // server time; empty until the reply begins to arrive
     let complete = false; // everything that matters arrived, whatever happens to the connection after
     let left = false; // the app went to the background, or the phone was locked, meanwhile
     const onHide = () => {
-      if (document.visibilityState === "hidden") left = true;
+      if (document.visibilityState === "hidden") {
+        left = true;
+        return;
+      }
+      // Back: the server says something every 15 s. Silent for longer = dead, though iPhone may not say so.
+      const back = Date.now();
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => {
+        if (lastHeard < back) connection.abort();
+      }, 20_000);
     };
     document.addEventListener("visibilitychange", onHide);
 
@@ -462,14 +726,14 @@ export function Chat({
         ...(stopList ? { stopList: true } : {}),
       });
       if (body.length > MAX_BODY_BYTES)
-        throw new Error(
+        throw new SentNothing(
           "Too big to send. Try fewer photos, or a statement with fewer pages.",
         );
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
-        signal: controller.signal,
+        signal: connection.signal,
       });
       if (res.status === 401) {
         onAuthLost();
@@ -477,13 +741,14 @@ export function Chat({
       }
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ?? `Request failed (${res.status})`);
+        throw new SentNothing(data.error ?? `Request failed (${res.status})`);
       }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        lastHeard = Date.now();
         buffer += value;
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
@@ -491,76 +756,16 @@ export function Chat({
           if (!line.trim()) continue;
           const event = JSON.parse(line) as ChatEvent;
           if (event.type === "started") startedAt = event.at;
-          else if (event.type === "done") complete = true;
-          else if (event.type === "text")
-            setReply((r) => ({
-              ...r,
-              content: r.content + event.text,
-              status: undefined,
-            }));
-          else if (event.type === "route")
-            setReply((r) => ({ ...r, route: event.route }));
-          else if (event.type === "status")
-            setReply((r) => ({ ...r, status: event.text }));
-          else if (event.type === "progress")
-            setReply((r) => ({ ...r, status: `progress:${event.text}` }));
-          else if (event.type === "thinking")
-            setReply((r) => ({
-              ...r,
-              steps: addThinking(r.steps, event.text),
-            }));
-          else if (event.type === "step")
-            setReply((r) => ({
-              ...r,
-              steps: [...(r.steps ?? []), event.step],
-              status: undefined,
-            }));
-          else if (event.type === "card")
-            setReply((r) => ({
-              ...r,
-              cards: [...(r.cards ?? []), event.card],
-            }));
-          else if (event.type === "work_list") {
-            setWorkList(event.list);
-            saveWorkList(email, event.list);
-          } else if (event.type === "credit")
-            setCreditLeft({ base: boot.credit, left: event.left });
-          else if (event.type === "calendar")
-            setCalendarSet({ base: boot, on: event.on });
-          else if (event.type === "usage")
-            setReply((r) => ({ ...r, cost: (r.cost ?? 0) + event.usd }));
-          else if (event.type === "saved") {
+          else if (event.type === "done" || event.type === "saved")
             complete = true;
-            if (event.receipts.length || event.notes.length)
-              setDataVersion((v) => v + 1);
-            setReply(
-              (r) => ({
-                ...r,
-                receipts: event.receipts,
-                notes: event.notes,
-                status: undefined,
-              }),
-              true,
-            );
-          } else if (event.type === "save_failed") {
+          else if (event.type === "error" || event.type === "save_failed")
             failed = true;
-            setReply((r) => ({
-              ...r,
-              saveError: event.message,
-              status: undefined,
-            }));
-          } else if (event.type === "error") {
-            failed = true;
-            setReply((r) => ({
-              ...r,
-              error: event.message,
-              status: undefined,
-            }));
-          }
+          applyEvent(reply.id, event);
         }
       }
       // Every reply ends with "done": without it the connection was cut, even if it closed quietly.
       if (!complete) throw new Error("The connection was cut off.");
+      replyReceived(reply.id);
     } catch (err) {
       const stopped = () =>
         setReply((r) => ({
@@ -570,13 +775,20 @@ export function Chat({
       if (controller.signal.aborted) {
         failed = true;
         stopped();
+      } else if (err instanceof SentNothing) {
+        failed = true;
+        setReply((r) => ({ ...r, error: (err as Error).message }));
       } else if (!complete) {
+        clearTimeout(watchdog);
         const seconds = Math.round((Date.now() - began) / 1000);
         const online = navigator.onLine;
         const statement = extra?.attachments.statement;
-        // A statement: it may be saved all the same, so look in the sheet before calling it failed.
+        // The server goes on without us: get the finished reply.
+        const got = await fetchMissed(reply.id, controller.signal);
+        const found = got === "ok" || got === "failed";
+        // No copy of a statement's reply: it may be saved all the same, so look in the sheet too.
         let lines: number | null = null;
-        if (statement && startedAt) {
+        if (!found && statement && startedAt) {
           setReply((r) => ({
             ...r,
             error: undefined,
@@ -588,7 +800,9 @@ export function Chat({
             controller.signal,
           );
         }
-        if (lines !== null) {
+        if (found) {
+          failed = got === "failed";
+        } else if (lines !== null) {
           const text = savedAnywayText(lines, extra?.part);
           failed = false;
           setDataVersion((v) => v + 1);
@@ -602,9 +816,11 @@ export function Chat({
           else
             setReply((r) => ({
               ...r,
-              error: navigator.onLine
-                ? (err as Error).message
-                : "No connection. Try again when you're online.",
+              lost: got === "unknown",
+              error: missedText(
+                got,
+                !!startedAt || Date.now() - began > COPY_MS,
+              ),
             }));
         }
         reportError({
@@ -620,12 +836,14 @@ export function Chat({
           ...(extra?.part
             ? { part: `${extra.part.index}/${extra.part.count}` }
             : {}),
-          ...(statement ? { saved: lines !== null } : {}),
+          found,
+          ...(statement && !found ? { saved: lines !== null } : {}),
         });
       }
     } finally {
       document.removeEventListener("visibilitychange", onHide);
-      setReply((r) => ({ ...r, status: undefined }), true);
+      clearTimeout(watchdog);
+      setReply((r) => ({ ...r, status: undefined, pending: undefined }), true);
       setStreaming(false);
       stopRef.current = null;
     }
@@ -633,11 +851,19 @@ export function Chat({
     return !failed;
   }
 
-  function retry(id: string) {
+  async function retry(id: string) {
+    // The reply may be finished on the server: sending again would save and cost twice.
+    const reply = messages.find((m) => m.id === id);
+    // When it is gone there too, this says to check the sheet, and the next Retry sends it again.
     const i = messages.findIndex((m) => m.id === id);
     const lastUser = messages.slice(0, i).findLast((m) => m.role === "user");
     if (!lastUser) return;
     const job = sendJobs.get(lastUser.id);
+    if (reply?.lost) {
+      const got = await recover(reply);
+      if (got === "ok" && job) await sendSteps(job.steps, job.next + 1); // the parts after it
+      return;
+    }
     if (lastUser.files?.length && !job) return; // what was sent isn't kept: the user attaches them again
     update((m) => m.filter((x) => x.id !== id && x.id !== lastUser.id), true);
     if (job)
@@ -807,14 +1033,6 @@ export function Chat({
             ? "absolute inset-0 overflow-y-auto overscroll-contain"
             : "hidden"
         }
-        // Like a native chat: dragging the messages puts the keyboard away.
-        onTouchMove={() => {
-          const active = document.activeElement;
-          if (active instanceof HTMLTextAreaElement) {
-            closedByDrag.current = true;
-            active.blur();
-          }
-        }}
         onScroll={(e) => {
           if (Date.now() < resizingUntil.current) return; // the keyboard moved, not the user
           const el = e.currentTarget;
@@ -823,7 +1041,13 @@ export function Chat({
           setAwayFromBottom(fromBottom > 400);
         }}
       >
-        <div aria-hidden style={{ height: "var(--top-h, 3.5rem)" }} />
+        {/* --hidden-h: what the iPhone slid off the top for the keyboard, so the oldest message can be reached. */}
+        <div
+          aria-hidden
+          style={{
+            height: "calc(var(--top-h, 3.5rem) + var(--hidden-h, 0px))",
+          }}
+        />
         <div className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-6">
           {boot.sheet.created && (
             <Notice>
@@ -851,13 +1075,15 @@ export function Chat({
                   message={m}
                   live={streaming && i === messages.length - 1}
                   streaming={streaming}
-                  onRetry={() => retry(m.id)}
+                  onRetry={() => void retry(m.id)}
                   canRetry={(() => {
                     const lastUser = messages
                       .slice(0, i)
                       .findLast((x) => x.role === "user");
                     return (
-                      !lastUser?.files?.length || sendJobs.has(lastUser.id)
+                      m.lost ||
+                      !lastUser?.files?.length ||
+                      sendJobs.has(lastUser.id)
                     );
                   })()}
                 />
@@ -1753,7 +1979,10 @@ function Composer({
     statements.map((s) => s.statement),
   );
   const canSend =
-    !streaming && ready && fits && (text.trim().length > 0 || pending.length > 0);
+    !streaming &&
+    ready &&
+    fits &&
+    (text.trim().length > 0 || pending.length > 0);
 
   function submit() {
     if (!canSend) return;

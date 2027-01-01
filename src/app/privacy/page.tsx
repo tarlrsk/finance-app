@@ -22,10 +22,7 @@ export default function PrivacyPage() {
         <article lang="th" className="flex flex-col gap-5">
           <h1 className="text-2xl font-semibold">ความเป็นส่วนตัว</h1>
           <Part title="แอปอ่านอะไรบ้าง">
-            <li>
-              Google Sheet การเงินของคุณที่แอปสร้างให้
-              แอปมองไม่เห็นไฟล์อื่นใน Drive
-            </li>
+            <li>Google Sheet การเงินของคุณที่แอปสร้างให้ แอปมองไม่เห็นไฟล์อื่นใน Drive</li>
             <li>
               Google Calendar เฉพาะเมื่อคุณกดเชื่อมต่อเอง: อ่านอย่างเดียว
               เฉพาะกิจกรรมของคุณในปฏิทินหลัก
@@ -35,52 +32,51 @@ export default function PrivacyPage() {
           </Part>
           <Part title="ส่งไปที่ไหน">
             <li>
-              ข้อความ ไฟล์ที่คุณส่ง และข้อมูลจากชีตกับปฏิทินเท่าที่ต้องใช้ตอบ
-              จะถูกส่งให้ Claude (AI ของบริษัท Anthropic) เพื่อเขียนคำตอบ
+              ข้อความ ไฟล์ที่คุณส่ง และข้อมูลจากชีตกับปฏิทินเท่าที่ต้องใช้ตอบ จะถูกส่งให้ Claude (AI
+              ของบริษัท Anthropic) เพื่อเขียนคำตอบ
             </li>
             <li>ไม่ขายข้อมูล และไม่ใช้ทำโฆษณา</li>
           </Part>
           <Part title="เก็บไว้ที่ไหน">
-            <li>ข้อมูลการเงิน: ใน Google Sheet ของคุณเท่านั้น</li>
+            <li>
+              ข้อมูลการเงิน: ใน Google Sheet ของคุณเท่านั้น ยกเว้นสำเนาคำตอบชั่วคราวด้านล่าง
+            </li>
             <li>ประวัติแชทและตัวเลขล่าสุดในหน้า Overview: ในเครื่องของคุณ</li>
             <li>
-              สำเนารูปและ PDF ที่คุณส่ง (ไว้เปิดดูในแชท): ในเครื่องของคุณเท่านั้น
-              PDF ที่มีรหัสผ่านยังล็อกอยู่และแอปไม่เก็บรหัสผ่าน
-              แต่รูปเล็กของหน้าแรกจะเห็นได้ในแชท
+              สำเนารูปและ PDF ที่คุณส่ง (ไว้เปิดดูในแชท): ในเครื่องของคุณเท่านั้น PDF
+              ที่มีรหัสผ่านยังล็อกอยู่และแอปไม่เก็บรหัสผ่าน แต่รูปเล็กของหน้าแรกจะเห็นได้ในแชท
             </li>
             <li>
               กิจกรรมในปฏิทิน: แอปไม่เก็บไว้
               ชื่อกิจกรรมจะอยู่ในชีตของคุณได้เฉพาะเป็นโน้ตของรายการที่เกี่ยวข้อง
               และอาจอยู่ในคำตอบในแชท
             </li>
+            <li>การเข้าสู่ระบบ Google: ในคุกกี้ที่เข้ารหัสในเครื่องของคุณ</li>
             <li>
-              การเข้าสู่ระบบ Google: ในคุกกี้ที่เข้ารหัสในเครื่องของคุณ
+              บนเซิร์ฟเวอร์ของแอป: ชื่อและอีเมล (เข้ารหัส) กับเครดิต AI และยอดที่ใช้
+              เจ้าของแอปเห็นข้อมูลส่วนนี้ และจดการเปลี่ยนแปลงเครดิตไว้ในชีตของตัวเอง
+              แต่ไม่เห็นแชทหรือข้อมูลการเงินของคุณ
             </li>
             <li>
-              บนเซิร์ฟเวอร์ของแอป: ชื่อและอีเมล (เข้ารหัส) กับเครดิต AI
-              และยอดที่ใช้ เจ้าของแอปเห็นข้อมูลส่วนนี้
-              และจดการเปลี่ยนแปลงเครดิตไว้ในชีตของตัวเอง แต่ไม่เห็นแชทหรือข้อมูลการเงินของคุณ
+              สำเนาคำตอบล่าสุดจาก AI (เข้ารหัส อาจมียอดเงินและชื่อร้าน):
+              พักไว้บนเซิร์ฟเวอร์ของแอปเผื่อคุณสลับแอประหว่างรอ ลบเมื่อเครื่องของคุณได้รับแล้ว
+              หรือภายใน 15 นาที
             </li>
             <li>
-              บันทึกข้อผิดพลาดของเซิร์ฟเวอร์ (เก็บไว้ช่วงสั้น ๆ):
-              เกิดอะไรผิดพลาดและเมื่อไหร่ เช่น การเชื่อมต่อหลุด
-              ไม่มีข้อความแชทของคุณ
+              บันทึกข้อผิดพลาดของเซิร์ฟเวอร์ (เก็บไว้ช่วงสั้น ๆ): เกิดอะไรผิดพลาดและเมื่อไหร่ เช่น
+              การเชื่อมต่อหลุด ไม่มีข้อความแชทของคุณ
             </li>
           </Part>
           <Part title="ยกเลิกการเข้าถึง">
-            <li>
-              หยุดให้แอปอ่านปฏิทินได้ที่เมนู: กด “Turn off” ข้าง Google Calendar
-            </li>
+            <li>หยุดให้แอปอ่านปฏิทินได้ที่เมนู: กด “Turn off” ข้าง Google Calendar</li>
             <li>
               ยกเลิกได้ทุกเมื่อที่{" "}
               <PermissionsLink>หน้าสิทธิ์ของบัญชี Google</PermissionsLink>{" "}
-              ซึ่งจะยกเลิกทั้งปฏิทินและชีต
-              จนกว่าคุณจะเข้าสู่ระบบอีกครั้ง
+              ซึ่งจะยกเลิกทั้งปฏิทินและชีต จนกว่าคุณจะเข้าสู่ระบบอีกครั้ง
             </li>
             <li>ชีตเป็นของคุณ ลบได้เองใน Google Drive</li>
             <li>
-              ลบแชทพร้อมสำเนารูปและ PDF ในเครื่องได้ที่เมนู “Clear chat on this
-              phone”
+              ลบแชทพร้อมสำเนารูปและ PDF ในเครื่องได้ที่เมนู “Clear chat on this phone”
             </li>
             <li>อยากให้ลบชื่อและอีเมลออกจากแอป บอกคนที่เชิญคุณ</li>
           </Part>
@@ -109,7 +105,10 @@ export default function PrivacyPage() {
             <li>Nothing is sold or used for ads.</li>
           </Part>
           <Part title="Where it is kept">
-            <li>Money data: only in your own Google Sheet.</li>
+            <li>
+              Money data: only in your own Google Sheet, except the short-lived
+              copy of a reply described below.
+            </li>
             <li>
               Chat history and the last Overview numbers: on your own device.
             </li>
@@ -131,6 +130,12 @@ export default function PrivacyPage() {
               AI use together was for (such as photos or statements). The
               app&apos;s owner sees these and keeps a record of credit changes
               in their own sheet, but can&apos;t see your chat or money data.
+            </li>
+            <li>
+              A copy of a reply that was just written (encrypted; it can include
+              amounts and shop names): on the app&apos;s server, in case you
+              switch apps while waiting. Deleted once your device has it, or
+              within 15 minutes.
             </li>
             <li>
               The server&apos;s error log, kept for a short time: what went

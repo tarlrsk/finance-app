@@ -15,6 +15,7 @@
 //   fc:total:<id>            int   micro-dollars of AI used in total (since counting began)
 //   fc:log:<id>              list  last 100 changes, newest first (the owner's sheet keeps them all)
 //   fc:record                hash  keeper (the owner whose sheet keeps the record) · snap (last snapshot day)
+//   fc:reply:<id>:<reply>    a finished reply the phone may have missed, locked, 15 minutes (reply-copy.ts)
 //   fc:pending               list  records waiting for the keeper's sheet (locked), newest first
 import {
   createCipheriv,
@@ -46,6 +47,7 @@ export interface Kv {
   incrby(key: string, increment: number): Promise<number>;
   expire(key: string, seconds: number): Promise<unknown>;
   get(key: string): Promise<unknown>;
+  set(key: string, value: string, opts: { ex: number }): Promise<unknown>; // ex: seconds it lives
   sadd(key: string, member: string): Promise<unknown>;
   srem(key: string, member: string): Promise<unknown>;
   smembers(key: string): Promise<string[]>;
