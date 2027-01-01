@@ -638,3 +638,10 @@ the server finished a reply 9 s later, paid for and never seen.
 Any drag on the messages used to close the keyboard. Now it closes only when the finger pulls down into the text box. iOS slides the page up
 for the keyboard, so room is added above the oldest message once the keyboard has settled; at either end the drag is held, else iOS
 would move the whole page.
+
+**2027-01-01 · Photo and PDF previews like a phone's own** — by: user (asked for a redesign), claude (how)
+Every file was cropped into the same narrow box, and the viewer was a plain page with a bar and a "Zoom in" text button.
+- Chat: one photo keeps its own shape (fixed height, so the chat doesn't jump), several are one grid, a PDF is a file card. The strip above
+  the text box uses the same pieces.
+- Viewer: dark, full screen. Swipe sideways between the photos of a message, down to close; pinch or double-tap to zoom; a tap hides the
+  buttons. A PDF shows its name and "Page 2 of 6". The "Zoom in" button is gone. With a mouse there are ‹ › buttons.

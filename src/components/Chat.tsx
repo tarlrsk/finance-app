@@ -14,7 +14,8 @@ import { connectCalendar, signOutOfApp } from "@/app/actions";
 import { forgetCachedBoot, type Boot } from "@/components/App";
 import { ChatCard } from "@/components/Cards";
 import { People } from "@/components/People";
-import { PdfPasswordForm, SentFiles } from "@/components/SentFiles";
+import { PdfPasswordForm } from "@/components/PdfPasswordForm";
+import { PageThumb, SentFiles } from "@/components/SentFiles";
 import { APP_NAME } from "@/lib/app-name";
 import { formatDollars, type CreditStatus } from "@/lib/credit";
 import {
@@ -383,7 +384,7 @@ export function Chat({
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- seen() reads refs only
+     
   }, [email]);
   useEffect(() => {
     messagesRef.current = messages;
@@ -2036,12 +2037,12 @@ function Composer({
         className={`composer-box glass mx-auto max-w-2xl rounded-[28px] p-1.5 ${dragging ? "ring-2 ring-accent/40" : ""}`}
       >
         {pending.length > 0 && (
-          <div className="flex max-h-[40dvh] flex-wrap gap-2 overflow-y-auto px-1 pb-2">
+          <div className="flex max-h-[40dvh] flex-wrap gap-1.5 overflow-y-auto pb-1.5">
             {pending.map((p) =>
               p.kind === "photo" ? (
                 <div
                   key={p.id}
-                  className="relative size-16 overflow-hidden rounded-xl border border-border"
+                  className="relative size-20 overflow-hidden rounded-2xl bg-muted"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- a local preview (blob: URL) */}
                   <img
@@ -2156,17 +2157,31 @@ function StatementChip({
   onPassword: (password: string) => void;
   onRemove: () => void;
 }) {
+  const [cover, setCover] = useState<string>();
+  useEffect(() => {
+    if (!p.cover) return;
+    const url = URL.createObjectURL(p.cover);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address must be made and dropped together
+    setCover(url);
+    return () => URL.revokeObjectURL(url);
+  }, [p.cover]);
+  const pages = p.statement?.pageCount;
   return (
-    <div className="relative flex w-full flex-col gap-2 rounded-xl border border-border px-3 py-2 text-sm">
-      <div className="truncate pr-6">
-        📄 {p.name}
-        <span className="text-subtle">
-          {p.busy
-            ? " · opening…"
-            : p.statement
-              ? ` · ${p.statement.pageCount} page${p.statement.pageCount > 1 ? "s" : ""}, ready`
-              : ""}
-        </span>
+    <div className="relative flex w-full flex-col gap-2 rounded-[22px] bg-muted p-2 text-sm">
+      <div className="flex items-center gap-3 pr-8">
+        <PageThumb url={cover} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-medium">{p.name}</div>
+          <div className="text-xs text-subtle">
+            {p.busy
+              ? "Opening…"
+              : pages
+                ? `PDF · ${pages} page${pages > 1 ? "s" : ""}`
+                : p.password
+                  ? "PDF · locked"
+                  : "PDF"}
+          </div>
+        </div>
       </div>
       {p.error && <div className="text-danger">{p.error}</div>}
       {p.password && !p.busy && (
@@ -2185,7 +2200,7 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
     <button
       onClick={onClick}
       aria-label="Remove"
-      className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/70 text-xs text-background hover:bg-foreground before:absolute before:-inset-3 before:content-['']"
+      className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-foreground/70 text-xs text-background hover:bg-foreground before:absolute before:-inset-3 before:content-['']"
     >
       ×
     </button>

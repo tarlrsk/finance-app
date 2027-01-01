@@ -89,6 +89,7 @@ Transactions. Send "ข้าว 60" again → "⚡ saved rule, no AI used". "�
 - [x] Switching apps during a reply: the server finishes it and the app shows it on return, also after the phone closed the
       app; Retry looks for the finished reply first (tests/reply-copy.test.ts)
 - [ ] Switching apps, and scrolling with the keyboard open, tried on the iPhone by the user
+- [ ] New photo and PDF viewer (swipe sideways, swipe down to close, zoom) tried on the iPhone by the user
 - [x] Several files at once: up to 8 photos in one message, up to 10 PDF statements sent one after another (each its own
       request and duplicate check). Stop or an error holds the rest and names them; Retry goes on from there
       (tests/send-steps.test.ts)

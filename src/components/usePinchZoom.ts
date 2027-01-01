@@ -4,10 +4,10 @@ const MAX_ZOOM = 4;
 const TAP_ZOOM = 2.5;
 
 /**
- * Zoom for the file viewer: pinch, double-tap, a trackpad pinch, or toggle() for a button. The point under
- * the fingers stays under them. `scroller` scrolls; `content` is inside it, its width follows --zoom.
+ * Zoom for the file viewer: pinch, double-tap, or a trackpad pinch. The point under the fingers
+ * stays under them. `onTap`: one tap, once it is clear that no second one follows. `scroller` scrolls; `content` is inside it, its width follows --zoom.
  */
-export function usePinchZoom() {
+export function usePinchZoom(onTap?: () => void) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const zoom = useRef(1);
@@ -38,14 +38,12 @@ export function usePinchZoom() {
   const toggleAt = (x: number, y: number) =>
     zoomTo(zoom.current > 1 ? 1 : TAP_ZOOM, x, y);
 
-  function toggle() {
-    const r = scroller.current?.getBoundingClientRect();
-    if (r) toggleAt(r.left + r.width / 2, r.top + r.height / 2);
-  }
-
-  const latest = useRef({ zoomTo, toggleAt });
+  const latest = useRef({ zoomTo, toggleAt, onTap });
   useEffect(() => {
-    latest.current = { zoomTo, toggleAt };
+    latest.current = { zoomTo, toggleAt, onTap };
+  });
+  const reset = useRef(() => {
+    if (zoom.current > 1) latest.current.zoomTo(1, 0, 0);
   });
 
   useEffect(() => {
@@ -65,6 +63,7 @@ export function usePinchZoom() {
     } | null = null;
     let tapStart: { x: number; y: number; at: number } | null = null;
     let lastTap: { x: number; y: number; at: number } | null = null;
+    let single: ReturnType<typeof setTimeout> | undefined; // a tap waiting for a second one
 
     const read = (t: TouchList) => ({
       distance: Math.hypot(
@@ -76,6 +75,7 @@ export function usePinchZoom() {
     });
 
     const onStart = (e: TouchEvent) => {
+      clearTimeout(single);
       if (e.touches.length === 1) {
         const { clientX: x, clientY: y } = e.touches[0];
         tapStart = { x, y, at: e.timeStamp };
@@ -129,7 +129,12 @@ export function usePinchZoom() {
         lastTap = null;
         e.preventDefault(); // or a dblclick follows and undoes it
         latest.current.toggleAt(x, y);
-      } else lastTap = { x, y, at: e.timeStamp };
+      } else {
+        lastTap = { x, y, at: e.timeStamp };
+        const inForm =
+          e.target instanceof Element && e.target.closest("form, button");
+        if (!inForm) single = setTimeout(() => latest.current.onTap?.(), 350);
+      }
     };
     // A computer: double-click, or a trackpad pinch (browsers send it as ctrl + wheel).
     const onDoubleClick = (e: MouseEvent) =>
@@ -152,6 +157,7 @@ export function usePinchZoom() {
     box.addEventListener("wheel", onWheel, active);
     box.addEventListener("gesturestart", onGesture, active);
     return () => {
+      clearTimeout(single);
       box.removeEventListener("touchstart", onStart);
       box.removeEventListener("touchmove", onMove);
       box.removeEventListener("touchend", onEnd);
@@ -162,5 +168,5 @@ export function usePinchZoom() {
     };
   }, []);
 
-  return { scroller, content, zoomed, toggle };
+  return { scroller, content, zoomed, reset };
 }
