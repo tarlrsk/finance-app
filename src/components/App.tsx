@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { Suspense, use, useEffect, useState } from "react";
 import { browser } from "react-dom";
@@ -237,9 +238,14 @@ function Splash() {
 
 function Logo() {
   return (
-    <div className="flex size-16 items-center justify-center rounded-2xl bg-accent text-3xl font-semibold text-accent-foreground">
-      ฿
-    </div>
+    <Image
+      src="/icon-192.png"
+      alt=""
+      width={80}
+      height={80}
+      loading="eager"
+      unoptimized
+    />
   );
 }
 

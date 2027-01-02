@@ -684,3 +684,8 @@ green, charts and layout are unchanged. All of it is in the tokens in `globals.c
 Replaces the temporary "Finance Chat", for both the app name and the icon label. The `finance-chat:v1:…` phone storage keys and the
 `financeChat` Drive tag keep the old name on purpose: changing them would lose chats and sheets. Existing sheets keep their old title.
 Still to do by hand: the app name on the Google consent screen.
+
+**2027-01-02 · The icon is a bald chicken at sunrise** — by: user (chose it from pictures)
+The name as one picture: Kai = ไก่ (chicken), East = the sunrise, Ta = ต๊ะ (the shiny bald head). Also on the sign-in and loading screens in
+place of the ฿ square. The app's colours stay neutral and green: white text on yellow is hard to read, and yellow already means "running low".
+Drawn in `scripts/make-icons.mjs` (`npm run icons`).
