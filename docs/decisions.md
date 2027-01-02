@@ -679,3 +679,8 @@ green, charts and layout are unchanged. All of it is in the tokens in `globals.c
 - Small grey text is `#69696e` (not Apple's `#6e6e73`) and "running low" `#8a5f00`: easier to read on the new grey.
 - In dark mode a sheet has a thin edge line: its shadow can't be seen on black.
 - If pure black feels too strong at night: a very dark grey for `--background`.
+
+**2027-01-02 · The app is called "KaiEastTa"** — by: user
+Replaces the temporary "Finance Chat", for both the app name and the icon label. The `finance-chat:v1:…` phone storage keys and the
+`financeChat` Drive tag keep the old name on purpose: changing them would lose chats and sheets. Existing sheets keep their old title.
+Still to do by hand: the app name on the Google consent screen.

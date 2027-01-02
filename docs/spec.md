@@ -1,4 +1,4 @@
-# Spec — Finance Chat
+# Spec — KaiEastTa
 
 Personal finance chat app (Thai/English, amounts in THB) for me, my girlfriend and friends.
 This is the source of truth for *what* we build. Tick boxes as things land; `npm run check` lists open ones.
@@ -52,7 +52,7 @@ This is the source of truth for *what* we build. Tick boxes as things land; `npm
 - [x] GitHub repo + Vercel deploy; installed on a phone and tested
 
 **How to test:** `npm run dev` → open http://localhost:3000 → Sign in with Google → a sheet named
-"Finance Chat" appears in your Drive with the 6 tabs → type "สวัสดี" and watch the reply stream →
+"KaiEastTa" appears in your Drive with the 6 tabs → type "สวัสดี" and watch the reply stream →
 reload: the chat is still there. Sign in with an email not in `ALLOWED_EMAILS` → refused.
 Delete the "Memory" tab in the sheet, reopen the app → it comes back (nothing else touched).
 

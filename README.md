@@ -1,4 +1,4 @@
-# Finance Chat
+# KaiEastTa
 
 A chat app for tracking personal spending in Thai or English (amounts in THB). Installable to a phone's
 home screen. Each user signs in with Google and their money data lives in their own Google Sheet.

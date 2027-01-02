@@ -1,4 +1,4 @@
-# Finance Chat — instructions for Claude Code
+# KaiEastTa — instructions for Claude Code
 
 A personal finance chat PWA (Thai/English, THB) for a few friends. Next.js 16 on Vercel, Google sign-in,
 each user's money data in their own Google Sheet, Claude API for replies.
